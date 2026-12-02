@@ -94,6 +94,8 @@ export const REFUSAL_TABLE: readonly RefusalRow[] = Object.freeze([
   { route: "policy", kind: "policy", code: "unknown_relay", action: "relay_unknown", transient: true, message: "the lane does not list this deployment (so far)" },
   { route: "policy", kind: "policy", code: "version_replay", action: "installed", transient: true, message: "this policy version is already installed" },
   { route: "policy", kind: "policy", code: "version_rollback", action: "second_writer", transient: false, message: "the lane has a newer policy version than this bundle" },
+  { route: "policy", kind: "policy", code: "bundle_expired", action: "terminal", transient: false, message: "the policy bundle's freshness window expired; re-sign and replace it" },
+  { route: "policy", kind: "policy", code: "bundle_not_yet_valid", action: "retry", transient: true, message: "the policy bundle's issued_at is ahead of the lane clock" },
   { route: "policy", kind: "policy", code: "relay_key_invalid", action: "terminal", transient: false, message: "the lane's registry holds an unusable deployment key" },
   { route: "policy", kind: "policy", code: "invalid_policy_bundle", action: "terminal", transient: false, message: "the lane refused the signed policy bundle" },
   { route: "policy", kind: "policy", code: "invalid_body", action: "terminal", transient: false, message: "the lane could not read the policy body" },

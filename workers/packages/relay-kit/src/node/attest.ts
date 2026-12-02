@@ -21,6 +21,7 @@ import { tunnelOriginOf } from "../lane-origin.ts";
 import { buildVerifiedReport, checkVerifiedReport, type RecordedOsImage, type ReportCheck, type VerifiedReportFile } from "../verified-report.ts";
 import { readFileText } from "./files.ts";
 import { httpsRequestOnce } from "./https.ts";
+import type { TunnelTicketProvider } from "./peer-tunnel.ts";
 
 /** The largest report this tool will read; a dstack report with its event log fits well below. */
 export const MAX_REPORT_BYTES = 8 * 1024 * 1024;
@@ -32,7 +33,13 @@ export interface FetchedAttestation {
 }
 
 /** Fetch `GET /v1/aci/attestation?nonce=…` from a normalized `https://host[:port]` or tunnel origin. */
-export async function fetchAttestationReport(origin: string, nonce: string, ca: string | undefined, keyset?: string): Promise<FetchedAttestation> {
+export async function fetchAttestationReport(
+  origin: string,
+  nonce: string,
+  ca: string | undefined,
+  keyset?: string,
+  tunnelTicket?: string | TunnelTicketProvider,
+): Promise<FetchedAttestation> {
   // `${origin}${path}`, as the daemon builds its URLs: a tunnel origin keeps its route path.
   const url = new URL(`${origin}${LANE_ENDPOINTS.attestation}`);
   url.searchParams.set("nonce", nonce);
@@ -43,6 +50,7 @@ export async function fetchAttestationReport(origin: string, nonce: string, ca: 
     ...(ca === undefined ? {} : { ca }),
     // Through Gray's entry, the boot the caller names (docs/design/relay-zero-downtime.md); none: the entry's newest.
     ...(keyset === undefined ? {} : { tunnelKeyset: keyset }),
+    ...(tunnelTicket === undefined ? {} : { tunnelTicket }),
     timeoutMs: 20_000,
     maxResponseBytes: MAX_REPORT_BYTES,
   });
@@ -133,6 +141,8 @@ export interface AttestLaneOptions {
   /** The dstack app id and KMS CA public key this origin must report; there is no unchecked mode. */
   /** Through Gray's entry, the boot to attest (its keyset digest, 64 hex); absent: the entry's newest boot. */
   readonly keyset?: string;
+  /** Through Gray's entry, a single-use tunnel ticket (or per-upgrade provider) sent in `x-gray-tunnel-ticket`. */
+  readonly tunnelTicket?: string | TunnelTicketProvider;
   readonly expectedInstance: LaneBinding;
   /**
    * P2d/P4b: accept a phase-2 boot in the empty slot (`@gray/lane-verify` `allowEmptySlot`). Only the relay's own
@@ -221,7 +231,14 @@ export async function attestLane(options: AttestLaneOptions): Promise<AttestLane
       "attestLane needs expectedInstance: the lane's dstack app id (40 lower-case hex) and the node KMS's ca_pubkey (182 lower-case hex)",
     );
   }
-  const fetched = await fetchAttestationReport(options.origin, options.nonce, options.ca, tunnelOriginOf(options.origin) === null ? undefined : options.keyset);
+  const isTunnel = tunnelOriginOf(options.origin) !== null;
+  const fetched = await fetchAttestationReport(
+    options.origin,
+    options.nonce,
+    options.ca,
+    isTunnel ? options.keyset : undefined,
+    isTunnel ? options.tunnelTicket : undefined,
+  );
   const parsed = parseAttestationReportText(fetched.text);
   if (!parsed.ok) {
     return { ok: false, stage: "report", origin: options.origin, nonce: options.nonce };

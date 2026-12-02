@@ -9,6 +9,7 @@
 import { RelayKitError } from "../../errors.ts";
 import { DaemonTransportError, type DaemonFetch, type DaemonHttpResponse } from "../../daemon/types.ts";
 import { httpsRequestOnce } from "../https.ts";
+import type { TunnelTicketProvider } from "../peer-tunnel.ts";
 
 /** A response cap large enough for a 4 MiB policy module in base64 plus the JSON framing. */
 export const DEFAULT_DAEMON_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -16,6 +17,8 @@ export const DEFAULT_DAEMON_RESPONSE_BYTES = 16 * 1024 * 1024;
 export interface PinnedDaemonFetchOptions {
   /** A private trust anchor for a deployment's own CA; on top of Node's WebPKI roots. */
   readonly ca?: string;
+  /** Single-use tunnel ticket (or per-upgrade provider) sent to Gray's entry for tunnel origins. */
+  readonly tunnelTicket?: string | TunnelTicketProvider;
   /** The default per-request timeout when the daemon does not name one. */
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
@@ -32,6 +35,7 @@ export function createPinnedDaemonFetch(options: PinnedDaemonFetchOptions = {}):
         ...(init.body === undefined ? {} : { body: init.body }),
         ...(init.expectedSpkiSha256 === undefined ? {} : { expectedSpkiSha256: init.expectedSpkiSha256 }),
         ...(init.tunnelKeyset === undefined ? {} : { tunnelKeyset: init.tunnelKeyset }),
+        ...(options.tunnelTicket === undefined ? {} : { tunnelTicket: options.tunnelTicket }),
         ...(options.ca === undefined ? {} : { ca: options.ca }),
         timeoutMs: init.timeoutMs ?? options.timeoutMs ?? 60_000,
         maxResponseBytes: options.maxResponseBytes ?? DEFAULT_DAEMON_RESPONSE_BYTES,

@@ -10,12 +10,12 @@ import { BUSY_MS, keepSignInSession, signInSession, takeSignIn, useChanged, useL
 import { clockText, refusalText, refusalWords, VENDOR_LABEL } from '../words';
 import { CopyButton } from './parts';
 
-/** An address the page may open: the vendor's own, over http(s) only. */
+/** An address the page may open: the vendor's own, over https only without credentials (UI-05). */
 function webAddress(value: string | undefined): string | null {
-  if (!value) return null;
+  if (!value || /[\x00-\x1f\x7f\s]/.test(value)) return null;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.href : null;
   } catch {
     return null;
   }

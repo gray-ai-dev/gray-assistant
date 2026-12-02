@@ -1,0 +1,10 @@
+/* A long page with its sections listed in a sticky column beside them (SectionsLayout.tsx). */
+.ui-sections { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.ui-sections--plain { grid-template-columns: minmax(0, 1fr); }
+.ui-sections__rail { position: sticky; top: calc(var(--appbar-height, 56px) + var(--space-6)); }
+.ui-sections__body { min-width: 0; }
+.ui-sections__body .ui-section { scroll-margin-top: calc(var(--appbar-height, 56px) + var(--space-5)); }
+@media (max-width: 1100px) {
+  .ui-sections { grid-template-columns: minmax(0, 1fr); }
+  .ui-sections__rail { display: none; }
+}

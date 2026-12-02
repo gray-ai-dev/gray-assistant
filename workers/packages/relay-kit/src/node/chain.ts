@@ -282,7 +282,7 @@ export async function chainGuardianAction(
     if (state.removed) throw new RelayKitError("chain_refused", `${state.hash} was removed; there is nothing to ${request.action === "approve" ? "approve" : "reject"}`);
     if (request.action === "approve" && state.approved) throw new RelayKitError("chain_refused", `${state.hash} is approved already`);
     if (request.action === "veto" && state.vetoed) throw new RelayKitError("chain_refused", `${state.hash} is vetoed already`);
-    if (request.action === "veto" && state.effective) note = "it is effective now: the veto stops it, and every VM on it loses its accounts at its next KMS re-check (within 10 minutes)";
+    if (request.action === "veto" && state.effective) note = "it is effective now: once the KMS's Base block tag sees the veto (Phala's Base KMS reads finalized blocks, finality_eta_seconds 1235, about 21 minutes), every VM on it loses its accounts at its next 10-minute KMS re-check";
     action = { action: request.action, kind: state.kind, hash: state.hash };
     version = state.version;
   }

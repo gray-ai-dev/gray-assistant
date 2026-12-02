@@ -39,6 +39,8 @@ import { tunnelOriginOf } from "../lane-origin.ts";
 import type { LoadedRelayConfig } from "./config-file.ts";
 import { controlFileBeside, inspectControlFile } from "./daemon/control-file.ts";
 import { writePrivateFile } from "./files.ts";
+import type { TunnelTicketProvider } from "./peer-tunnel.ts";
+import { createTunnelTicketProvider } from "./tunnel-ticket.ts";
 
 /** The answer is the record in hex, twice its size, plus its metadata and the HPKE framing. */
 const DEBUG_ANSWER_MAX_BYTES = 2 * RELAY_DEBUG_RECORD_MAX_BYTES + 64 * 1024;
@@ -161,14 +163,14 @@ function errorCodeOf(body: Uint8Array): string | null {
 }
 
 /** The default attestation: the signed release list, the quote verifier and the agent's own attestation seam. */
-function cliAttest(config: LoadedRelayConfig): DebugAttest {
+function cliAttest(config: LoadedRelayConfig, tunnelTicket?: TunnelTicketProvider): DebugAttest {
   return async (input) => {
     const { releaseListForCommand } = await import("./release-control.ts");
     const { loadQuoteVerifier } = await import("./attest.ts");
     const { createDaemonAttest } = await import("./run.ts");
     const verified = await releaseListForCommand(config, Number(input.nowSecs) * 1000);
     const quoteVerifier = await loadQuoteVerifier(config.daemon.pccsUrl === null ? {} : { pccs: config.daemon.pccsUrl });
-    return createDaemonAttest({ config, quoteVerifier })({
+    return createDaemonAttest({ config, quoteVerifier, ...(tunnelTicket === undefined ? {} : { tunnelTicket }) })({
       origin: input.origin,
       release: verified.list,
       nowSecs: input.nowSecs,
@@ -219,6 +221,7 @@ export async function attestStackBoot(input: {
   readonly keyset: string | undefined;
   readonly nowMs: number;
   readonly relayPublicKeyHex: string;
+  readonly tunnelTicket?: TunnelTicketProvider;
   readonly attest?: DebugAttest;
   readonly stackIssue?: (nonce: string) => Promise<StackIssueRecord | null>;
 }): Promise<(DaemonAttestResult & { readonly ok: true; readonly bootImage: string }) | StackBootRefusal> {
@@ -227,7 +230,7 @@ export async function attestStackBoot(input: {
   const nowSecs = BigInt(Math.floor(input.nowMs / 1000));
   let attested: DaemonAttestResult;
   try {
-    attested = await (input.attest ?? cliAttest(config))({ origin: vm.origin, nowSecs, ...(vm.instance === undefined ? {} : { instance: vm.instance }), ...(keyset === undefined ? {} : { keyset }) });
+    attested = await (input.attest ?? cliAttest(config, input.tunnelTicket))({ origin: vm.origin, nowSecs, ...(vm.instance === undefined ? {} : { instance: vm.instance }), ...(keyset === undefined ? {} : { keyset }) });
   } catch (error) {
     if (error instanceof RelayKitError) throw error;
     return { code: "attest_transport_io", message: "the stack VM could not be attested (attest_transport_io); `gray-assistant doctor` checks the path to it" };
@@ -263,8 +266,9 @@ export async function debugGet(options: DebugGetOptions): Promise<number> {
     return 1;
   };
 
-  const fetch = options.fetch ?? (await import("./daemon/fetch.ts")).createPinnedDaemonFetch({ maxResponseBytes: DEBUG_ANSWER_MAX_BYTES });
   const stack = config.daemon.stack;
+  const tunnelTicket = stack === null ? undefined : createTunnelTicketProvider({ config, seed: options.seed, purpose: "assistant", now: () => io.now() });
+  const fetch = options.fetch ?? (await import("./daemon/fetch.ts")).createPinnedDaemonFetch({ maxResponseBytes: DEBUG_ANSWER_MAX_BYTES, ...(tunnelTicket === undefined ? {} : { tunnelTicket }) });
   const issueReader = options.stackIssue ?? (stack === null ? undefined : (await import("./daemon/pull-token-log.ts")).createPullTokenIssueReader(stack.issueLog));
   const relayPublicKeyHex = bytesToLowerHex(await ed25519PublicKey(options.seed));
   type Refusal = StackBootRefusal;
@@ -275,7 +279,7 @@ export async function debugGet(options: DebugGetOptions): Promise<number> {
    * key that lives only in this process, at that same boot.
    */
   const ask = async (keyset: string | undefined): Promise<{ readonly response: DaemonHttpResponse; readonly privateKey: CryptoKey } | Refusal> => {
-    const attested = await attestStackBoot({ config, vm, keyset, nowMs: io.now(), relayPublicKeyHex, ...(options.attest === undefined ? {} : { attest: options.attest }), ...(issueReader === undefined ? {} : { stackIssue: issueReader }) });
+    const attested = await attestStackBoot({ config, vm, keyset, nowMs: io.now(), relayPublicKeyHex, ...(tunnelTicket === undefined ? {} : { tunnelTicket }), ...(options.attest === undefined ? {} : { attest: options.attest }), ...(issueReader === undefined ? {} : { stackIssue: issueReader }) });
     if ("code" in attested) return attested;
 
     const reply = await debugReplyKey();

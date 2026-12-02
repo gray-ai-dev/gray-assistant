@@ -99,7 +99,7 @@ export type StackEjection = {
 /** The title over an ejection, the same on Overview and in the alert (@gray/control RELAY_ALERT_WORDS.relay_ejected). */
 export const EJECTION_TITLE = 'Gray took your deployment out of routing';
 /** The reasons Gray refused a pairing attempt with one of the relay's codes (@gray/control/stack-pairing PAIR_REFUSALS). */
-export type PairingRefusalReason = 'used' | 'expired' | 'replaced' | 'signature' | 'key_taken' | 'key_mismatch' | 'locked';
+export type PairingRefusalReason = 'used' | 'expired' | 'replaced' | 'signature' | 'key_taken' | 'key_mismatch' | 'locked' | 'guardian_unavailable' | 'guardian_invalid';
 /** The relay record's `pairing`: the latest code (never its value), the key Gray holds, the latest refused attempt, and why no code can be made now. */
 export type StackPairing = {
   /** `waiting`: a live code (unused, unexpired, not replaced) exists, even when a key is paired already. */
@@ -264,6 +264,45 @@ export const stackHref = (relayId?: string, tab?: string) => `/provider/stack${r
 export const ifMatch = (version: number): Record<string, string> => ({ 'If-Match': `"${version}"` });
 /** A write refused because the relay changed after the version it named was read (412 lane_stack_version_conflict). */
 export const isStale = (error: unknown) => (error as { status?: unknown } | null)?.status === 412;
+/**
+ * Single-flight write runner with per-run ownership tokens: blocks synchronous re-entry while a run is active, and
+ * ensures an invalidated run (e.g. a React StrictMode mount-1 effect whose cleanup ran) never clears a newer run's
+ * lock or overwrites its busy/error/stale state when settling.
+ */
+export function createWriteRunner(hooks: {
+  setBusy(busy: boolean): void;
+  setError(error: string): void;
+  setStale(stale: boolean): void;
+  errorMessage(error: unknown): string;
+}) {
+  let active: symbol | null = null;
+  return {
+    reset() {
+      active = null;
+      hooks.setBusy(false);
+    },
+    async run(work: () => Promise<void>): Promise<boolean> {
+      if (active !== null) return false;
+      const token = Symbol();
+      active = token;
+      hooks.setBusy(true); hooks.setError(''); hooks.setStale(false);
+      try {
+        await work();
+        return active === token;
+      } catch (e) {
+        if (active === token) {
+          if (isStale(e)) hooks.setStale(true); else hooks.setError(hooks.errorMessage(e));
+        }
+        return false;
+      } finally {
+        if (active === token) {
+          active = null;
+          hooks.setBusy(false);
+        }
+      }
+    },
+  };
+}
 /** A relay deletion refused while an endpoint that uses the relay is enabled. */
 export const RELAY_IN_USE = 'lane_stack_relay_in_use';
 /** A registration refused because the relay ID's tunnel label reads as Gray's own or a mail or network service (S60). */
@@ -452,6 +491,44 @@ export function windowsInput(forms: WindowForm[]): StackWindow[] {
   });
   if (new Set(windows.map(w => w.seconds)).size !== windows.length) throw new Error('Two windows have the same length; give each window its own length.');
   return windows;
+}
+
+const windowSignature = (windows: readonly StackWindow[]) =>
+  [...windows].sort((a, b) => a.seconds - b.seconds).map(w => `${w.seconds}:${w.max_requests}:${w.max_tokens}`).join(',');
+
+/** The limit windows every listed account shares (sorted by length), or [] when they differ or have none. */
+export function sharedWindows(accounts: readonly Pick<StackAccount, 'windows'>[]): WindowForm[] {
+  const first = accounts[0]?.windows;
+  if (!first || first.length === 0) return [];
+  const key = windowSignature(first);
+  return accounts.every(a => windowSignature(a.windows) === key) ? [...first].sort((a, b) => a.seconds - b.seconds).map(windowForm) : [];
+}
+
+export type BulkSettingsBody = { account_ids: string[]; models?: string[]; weight?: number; max_concurrency?: number; windows?: StackWindow[] };
+
+/** Builds a `PATCH …/accounts` settings body; fields left unset stay omitted so each account keeps its own. */
+export function bulkSettingsInput(fields: {
+  accountIds: string[];
+  setModels: boolean;
+  vendor: StackVendor | null;
+  offered: readonly string[];
+  models: readonly string[];
+  modelsText: string;
+  weight: string;
+  concurrency: string;
+  setWindows: boolean;
+  windows: WindowForm[];
+}): BulkSettingsBody {
+  const body: BulkSettingsBody = { account_ids: fields.accountIds };
+  if (fields.setModels && fields.vendor) body.models = [...new Set(fields.offered.length ? fields.models : labelList(fields.modelsText))];
+  if (body.models && !body.models.length) throw new Error('Choose at least one model, or uncheck “Replace their upstream models”.');
+  if (fields.weight.trim()) body.weight = whole(fields.weight, 'Weight', { min: 1, max: 4_294_967_295 });
+  if (fields.concurrency.trim()) body.max_concurrency = whole(fields.concurrency, 'Concurrency', { min: 1, max: 4_294_967_295 });
+  if (fields.setWindows) body.windows = windowsInput(fields.windows);
+  if (body.models === undefined && body.weight === undefined && body.max_concurrency === undefined && body.windows === undefined) {
+    throw new Error('Change at least one setting, or cancel.');
+  }
+  return body;
 }
 
 export type ProxyInput = { type: ProxyType; host: string; port: number; credential_version: number };

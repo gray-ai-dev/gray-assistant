@@ -20,11 +20,13 @@ import {
   buildPolicyInput,
   memoryBytesOf,
   policyFuel,
-  policyOutcomeEvent,
   preparePolicy,
   runPolicy,
   type PreparedPolicy,
 } from "@gray/relay-policy";
+import {
+  policyOutcomeEvent,
+} from "@gray/relay-policy/receipt";
 import { parsePolicyBundleValue, verifyPolicyBundleDocument, type PolicyBundleDocument } from "../policy-bundle.ts";
 
 /** The largest fixtures file and fixture body this command reads. */

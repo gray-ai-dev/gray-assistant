@@ -52,7 +52,8 @@ import { stackInstanceAnswerSchema } from "@gray/control/stack-provision";
 import { get, isObject, parseStrict, parseStrictBytes, toJsonString, type Json, type JsonObject } from "@gray/json";
 import { readCappedText } from "@gray/json/read-capped";
 import { isRelayDesignationClaim, type StackBootFacts } from "@gray/lane-verify";
-import { sealBootBoxDelivery, sealCredentialBundle, type CredentialBundle } from "@gray/relay-connector";
+import { type CredentialBundle } from "@gray/relay-connector";
+import { sealBootBoxDelivery, sealCredentialBundle } from "@gray/relay-connector/seal";
 import { BOOT_BOX_DELIVERY_PATH, imageRegistry, type BootBox } from "@gray/relay-connector/boot-box";
 import { designationMessage, type Designation } from "@gray/relay-connector/vault";
 import type { Hex } from "viem";
@@ -62,6 +63,8 @@ import { AGENT_STATUS_PATH, agentStatusDocument, signAgentStatus } from "../daem
 import { credentialFormatHint } from "../daemon/eligibility.ts";
 import { failedChecksClause, failedChecksJson, failedChecksText } from "../daemon/failed-checks.ts";
 import { attestationMismatch } from "../daemon/stack-boot.ts";
+import type { TunnelTicketProvider } from "./peer-tunnel.ts";
+import { createTunnelTicketProvider } from "./tunnel-ticket.ts";
 import { DaemonTransportError, type DaemonAttestResult, type DaemonFetch, type DaemonSourceAccount, type DaemonStackInstance } from "../daemon/types.ts";
 import { LANE_ENDPOINTS, RELAY_KIT_VERSION } from "../endpoints.ts";
 import { RelayKitError } from "../errors.ts";
@@ -365,14 +368,14 @@ function errorCodeOf(body: Uint8Array): string | null {
 }
 
 /** The default attestation: the signed release list, the quote verifier and the agent's own attestation seam. */
-function cliAttest(config: LoadedRelayConfig): DeliverAttest {
+function cliAttest(config: LoadedRelayConfig, tunnelTicket?: TunnelTicketProvider): DeliverAttest {
   return async (input) => {
     const { releaseListForCommand } = await import("./release-control.ts");
     const { loadQuoteVerifier } = await import("./attest.ts");
     const { createDaemonAttest } = await import("./run.ts");
     const verified = await releaseListForCommand(config, Number(input.nowSecs) * 1000);
     const quoteVerifier = await loadQuoteVerifier(config.daemon.pccsUrl === null ? {} : { pccs: config.daemon.pccsUrl });
-    return createDaemonAttest({ config, quoteVerifier })({
+    return createDaemonAttest({ config, quoteVerifier, ...(tunnelTicket === undefined ? {} : { tunnelTicket }) })({
       origin: input.origin,
       release: verified.list,
       nowSecs: input.nowSecs,
@@ -543,7 +546,8 @@ async function deliverOnce(options: DeliverOptions): Promise<DeliverOutcome> {
     io.stdout(`gray-assistant ${name}: Gray names app ${candidate.appId} at ${candidate.laneOrigin}; it is adopted once its quote proves it\n`);
   }
   const relayKeyHex = bytesToLowerHex(await ed25519PublicKey(seed));
-  const attest = options.attest ?? cliAttest(config);
+  const tunnelTicket = createTunnelTicketProvider({ config, seed, purpose: "assistant", now: () => io.now(), random: io.random });
+  const attest = options.attest ?? cliAttest(config, tunnelTicket);
   if (action === "restart") return phase2Restart(options, vm, relayKeyHex, attest, refuse);
 
   // 1. The VM.
@@ -690,7 +694,7 @@ async function deliverOnce(options: DeliverOptions): Promise<DeliverOutcome> {
   }
 
   // 4. Send, sealed to the attested boot, pinned to the TLS key it attested.
-  const fetch = options.fetch ?? (await import("./daemon/fetch.ts")).createPinnedDaemonFetch({ maxResponseBytes: ANSWER_MAX_BYTES });
+  const fetch = options.fetch ?? (await import("./daemon/fetch.ts")).createPinnedDaemonFetch({ maxResponseBytes: ANSWER_MAX_BYTES, tunnelTicket });
   const tunnel = tunnelOriginOf(vm.origin) !== null;
   const post = async (path: string, body: JsonObject): Promise<{ readonly status: number; readonly body: Uint8Array } | { readonly transport: string }> => {
     try {

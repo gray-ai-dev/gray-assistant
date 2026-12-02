@@ -13,12 +13,41 @@
 .ui-chart__swatch[data-tone="danger"] { background: var(--red); }
 .ui-chart__plot { min-width: 0; font-variant-numeric: tabular-nums; }
 .ui-chart__plot :focus { outline: none; }
-.ui-chart__readout { display: flex; flex-direction: column; gap: 2px; min-width: 10rem; padding: 8px 10px; border: 1px solid var(--strong-border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-meta); line-height: var(--leading-ui); box-shadow: 0 6px 18px rgb(0 0 0 / 10%); }
+.ui-chart__readout { display: flex; flex-direction: column; gap: 2px; min-width: 10rem; padding: 8px 10px; border: 1px solid var(--control-border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-meta); line-height: var(--leading-ui); box-shadow: var(--shadow-menu); }
 .ui-chart__readout-title { font-weight: var(--weight-medium); }
 .ui-chart__readout-value { margin-left: auto; padding-left: 16px; font-variant-numeric: tabular-nums; }
 
+/* A comparison (TimeChart `compare`): every line the middle gray, the series picked in ink, the others the light gray;
+   the list under the plot is its legend, each row's dot following its line. A row is a toggle: pressed while its
+   series is held. */
+.ui-chart__list { display: flex; flex-direction: column; gap: 2px; padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.ui-chart__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 26px; margin: 0 -6px; padding: 2px 6px; border: 0; border-radius: 4px;
+  background: transparent; color: var(--text); font: inherit; font-size: var(--text-meta); line-height: var(--leading-snug); text-align: start; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; transition: background-color 120ms ease, color 120ms ease; }
+@media (hover: hover) and (pointer: fine) { .ui-chart__row:hover { background: var(--muted-surface); } }
+.ui-chart__row:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+.ui-chart__dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--chart-2); transition: background-color 120ms ease; }
+.ui-chart__row-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-chart__row-value { flex: none; margin-left: var(--space-1); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* What the page puts there (a `Measured` dash, a muted "Not offered") takes the row's size; a muted word its weight. */
+.ui-chart__row-value > * { font-size: inherit; line-height: inherit; }
+.ui-chart__row-value .ui-text--muted { font-weight: var(--weight-body); }
+/* The series picked: its row filled, its name in the medium weight and its dot in ink. The others: their text in the
+   secondary tone (still readable: a reader who cannot tell the grays apart reads every value here) and their dots the
+   light gray of their lines. */
+.ui-chart__row[data-look="picked"] { background: var(--muted-surface); }
+.ui-chart__row[data-look="picked"] .ui-chart__row-name { font-weight: var(--weight-medium); }
+:is(.ui-chart__row, .ui-chart__key)[data-look="picked"] .ui-chart__dot { background: var(--chart-1); }
+.ui-chart__row[data-look="back"] { color: var(--muted); }
+:is(.ui-chart__row, .ui-chart__key)[data-look="back"] .ui-chart__dot { background: var(--chart-3); }
+.ui-chart__key[data-look="picked"] { font-weight: var(--weight-medium); }
+.ui-chart__readout-value[data-missing] { color: var(--muted); font-weight: var(--weight-body); }
+/* On a phone each row is a 44px touch target. */
+@media (max-width: 600px) { .ui-chart__row { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .ui-chart__row, .ui-chart__dot { transition: none; } }
+
 /* A report card: a chart or a breakdown on its own bordered surface. */
-.ui-chart-card { min-width: 0; padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.ui-chart-card { min-width: 0; padding: var(--space-5); border-radius: var(--radius-panel); background: var(--surface); }
 
 /* Stat trend: the change against the previous period and a sparkline. */
 .ui-stat__delta { display: inline-flex; align-items: center; gap: 4px; width: fit-content; color: var(--muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums; line-height: var(--leading-ui); }
@@ -28,8 +57,21 @@
 /* At the foot of the card, so the trends in one row line up whatever sits above them. */
 .ui-stat__trend { height: 32px; margin-top: auto; }
 /* Cards sit closer, and two to a row on a phone, so the key figures fit one screen. */
-.ui-stat-group.ui-stat-group--cards { --stat-gap: var(--space-4); --stat-min: 9rem; }
-.ui-stat-group--cards > .ui-stat { padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.ui-stat-group.ui-stat-group--cards { --stat-gap: var(--space-4); --stat-min: 9rem; align-items: stretch; }
+.ui-stat-group--cards > .ui-stat { position: relative; padding: var(--space-4) var(--space-5); border-radius: var(--radius); background: var(--surface); }
+/* Selectable stat cards: unselected on the quiet fill, the selected one on the card fill under a 4px brand-accent
+   top rule (with an ink hairline in light mode, so the rule stays >= 3:1, WCAG 1.4.11). */
+.ui-stat--interactive { position: relative; width: 100%; align-items: flex-start; margin: 0; font: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 160ms ease; }
+.ui-stat-group--cards > .ui-stat--interactive { background: var(--surface-quiet, var(--surface-subtle)); }
+@media (hover: hover) and (pointer: fine) {
+  .ui-stat-group--cards > .ui-stat--interactive:not(.ui-stat--selected):hover { background: color-mix(in srgb, var(--surface) 60%, transparent); }
+}
+.ui-stat--interactive:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
+.ui-stat--selected { position: relative; }
+.ui-stat-group--cards > .ui-stat--selected { background: var(--surface); }
+.ui-stat__rule { position: absolute; top: 0; left: 0; right: 0; height: 4px; border-radius: var(--radius) var(--radius) 0 0; background: var(--accent-brand); box-shadow: inset 0 -1px 0 var(--accent-brand-border); pointer-events: none; }
+:root[data-theme="dark"] .ui-stat__rule { box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .ui-stat--interactive { transition: none; } }
 /* Two to a row leaves an odd card alone at the end; the first, the headline figure, takes the whole row instead. */
 @media (max-width: 30rem) { .ui-stat-group--cards > .ui-stat:first-child:nth-last-child(odd) { grid-column: 1 / -1; } }
 
@@ -42,8 +84,9 @@
 .ui-breakdown__value { color: var(--text); font-size: var(--text-control); font-variant-numeric: tabular-nums; line-height: var(--leading-ui); text-align: end; }
 .ui-breakdown__share { margin-left: 6px; color: var(--muted); font-size: var(--text-meta); }
 .ui-breakdown__meter { grid-column: 1 / -1; }
+/* A row's share as a bar at rest (--chart-bar) on a filled track, no outline, as the charts draw their bars. */
 .ui-breakdown__track { height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); }
-.ui-breakdown__bar { height: 100%; border-radius: inherit; background: var(--chart-1); transition: width 300ms var(--ease-drawer); }
+.ui-breakdown__bar { height: 100%; border-radius: inherit; background: var(--chart-bar); transition: width 300ms var(--ease-drawer); }
 .ui-breakdown__row[data-rest] .ui-breakdown__bar { background: var(--chart-3); }
 .ui-breakdown__row[data-muted] .ui-breakdown__label, .ui-breakdown__row[data-muted] .ui-breakdown__value { color: var(--muted); }
 .ui-breakdown__row[data-muted] .ui-breakdown__bar { background: var(--chart-3); }

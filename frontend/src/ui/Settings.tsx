@@ -1,5 +1,7 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cx } from './cx';
+import { Section } from './Layout';
+import { Text } from './Text';
 import './settings.css';
 
 /** A bordered list of settings, one row per child, separated by dividers.
@@ -31,4 +33,20 @@ export function SettingsRow({ title, description, level = 3, details, children }
     {children != null && <div className="ui-settings-row__control">{children}</div>}
     {details != null && details !== false && <div className="ui-settings-row__details">{details}</div>}
   </div>;
+}
+
+/** A titled group of settings: a section heading (`id` on it, which also names the section), an optional `lead` under
+ *  it, `status` at its end reporting the group's last save, and the rows in one `SettingsList`. */
+export function SettingsGroup({ id, title, lead, status, danger, children }: {
+  id: string;
+  title: string;
+  lead?: string;
+  status?: string;
+  danger?: boolean;
+  children: ReactNode;
+}) {
+  return <Section className="ui-settings-group" aria-labelledby={id} headingId={id} title={title} description={lead}
+    actions={status !== undefined && <Text as="span" size="meta" tone="muted" role="status">{status}</Text>}>
+    <SettingsList tone={danger ? 'danger' : 'default'}>{children}</SettingsList>
+  </Section>;
 }

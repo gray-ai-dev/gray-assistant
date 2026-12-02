@@ -1,0 +1,341 @@
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import * as m from 'motion/react-m';
+import { MagnifyingGlass, PanelLeftClose, PanelLeftOpen } from '../components/icons';
+import { IconButton } from './Button';
+import { cx } from './cx';
+import { SearchInput } from './Field';
+import {
+  filterJumpItems,
+  nextJumpIndex,
+  type ShellJumpItem,
+  type ThemePreference,
+} from './shell-logic';
+import { SlideGroup, useSlide } from './motion';
+import { ThemeSwitch } from './ThemeSwitch';
+import { Tooltip } from './Tooltip';
+import './shell.css';
+
+export type { ShellJumpItem };
+
+export type SidebarNavItem = {
+  id: string;
+  label: string;
+  href: string;
+  icon?: ReactNode;
+  badge?: ReactNode;
+  current?: boolean;
+};
+
+export type SidebarNavGroup = {
+  id: string;
+  heading?: string;
+  items: readonly SidebarNavItem[];
+};
+
+/** A part of the console with navigation of its own: Console, Provide, Operations. Choosing one replaces the
+ *  sidebar's whole list with its pages. */
+export type SidebarSpace = {
+  id: string;
+  label: string;
+  href: string;
+  icon?: ReactNode;
+  current?: boolean;
+};
+
+export type SidebarProps = {
+  brand: ReactNode;
+  /** Optional status/surface badge beside the brand (e.g. Operator). */
+  badge?: ReactNode;
+  /** Optional workspace switcher rendered under the brand header. */
+  workspace?: ReactNode;
+  groups: readonly SidebarNavGroup[];
+  /** The spaces this account may enter, under the workspace switcher; none shown while there is only one. */
+  spaces?: readonly SidebarSpace[];
+  /** Routes searchable from the sidebar Cmd+K search input. */
+  jumpItems?: readonly ShellJumpItem[];
+  onJump?: (href: string) => void;
+  /** Opens the modal route-jump dialog from the collapsed 64px rail search button. */
+  onOpenCommand?: () => void;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
+  /** Account menu trigger or Account settings link in the sidebar footer. */
+  account?: ReactNode;
+  theme: ThemePreference;
+  onThemeChange: (next: ThemePreference) => void;
+  collapsed?: boolean;
+  inDrawer?: boolean;
+  onToggleCollapse?: () => void;
+  onNavigate?: () => void;
+  navLabel?: string;
+  className?: string;
+};
+
+function SidebarLink({
+  item,
+  collapsed,
+  onNavigate,
+}: {
+  item: SidebarNavItem;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  const slide = useSlide();
+  const link = (
+    <a
+      href={item.href}
+      aria-current={item.current ? 'page' : undefined}
+      className="ui-sidebar__link"
+      onClick={onNavigate}
+    >
+      {/* The current page's fill, which slides to the next page's link (one Motion layout id per sidebar). */}
+      {item.current && <m.span layoutId="current" className="ui-sidebar__current" data-fill="" transition={slide} aria-hidden="true" />}
+      {item.icon && <span className="ui-sidebar__icon" aria-hidden="true">{item.icon}</span>}
+      <span className="ui-sidebar__label">{item.label}</span>
+      {item.badge != null && <span className="ui-sidebar__badge">{item.badge}</span>}
+    </a>
+  );
+  if (!collapsed) return link;
+  return <Tooltip content={item.label} side="right">{link}</Tooltip>;
+}
+
+/** One space's link in the switch: its label beside its icon, or its icon alone with the label as a tooltip on the rail. */
+function SpaceLink({ space, collapsed, onNavigate }: { space: SidebarSpace; collapsed: boolean; onNavigate?: () => void }) {
+  const link = <a href={space.href} className="ui-sidebar__space" aria-current={space.current ? 'true' : undefined} aria-label={collapsed ? space.label : undefined} onClick={onNavigate}>
+    {space.icon && <span className="ui-sidebar__space-icon" aria-hidden="true">{space.icon}</span>}
+    {!collapsed && <span className="ui-sidebar__space-label">{space.label}</span>}
+  </a>;
+  return collapsed ? <Tooltip content={space.label} side="right">{link}</Tooltip> : link;
+}
+
+/**
+ * The console sidebar: 280px (256px up to 1360px), a 64px icon rail on a tablet or by choice, and the full width of the
+ * phone's navigation sheet. Under the workspace switcher, the spaces (Console, Provide, Operations) when there is more
+ * than one; each replaces the list with its own pages. Then Cmd+K route filtering, semantic `<a href>` links, and a
+ * pinned footer with the account and ThemeSwitch.
+ */
+export function Sidebar({
+  brand,
+  badge,
+  workspace,
+  groups,
+  spaces = [],
+  jumpItems = [],
+  onJump,
+  onOpenCommand,
+  searchInputRef,
+  account,
+  theme,
+  onThemeChange,
+  collapsed = false,
+  inDrawer = false,
+  onToggleCollapse,
+  onNavigate,
+  navLabel = 'Main navigation',
+  className,
+}: SidebarProps) {
+  const isRail = collapsed && !inDrawer;
+  const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const localSearchRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = searchInputRef ?? localSearchRef;
+  const jumpContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const listboxId = useId();
+  const layoutId = useId();
+
+  const matches = useMemo(() => filterJumpItems(jumpItems, query), [jumpItems, query]);
+  const showingJump = !isRail && jumpItems.length > 0 && (searchOpen || query.trim().length > 0);
+  const activeHref = groups.flatMap(group => group.items).find(item => item.current)?.href;
+
+  useEffect(() => {
+    setActiveIndex(matches.length > 0 ? 0 : -1);
+  }, [query, matches.length]);
+
+  // The current page's link in view when the list is taller than the sidebar.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || showingJump) return;
+    const active = scroller.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!active) return;
+    const sRect = scroller.getBoundingClientRect();
+    const aRect = active.getBoundingClientRect();
+    if (aRect.bottom > sRect.bottom) scroller.scrollTop += aRect.bottom - sRect.bottom + 8;
+    else if (aRect.top < sRect.top) scroller.scrollTop -= sRect.top - aRect.top + 8;
+  }, [activeHref, inDrawer, showingJump]);
+
+  const commitJump = (href: string) => {
+    setQuery('');
+    setSearchOpen(false);
+    inputRef.current?.blur();
+    onJump?.(href);
+    onNavigate?.();
+  };
+
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setQuery('');
+      setSearchOpen(false);
+      inputRef.current?.blur();
+      return;
+    }
+    if (!showingJump) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      setActiveIndex(current => nextJumpIndex(current, event.key, matches.length));
+      return;
+    }
+    if (event.key === 'Enter' && matches.length > 0) {
+      event.preventDefault();
+      const chosen = matches[Math.max(0, Math.min(activeIndex, matches.length - 1))];
+      if (chosen) commitJump(chosen.href);
+    }
+  };
+
+  const handleSearchContainerBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (jumpContainerRef.current?.contains(event.relatedTarget as Node | null)) return;
+    if (query.trim().length === 0) setSearchOpen(false);
+  };
+
+  const activeOptionId = showingJump && activeIndex >= 0 && matches[activeIndex]
+    ? `${listboxId}-opt-${matches[activeIndex]!.id}`
+    : undefined;
+
+  return (
+    <div
+      className={cx(
+        'ui-sidebar',
+        isRail && 'ui-sidebar--collapsed',
+        inDrawer && 'ui-sidebar--drawer',
+        className,
+      )}
+      data-collapsed={isRail ? 'true' : undefined}
+    >
+      {!inDrawer && (
+        <div className="ui-sidebar__header">
+          <div className="ui-sidebar__brand-wrap">
+            {brand}
+            {badge}
+          </div>
+          {onToggleCollapse && (
+            <IconButton
+              size="sm"
+              label={isRail ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!isRail}
+              icon={isRail ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
+              onClick={onToggleCollapse}
+            />
+          )}
+        </div>
+      )}
+
+      <div className="ui-sidebar__controls" ref={jumpContainerRef} onBlur={handleSearchContainerBlur}>
+        {workspace}
+        {spaces.length > 1 && (
+          <nav aria-label="Spaces" className="ui-sidebar__spaces">
+            {spaces.map(space => <SpaceLink key={space.id} space={space} collapsed={isRail} onNavigate={onNavigate} />)}
+          </nav>
+        )}
+        {jumpItems.length > 0 && (
+          isRail ? (
+            <IconButton
+              size="sm"
+              variant="secondary"
+              className="ui-sidebar__rail-search"
+              label="Jump to page (⌘K)"
+              icon={<MagnifyingGlass size={16} aria-hidden="true" />}
+              onClick={onOpenCommand}
+            />
+          ) : (
+            <SearchInput
+              ref={inputRef}
+              size="sm"
+              className="ui-sidebar__search"
+              placeholder="Jump to…"
+              shortcut={['⌘', 'K']}
+              aria-label="Jump to page"
+              role="combobox"
+              aria-expanded={showingJump}
+              aria-controls={showingJump ? listboxId : undefined}
+              aria-activedescendant={activeOptionId}
+              aria-autocomplete="list"
+              value={query}
+              onValueChange={next => {
+                setQuery(next);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              onClear={() => {
+                setQuery('');
+                setSearchOpen(true);
+              }}
+              onKeyDown={handleSearchKeyDown}
+            />
+          )
+        )}
+
+        {showingJump && (
+          <div className="ui-jump" onMouseDown={event => event.preventDefault()}>
+            <div className="ui-jump__header">
+              <span>{matches.length} {matches.length === 1 ? 'route' : 'routes'}</span>
+              <span>↵ open · Esc close</span>
+            </div>
+            <div id={listboxId} role="listbox" aria-label="Matching pages" className="ui-jump__list">
+              {matches.length === 0 ? (
+                <div className="ui-jump__empty">No matching pages.</div>
+              ) : (
+                matches.map((item, index) => {
+                  const selected = index === activeIndex;
+                  return (
+                    <a
+                      key={item.id}
+                      id={`${listboxId}-opt-${item.id}`}
+                      href={item.href}
+                      role="option"
+                      aria-selected={selected}
+                      className={cx('ui-jump__item', selected && 'ui-jump__item--active')}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={event => {
+                        if (onJump) {
+                          event.preventDefault();
+                          commitJump(item.href);
+                        } else {
+                          setQuery('');
+                          setSearchOpen(false);
+                          onNavigate?.();
+                        }
+                      }}
+                    >
+                      <span className="ui-jump__item-label">{item.label}</span>
+                      <span className="ui-jump__item-group">{item.group}</span>
+                    </a>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {!showingJump && (
+        <div ref={scrollRef} className="ui-sidebar__scroll">
+          <SlideGroup id={layoutId}><nav aria-label={navLabel} className="ui-sidebar__nav">
+            {groups.map(group => (
+              <div key={group.id} className="ui-sidebar__group">
+                {group.heading && <p className="ui-sidebar__heading">{group.heading}</p>}
+                {group.items.map(item => (
+                  <SidebarLink key={item.id} item={item} collapsed={isRail} onNavigate={onNavigate} />
+                ))}
+              </div>
+            ))}
+          </nav></SlideGroup>
+        </div>
+      )}
+
+      <div className="ui-sidebar__footer">
+        {account}
+        <ThemeSwitch value={theme} onValueChange={onThemeChange} compact={isRail} />
+      </div>
+    </div>
+  );
+}

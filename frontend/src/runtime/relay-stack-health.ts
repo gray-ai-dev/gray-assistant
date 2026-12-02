@@ -544,11 +544,16 @@ export function ruleClearsText(rule: CoolingRule) {
 export function ruleClasses(rule: CoolingRule): AttemptClass[] {
   const codes = new Set(rule.codes);
   const out = new Set<AttemptClass>();
-  if (codes.has('window_exhausted') || codes.has('usage_limit_reached') || codes.has('model_window_exhausted')) out.add('window_exhausted');
+  if (rule.status.includes(429) && (codes.has('window_exhausted') || codes.has('usage_limit_reached') || codes.has('model_window_exhausted'))) out.add('window_exhausted');
   if (['billing_error', 'insufficient_quota', 'billing_not_active', 'insufficient_balance', 'credit_balance_too_low'].some(c => codes.has(c))) out.add('billing');
-  if (['token_revoked', 'token_invalidated', 'deactivated_workspace', 'usage_not_included', 'account_state', 'organization_disabled', 'identity_verification_required', 'detail_unauthorized'].some(c => codes.has(c))) out.add('restricted');
+  if (['token_revoked', 'token_invalidated', 'deactivated_workspace', 'usage_not_included', 'account_state', 'organization_disabled', 'identity_verification_required'].some(c => codes.has(c))) out.add('restricted');
   if (codes.has('html_challenge')) out.add('challenge');
-  if (!codes.size) {
+  if (codes.has('overloaded_error')) out.add('overloaded');
+  // Status-derived classes apply when no code filter is set, or when the rule's codes carry no dedicated egress class
+  // (e.g. detail_unauthorized, authentication_error, invalid_api_key). Keeping them out when a rule already matches a
+  // dedicated code class (like GRAY_COOLING_V2's `restricted` rule, which also names `detail_unauthorized`) prevents
+  // it from shadowing subsequent catch-all status rules such as `oauth_auth` and `key_auth` in `wouldCool`.
+  if (!out.size) {
     for (const status of rule.status) {
       if (status === 401) out.add('auth');
       else if (status === 403) out.add('forbidden');

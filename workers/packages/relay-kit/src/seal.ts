@@ -14,13 +14,15 @@
  */
 import {
   parseSealedCredential,
-  sealCredentialBundle,
-  sealCredentialRevoke,
-  sealCredentialUpdate,
   type CredentialBundle,
   type CredentialRevoke,
   type CredentialUpdate,
 } from "@gray/relay-connector";
+import {
+  sealCredentialBundle,
+  sealCredentialRevoke,
+  sealCredentialUpdate,
+} from "@gray/relay-connector/seal";
 import type { Json, JsonObject } from "@gray/json";
 import { RelayKitError } from "./errors.ts";
 import type { CheckedVerifiedReport } from "./verified-report.ts";

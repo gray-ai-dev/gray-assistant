@@ -33,6 +33,10 @@
 .ui-strip__cells[data-state="unavailable"] .ui-strip__cell::before { box-shadow: inset 0 0 0 1px var(--strong-border); }
 /* On a phone each column is a 44px touch target, its bar at the bottom of it. */
 @media (max-width: 600px) { .ui-strip__cells { height: 44px; } }
+/* A compact strip (`compact`): 6px a period, the uptime bar's pitch (Compare models), instead of the room it is given;
+   its axis as wide. On a phone it takes the line's width again. */
+.ui-strip--compact { width: calc(var(--ui-strip-cells, 24) * 6px); max-width: 100%; }
+@media (max-width: 600px) { .ui-strip--compact { width: auto; } }
 /* The strip's two ends, in the text face. */
 .ui-strip__axis { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-snug); white-space: nowrap; }
 @keyframes ui-strip-rise { from { transform: scaleY(0); } }
@@ -45,12 +49,20 @@
   transform-origin: var(--transform-origin); transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
 .ui-strip__popup:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: translateY(4px) scale(.98); }
 .ui-strip__popup[data-instant] { transition: none; }
+/* A popup taller than the room beside its cell (a period of many rounds) keeps to that room, as the positioner measures
+   it, and scrolls inside: a finger scrolls it without scrolling the page, and the keys do from its cell (StatusStrip).
+   One that fits is as it was. */
+.ui-strip__popup { max-height: var(--available-height); overflow-y: auto; overscroll-behavior: contain; }
 
 /* What a period held (StripDetail): its times and its result on one line, then a line or a few in the muted tone. */
 .ui-strip-detail { display: grid; gap: 2px; font-size: var(--text-meta); line-height: var(--leading-ui); }
 .ui-strip-detail__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-1); }
 .ui-strip-detail__title { color: var(--text); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
 .ui-strip-detail__line { color: var(--muted); }
+/* One source of the period (`facts`): behind a rule, its name with its result, then its lines. */
+.ui-strip-detail__fact { display: grid; gap: 2px; margin-top: var(--space-1); padding-top: 6px; border-top: 1px solid var(--border); }
+.ui-strip-detail__fact > .ui-strip-detail__head { gap: var(--space-3); margin-bottom: 0; }
+.ui-strip-detail__name { color: var(--text); font-weight: var(--weight-medium); }
 
 @media (prefers-reduced-motion: reduce) {
   .ui-strip__cell, .ui-strip__cells[data-state="loading"] .ui-strip__cell { animation: none; }

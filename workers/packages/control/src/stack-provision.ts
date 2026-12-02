@@ -302,6 +302,7 @@ export const PRELAUNCH_STATUS: Readonly<Record<string, BootEvent>> = {
   "relay image cannot run (registry_login_failed): the empty slot, waiting for a repair": "prelaunch_relay_image_unusable",
   "relay image cannot run (image_pull_failed): the empty slot, waiting for a repair": "prelaunch_relay_image_unusable",
   "relay image cannot run (image_declares_volume): the empty slot, waiting for a repair": "prelaunch_relay_image_unusable",
+  "already sealed in this boot; resuming containers": "prelaunch_sealed",
 };
 
 /** P2d: why a phase-2 boot runs the empty slot (pre-launch.stack.sh's closed list; the helper's EMPTY_SLOT_REASONS). */
@@ -377,6 +378,16 @@ export const PRELAUNCH_FAILURES: Readonly<Record<string, BootFailureClass>> = {
   "removing the empty slot's source container": "gray_platform",
   "the empty slot is not gray-idle alone": "gray_platform",
   "deleting the work directory": "gray_platform",
+  // Same-boot pre-launch resume / dirty-RTMR3 fail-closed checks.
+  "reading pre-launch measurements": "gray_platform",
+  "pre-launch measurements are inconsistent": "gray_platform",
+  "the sealed boot marker is missing or invalid": "gray_platform",
+  "writing the sealed marker": "gray_platform",
+  "the relay identity does not match the sealed boot": "gray_platform",
+  "the persistent directory is missing": "gray_platform",
+  "a required image is missing on resume": "gray_platform",
+  "the relay slot does not match the sealed boot": "gray_platform",
+  "resetting the isolation check": "gray_platform",
 };
 
 /**
@@ -420,6 +431,74 @@ const NO_BOOT_BOX = /^no boot box to run \(([a-z_]{1,64})\): the empty slot$/;
 /** A code a line names, as a closed word: one of TOKEN_SERVICE_CODES, else `other` (its text dropped). */
 export function tokenServiceCodeOf(text: string): TokenServiceCode | "other" {
   return (TOKEN_SERVICE_CODES as readonly string[]).includes(text) ? (text as TokenServiceCode) : "other";
+}
+
+/** Prefix of a synthetic boot_id for a reboot no provisioner operation started (direct Phala restart or host reboot). */
+export const UNOWNED_BOOT_PREFIX = "ext_";
+
+/**
+ * The first positive kernel-timestamped line of the latest boot in `serial` (after the last `KERNEL_FIRST` line),
+ * used to derive a deterministic synthetic boot_id that stays stable as later lines of the same boot arrive and
+ * differs across boots by kernel microsecond timing. Null when no boot start or stamped line is in view.
+ */
+export function serialBootAnchor(serial: string): string | null {
+  const lines = serial.split(/\r?\n/);
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) if (KERNEL_FIRST.test(lines[i]!)) start = i;
+  if (start < 0) return null;
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i]!;
+    const stamp = STAMP.exec(line);
+    if (stamp === null) continue;
+    const uptime = Number(stamp[1]) + Number(`0.${stamp[2]}`);
+    if (uptime > 0) return line.trim();
+  }
+  return null;
+}
+
+const CONTAINER_UPTIME_UNIT_MS: Readonly<Record<string, number>> = {
+  second: 1_000,
+  minute: 60_000,
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 7 * 86_400_000,
+  month: 30 * 86_400_000,
+  year: 365 * 86_400_000,
+};
+
+function parseContainerUptimeBounds(status: string): { readonly approxMs: number; readonly maxMs: number } | null {
+  const clean = status.trim().replace(/(?:\s*\([^)]*\))+\s*$/, "");
+  if (!/^Up\s+/i.test(clean)) return null;
+  const rest = clean.replace(/^Up\s+/i, "").trim();
+  if (/^less than a second$/i.test(rest)) return { approxMs: 1_000, maxMs: 1_000 };
+  if (/^about a minute$/i.test(rest)) return { approxMs: 60_000, maxMs: 90_000 };
+  if (/^about an hour$/i.test(rest)) return { approxMs: 3_600_000, maxMs: 5_400_000 };
+  const match = /^(\d+)\s+(second|minute|hour|day|week|month|year)s?$/i.exec(rest);
+  if (match === null) return null;
+  const count = Number(match[1]);
+  const factor = CONTAINER_UPTIME_UNIT_MS[match[2]!.toLowerCase()];
+  if (!Number.isSafeInteger(count) || factor === undefined) return null;
+  const approxMs = count * factor;
+  const maxMs = (count + 1) * factor;
+  return Number.isSafeInteger(approxMs) && Number.isSafeInteger(maxMs) ? { approxMs, maxMs } : null;
+}
+
+/**
+ * Parses Docker's human-readable `Up ...` container status string from Phala's composition response into approximate
+ * uptime in milliseconds (e.g. `Up 42 seconds`, `Up About a minute`, `Up 3 hours (healthy)`). Null for non-running
+ * or unrecognized strings.
+ */
+export function parseContainerUptimeMs(status: string): number | null {
+  return parseContainerUptimeBounds(status)?.approxMs ?? null;
+}
+
+/**
+ * Inclusive upper bound in milliseconds for Docker's coarse `HumanDuration` container status string (e.g. `Up 2 hours`
+ * covers up to 3 hours, `Up About an hour` covers up to 90 minutes). Used to avoid false-positive reboot detection on
+ * long-running containers whose truncated display lags real uptime.
+ */
+export function parseContainerUptimeMaxMs(status: string): number | null {
+  return parseContainerUptimeBounds(status)?.maxMs ?? null;
 }
 
 /**
@@ -1000,7 +1079,7 @@ export interface ContainerObservation {
 }
 
 /** The services the timeline and the crash-loop rule know (`acme`: releases before D133); any other container is not reported. */
-export const STACK_SERVICES = ["acme", "egress", "isolation-check", "lane", "relay"] as const;
+export const STACK_SERVICES = ["acme", "egress", "isolation-check", "lane", "peerlink", "relay"] as const;
 /** The one-shot services (restart: "no"), whose exit with 0 is their job done. */
 export const ONE_SHOT_SERVICES: readonly string[] = ["acme", "isolation-check"];
 
@@ -1024,17 +1103,34 @@ export function containersOf(containers: unknown): ContainerObservation[] {
 }
 
 /**
- * The crash-loop rule over a service's last observations (newest last): a long-running service that is `restarting`,
- * or `exited` with a code other than 0, in each of the last `CRASH_LOOP_OBSERVATIONS`. Docker restarts an
- * `unless-stopped` container with a doubling delay up to a minute, so a looping container is seen restarting or exited
- * at most polls; the relay's one exit on a configuration change (S21) is a single observation and does not count.
+ * The crash-loop rule over a service's last observations (newest last) with hysteresis:
+ * - Enter crash-loop when at least `CRASH_LOOP_OBSERVATIONS` (3) of the last `CRASH_LOOP_WINDOW` (4) polls see the
+ *   service `restarting` or `exited` with a non-zero exit code. A single S21 config-reload exit does not count, while
+ *   a 61 s restart loop that lands a single `running` poll still triggers.
+ * - Once active, stay in crash-loop until `CRASH_LOOP_CLEAR_OBSERVATIONS` (3) consecutive polls are healthy (`running`,
+ *   or `exited` with code 0 for `isolation-check`), so a minute poll landing inside a brief startup window cannot
+ *   falsely resolve and re-open the alert.
+ * - `isolation-check` is a one-shot whose exit 0 is healthy, while a non-zero exit blocks `relay` permanently and
+ *   counts as failing. Legacy `acme` (retired before D133) is never counted.
  */
 export const CRASH_LOOP_OBSERVATIONS = 3;
+export const CRASH_LOOP_WINDOW = 4;
+export const CRASH_LOOP_CLEAR_OBSERVATIONS = 3;
+export const CRASH_LOOP_HISTORY_LIMIT = 6;
 
-export function crashLooping(service: string, history: readonly ContainerObservation[]): boolean {
-  if (ONE_SHOT_SERVICES.includes(service)) return false;
-  const last = history.filter((o) => o.service === service).slice(-CRASH_LOOP_OBSERVATIONS);
-  return last.length === CRASH_LOOP_OBSERVATIONS && last.every((o) => o.state === "restarting" || (o.state === "exited" && o.exitCode !== 0));
+const isFailingContainer = (o: ContainerObservation): boolean => o.state === "restarting" || (o.state === "exited" && o.exitCode !== 0);
+const isHealthyContainer = (service: string, o: ContainerObservation): boolean =>
+  o.state === "running" || (service === "isolation-check" && o.state === "exited" && o.exitCode === 0);
+
+export function crashLooping(service: string, history: readonly ContainerObservation[], active: boolean = false): boolean {
+  if (service === "acme") return false;
+  const samples = history.filter((o) => o.service === service);
+  if (active) {
+    const tail = samples.slice(-CRASH_LOOP_CLEAR_OBSERVATIONS);
+    return !(tail.length === CRASH_LOOP_CLEAR_OBSERVATIONS && tail.every((o) => isHealthyContainer(service, o)));
+  }
+  const window = samples.slice(-CRASH_LOOP_WINDOW);
+  return window.filter(isFailingContainer).length >= CRASH_LOOP_OBSERVATIONS;
 }
 
 // ------------------------------------------------------------------------------------------------- relay alerts (P10)
@@ -1390,7 +1486,28 @@ export interface ProvisionerStoreRpc {
     readonly outcome: "succeeded" | "failed";
     readonly failure: { readonly code: string; readonly class: BootFailureClass | null; readonly step: string | null; readonly detail: TokenServiceCode | "other" | PhalaErrorDetail | null } | null;
   }): Promise<void>;
-  watched(): Promise<readonly { readonly relayId: string; readonly cvmId: string }[]>;
+  watched(): Promise<
+    readonly {
+      readonly relayId: string;
+      readonly cvmId: string;
+      readonly bootId?: string | null;
+      readonly bootStartedMs?: number | null;
+      readonly vmBootMinuteMs?: number | null;
+      readonly activeOp?: boolean;
+      readonly entryOrigins?: readonly string[];
+      readonly unownedIncomplete?: boolean;
+    }[]
+  >;
+  /**
+   * Records boot events observed for a reboot no provisioner operation started (direct Phala restart or host reboot).
+   * Optional so a newer provisioner degrades cleanly against an older console.
+   */
+  observedBoot?(input: {
+    readonly relayId: string;
+    readonly bootId: string;
+    readonly bootStartedMs: number;
+    readonly events: readonly BootEventRow[];
+  }): Promise<{ readonly bootId: string; readonly added: number; readonly switched: boolean }>;
   /**
    * A restart the relay signed (S53, life/image's restart requests): queued as `relay-signed:<request id>`, or the
    * code that refuses it now (`busy`: an operation already runs, which boots the VM with the relay's current image).
@@ -1495,7 +1612,21 @@ export const RELAYER_REFUSALS = {
 } as const;
 export type RelayerRefusal = keyof typeof RELAYER_REFUSALS;
 
-export type RelayerAnswer = { readonly ok: true; readonly transactionHash: string } | { readonly ok: false; readonly code: RelayerRefusal; readonly detail: string | null };
+/** Operator-facing text for the `sent_unconfirmed` outcome (not a refusal: the transaction was recorded/broadcast). */
+export const RELAYER_SENT_UNCONFIRMED_TEXT = "Gray's relayer broadcast the transaction, but its receipt was not confirmed in time. Confirm it on Base before retrying.";
+
+export type RelayerAnswer =
+  | { readonly ok: true; readonly transactionHash: string }
+  | { readonly ok: false; readonly code: "sent_unconfirmed"; readonly transactionHash: string; readonly detail: string | null }
+  | { readonly ok: false; readonly code: RelayerRefusal; readonly detail: string | null; readonly transactionHash?: string };
+
+/** Ledger status of a relayer transaction looked up by hash (original or fee-bumped replacement). */
+export type RelayerTxStatusState = "pending" | "mined_success" | "mined_reverted" | "replaced" | "dropped" | "unknown";
+
+export interface RelayerTxStatus {
+  readonly status: RelayerTxStatusState;
+  readonly hash?: string;
+}
 
 /**
  * One signed item of the release tool's proposals file (`gray-release-proposals/1`, deploy/tee/release/proposals.mjs,
@@ -1540,10 +1671,18 @@ export interface RelayerRpc {
   /**
    * Gray's proposer's signed `Propose` or `Remove` (P5b), from an operator's route only: the console has checked the
    * operator, that the contract is the relay's and the chain. The provisioner checks the signer is the contract's
-   * `proposer()`, the nonce, a `Remove`'s version and the simulated call, sends it and waits for its receipt (so the
-   * next message of the file, at the proposer's next nonce, can follow).
+   * `proposer()`, the nonce, a `Remove`'s version and the simulated call, sends it and waits for its receipt up to
+   * `deadlineMs` (or `RELAY_CHAIN_RECEIPT_TIMEOUT_MS`); if broadcast was recorded but receipt confirmation did not
+   * complete in time or hit an ambiguous broadcast RPC error, it answers `sent_unconfirmed` with `transactionHash`.
    */
-  propose(input: { readonly relayId: string; readonly proposal: RelayerProposal }): Promise<RelayerAnswer>;
+  propose(input: { readonly relayId: string; readonly proposal: RelayerProposal; readonly deadlineMs?: number }): Promise<RelayerAnswer>;
+  /**
+   * Read-only lookup of a relayer transaction's ledger state by hash (matching the original hash or any fee-bumped
+   * replacement): lets the console's release cron clear a `pending_confirmation` row only once the ledger has
+   * definitively settled it as dropped, replaced, or reverted (or once the signed proposal deadline has passed).
+   * Optional on the interface for staged rollouts and older test stubs.
+   */
+  status?(input: { readonly hash: string }): Promise<RelayerTxStatus>;
 }
 
 // ------------------------------------------------------------------------------------------------- the agent channel (P12)

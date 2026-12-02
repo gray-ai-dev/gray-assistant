@@ -9,48 +9,52 @@
   font-display: swap;
 }
 :root {
-  /* Typography follows openrouter.ai as measured on 2026-10-11: Plus Jakarta
-     Sans (variable, weight 450 for text), 14px / 1.625 for body, tables and
-     controls, 12px captions, 16px section titles, 20px / 1.2 page titles,
-     Geist Mono for code, proportional figures (what OpenRouter's subset font
-     renders), contextual alternates on, grayscale antialiasing, normal
-     tracking, and hairline #ebebeb rules. Every role reads these tokens. */
+  /* Console typography: Plus Jakarta Sans Variable (OFL, weight 450 body,
+     500-600 headings/controls) and Geist Mono Variable (OFL) for code. */
   --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-display: "Instrument Sans", var(--font-sans);
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --text-page: 1.25rem;
-  --text-page-compact: 1.25rem;
-  --text-section: 1rem;
+  --text-page: 1.625rem;
+  --text-page-compact: 1.375rem;
+  --text-section: 1.125rem;
   --text-subsection: 1rem;
   --text-body: .875rem;
   --text-identity: 1rem;
   --text-stat: 1.5rem;
+  /* A page's one-line description, and a card's title (empty states, option cards, small stats). */
+  --text-lead: .875rem;
+  --text-card: 1.125rem;
+  --leading-page: 1.2;
+  --tracking-page: -0.02em;
+  --page-header-gap: 32px;
   --text-control: .875rem;
   --text-data: .875rem;
   --text-label: .875rem;
   --text-support: .875rem;
   --text-meta: .75rem;
   --text-micro: .75rem;
-  --text-code: .875rem;
-  --leading-body: 1.625;
-  --leading-ui: 1.625;
+  --text-code: .8125rem;
+  --leading-body: 1.6;
+  --leading-ui: 1.5;
   --leading-snug: 1.35;
   --leading-heading: 1.2;
   --weight-body: 450;
   --weight-medium: 500;
   --weight-heading: 500;
   --weight-strong: 600;
-  /* OpenRouter sets titles in its brand face at 700; Plus Jakarta Sans 700 matches its weight. */
-  --weight-title: 700;
+  --weight-title: 500;
   /* Plus Jakarta Sans's word space is .143em, 2px at 14px: about half of a
-     text face's usual .25–.28em (Arial's is .278em) beside letters wider than
-     Arial's, so at text sizes the words ran together (measured in Chromium,
-     2026-11-02). This adds a fixed .1rem to every space, which makes it
-     .26em at 14px and .27em at 12px. Form controls take it too; code
-     (Geist Mono) keeps its own spaces, so its columns stay aligned. */
+     text face's usual .25-.28em beside wider letters, so at text sizes the
+     words ran together (measured in Chromium, 2026-11-02). Adding .1rem brings
+     it to .26em at 14px and .27em at 12px; Geist Mono keeps its own spaces. */
   --word-space: .1rem;
   font-family: var(--font-sans);
   font-size: 100%;
+  /* iOS Safari in landscape inflates block text in wide containers (settings
+     row titles grew past their section heading). 100% turns that off and
+     keeps pinch zoom. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   line-height: var(--leading-body);
   font-weight: var(--weight-body);
   word-spacing: var(--word-space);
@@ -58,36 +62,84 @@
   font-feature-settings: "calt" 1, "rlig" 1;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --bg: #fff;
-  --surface: #fff;
-  --muted-surface: #f3f3f3;
-  --text: #171717;
-  --muted: #4d4d4d;
-  --placeholder: color-mix(in srgb, var(--muted) 55%, transparent);
-  --border: #ebebeb;
-  --strong-border: #cfcfcf;
-  --focus-color: #808080;
-  --accent: #171717;
-  --accent-hover: #333;
-  --accent-soft: #e6e6e6;
-  --accent-foreground: #fff;
-  --green: #187342;
-  --amber: #895700;
-  --red: #b62525;
-  /* Chart series: ink, then two grays, so a stack reads in order; status tones for outcomes. */
-  --chart-1: #171717;
-  --chart-2: #8a8a8a;
-  --chart-3: #c9c9c9;
-  --chart-grid: #ebebeb;
-  /* Status fills for graphics (the status strips' bars): the three status hues lightened so a run of bars reads as a
-     band, each at least 3:1 against the surface. A period nothing checked is a hairline in --strong-border. */
-  --status-ok: #3d9b67;
-  --status-warn: #bf8a25;
-  --status-bad: #d24a4a;
+  /* Cyan-grey light surface hierarchy and contrast-checked semantic tokens. */
+  --bg: #f5f6f5;
+  --surface: #ffffff;
+  --surface-panel: #f5f6f5;
+  --surface-subtle: #eef0ef;
+  --surface-elevated: #ffffff;
+  --muted-surface: #eaedec;
+  --surface-hover: #e2e6e5;
+  --control-bg: #ffffff;
+  --button-bg: #ffffff;
+  --button-hover: #e2e6e5;
+  --button-tertiary-bg: #eaedec;
+  --button-tertiary-hover: #dce0df;
+  --switch-track-off: #dfe3e2;
+  --code-bg: #f5f6f5;
+  /* Frosted shell gradient stops (consumed by the console frame). */
+  --page-from: #d4d8d7;
+  --page-to: #e5e8e7;
+  --frame-from: rgb(255 255 255 / 80%);
+  --frame-to: rgb(247 248 247 / 90%);
+  --shell-frame-border: rgb(26 31 30 / 10%);
+  --shell-topbar-bg: rgb(255 255 255 / 72%);
+  --nav-surface-hover: rgb(255 255 255 / 46%);
+  --nav-surface-active: rgb(255 255 255 / 78%);
+  --nav-surface-border: rgb(26 31 30 / 10%);
+  --text: #1a1f1e;
+  --text-secondary: #494e4d;
+  --muted: #525857;
+  --placeholder: #565c5b;
+  --border: #dde0df;
+  --strong-border: #7e8483;
+  --control-border: #7e8483;
+  --focus-color: #1a1f1e;
+  --accent: #1a1f1e;
+  --accent-hover: #303635;
+  --accent-soft: #dce0df;
+  --accent-foreground: #ffffff;
+  --accent-brand: #ffe045;
+  --accent-brand-foreground: #1a1f1e;
+  --accent-brand-border: #7a6600;
+  --green: #146736;
+  --amber: #7d4e00;
+  --red: #b52f02;
+  /* Soft-tinted status pill tokens (WCAG AA >= 4.5:1 text contrast). */
+  --badge-neutral-bg: #e7eae9;
+  --badge-neutral-fg: #3a403f;
+  --badge-success-bg: #cbeed6;
+  --badge-success-fg: #125c30;
+  --badge-warning-bg: #fdefa8;
+  --badge-warning-fg: #523b00;
+  --badge-danger-bg: #f9dfd6;
+  --badge-danger-fg: #9f2902;
+  --badge-info-bg: #dde3e2;
+  --badge-info-fg: #1a1f1e;
+  --badge-accent-bg: #ffe045;
+  --badge-accent-fg: #1a1f1e;
+  /* Chart series: ink, then two cyan-grays; status tones for outcomes. A bar at rest is --chart-bar (one under
+     the pointer or picked is --chart-1), a quiet bar in a small strip --chart-bar-quiet; the unusual one is yellow. */
+  --chart-1: #1a1f1e;
+  --chart-2: #636968;
+  --chart-3: #b8bdbc;
+  --chart-bar: #5d6463;
+  --chart-bar-quiet: #9ca5a3;
+  --chart-grid: #dde0df;
+  /* Status fills for graphics (status strip bars): >= 3:1 against surfaces. */
+  --status-ok: #22884c;
+  --status-warn: #9c6806;
+  --status-bad: #c73a22;
+  /* Elevation shadows and modal backdrop. */
+  --shadow-menu: 0 10px 28px 0 rgb(14 14 14 / 16%), 0 1px 3px 0 rgb(14 14 14 / 8%);
+  --shadow-dialog: 0 16px 40px rgb(14 14 14 / 18%), 0 2px 6px rgb(14 14 14 / 8%);
+  --shadow-drawer: -12px 0 36px rgb(14 14 14 / 14%);
+  --backdrop: rgb(26 31 30 / 34%);
   --radius: 6px;
   --radius-card: 8px;
-  /* Every control on one row shares a height: 40px default, 32px compact
-     (OpenRouter's h-10 / h-8),
+  --radius-panel: 10px;
+  --radius-section: 12px;
+  /* Every control on one row shares a height: 40px default, 32px compact,
      44px touch targets at narrow widths (media query below). */
   --control-height: 40px;
   --control-height-sm: 32px;
@@ -100,38 +152,214 @@
   --space-7: 32px;
   --space-8: 48px;
   color-scheme: light;
-  /* Motion. The built-in curves are too weak: ease-out for what enters, leaves or answers a press,
-     ease-in-out for what moves on screen, drawer for panels and progress. Hover and colour changes
-     keep plain ease. */
+  /* Motion: ease-out for enter/leave/press, ease-in-out for sliding thumbs,
+     drawer for panels and progress. Hover and color changes keep plain ease. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 :root[data-theme="dark"] {
-  --bg: #141414;
-  --surface: #1b1b1b;
-  --muted-surface: #252525;
-  --text: #f3f3f3;
-  --muted: #b7b7b7;
-  --placeholder: #a0a0a0;
-  --border: #373737;
-  --strong-border: #6d6d6d;
-  --focus-color: #adadad;
-  --accent: #f3f3f3;
-  --accent-hover: #dcdcdc;
-  --accent-soft: #343434;
-  --accent-foreground: #171717;
-  --green: #77d59d;
-  --amber: #e6b968;
-  --red: #ffa4a4;
-  --chart-1: #f3f3f3;
-  --chart-2: #9a9a9a;
-  --chart-3: #5a5a5a;
-  --chart-grid: #2e2e2e;
-  --status-ok: #4cb57a;
-  --status-warn: #d9a744;
-  --status-bad: #e56565;
+  /* Stepped cyan-grey dark surface ladder: every level and hover state has a
+     distinct luminance step and WCAG AA / 1.4.11 contrast. */
+  --bg: #131616;
+  --surface: #1b1f1e;
+  --surface-panel: #222625;
+  --surface-subtle: #181b1a;
+  --surface-elevated: #242928;
+  --muted-surface: #272c2b;
+  --surface-hover: #313736;
+  --control-bg: #181b1a;
+  --button-bg: #222625;
+  --button-hover: #313736;
+  --button-tertiary-bg: #272c2b;
+  --button-tertiary-hover: #3b4241;
+  --switch-track-off: #272c2b;
+  --code-bg: #1d2120;
+  --page-from: #0c1010;
+  --page-to: #1b1f1e;
+  --frame-from: rgb(23 27 26 / 92%);
+  --frame-to: rgb(30 34 33 / 94%);
+  --shell-frame-border: rgb(242 244 243 / 10%);
+  --shell-topbar-bg: rgb(23 27 26 / 84%);
+  --nav-surface-hover: rgb(255 255 255 / 7%);
+  --nav-surface-active: rgb(255 255 255 / 12%);
+  --nav-surface-border: rgb(242 244 243 / 12%);
+  --text: #f2f4f3;
+  --text-secondary: #c6cbca;
+  --muted: #a8b0ae;
+  --placeholder: #9aa2a0;
+  --border: #323837;
+  --strong-border: #88918f;
+  --control-border: #88918f;
+  --focus-color: #fcd869;
+  --accent: #ebeeed;
+  --accent-hover: #d5dad9;
+  --accent-soft: #3b4241;
+  --accent-foreground: #1a1f1e;
+  --accent-brand: #fcd869;
+  --accent-brand-foreground: #1a1f1e;
+  --accent-brand-border: #fcd869;
+  --green: #8be09e;
+  --amber: #f5c85c;
+  --red: #ffafa0;
+  --badge-neutral-bg: #2e3433;
+  --badge-neutral-fg: #dce0df;
+  --badge-success-bg: rgb(97 196 84 / 20%);
+  --badge-success-fg: #a4e8ac;
+  --badge-warning-bg: rgb(252 216 105 / 20%);
+  --badge-warning-fg: #fde28a;
+  --badge-danger-bg: rgb(254 111 67 / 20%);
+  --badge-danger-fg: #ffc8b8;
+  --badge-info-bg: #343c3b;
+  --badge-info-fg: #f2f4f3;
+  --badge-accent-bg: #fcd869;
+  --badge-accent-fg: #1a1f1e;
+  --chart-1: #ebeeed;
+  --chart-2: #9aa2a0;
+  --chart-3: #555c5b;
+  --chart-bar: #a3aaa8;
+  --chart-bar-quiet: #5a6462;
+  --chart-grid: #2d3332;
+  --status-ok: #4ec07d;
+  --status-warn: #e3b247;
+  --status-bad: #ef6e61;
+  --shadow-menu: 0 10px 28px 0 rgb(0 0 0 / 48%), 0 1px 3px 0 rgb(0 0 0 / 30%);
+  --shadow-dialog: 0 16px 44px rgb(0 0 0 / 55%);
+  --shadow-drawer: -12px 0 40px rgb(0 0 0 / 45%);
+  --backdrop: rgb(8 11 11 / 58%);
   color-scheme: dark;
+}
+/* The console's surfaces (inside AppShell): the design team's ladder (ExceteraWebTeam/gray-web, console-ui
+   styles/tokens.scss). Depth comes from fills, not lines: the page gradient under the sidebar, a translucent frame
+   over it, then opaque cards (--surface: panels, tables, chart and stat cards). Lines are left for row dividers and
+   for the edges of controls. Scoped to the shell so the landing page, the relay page and gray-local keep their own
+   grounds; menus, dialogs and drawers render outside it and keep the raised :root surfaces.
+   Contrast is measured, not assumed: scripts/ui-contrast.mjs checks every text token against these fills, the
+   frame composited over both ends of the page gradient (npm test). */
+.ui-shell {
+  --page-from: #9ba0a0;
+  --page-to: #ccd0cf;
+  --frame-from: rgb(255 255 255 / 32%);
+  /* The design file ends the frame at 45%; below the first window that left #bcc0c0 under muted text (3.9:1). */
+  --frame-to: rgb(229 231 230 / 66%);
+  /* The frame's colour where something must cover it opaquely (sticky bars, scroll covers). */
+  --bg: #d6d9d8;
+  --surface: #f5f6f5;
+  --surface-panel: #eaeceb;
+  --surface-subtle: #eceeed;
+  --muted-surface: #e3e6e5;
+  --surface-hover: #dfe2e1;
+  --border: #e0e3e2;
+  --muted: #4c5251;
+  --placeholder: #4c5251;
+  --control-border: #6a706f;
+  --strong-border: #6a706f;
+  --red: #9f2902;
+  --green: #125c30;
+  --amber: #6b4300;
+  --shell-frame-border: transparent;
+  --shell-topbar-bg: rgb(255 255 255 / 30%);
+  --nav-surface-hover: rgb(255 255 255 / 18%);
+  --nav-surface-active: rgb(255 255 255 / 34%);
+  --nav-surface-border: transparent;
+  --badge-neutral-bg: #e3e6e5;
+  --badge-info-bg: #dde2e1;
+  --chart-grid: rgb(14 14 14 / 6%);
+  /* Quieter than a card: unselected tiles, empty plots. */
+  --surface-quiet: rgb(255 255 255 / 30%);
+  /* Type: the design team's two steps (console-ui/src/styles/global.scss). A large light page title over a
+     20px description; 16px prose; 14px data and controls; 13px labels and table headers; 12px metadata and pills. Suisse Intl has two weights, 450 and 500 (fonts/suisse.css). */
+  --text-page: clamp(2.25rem, 3vw + 1.125rem, 3.5rem);
+  --text-page-compact: 2.25rem;
+  --leading-page: 1.14;
+  --tracking-page: -0.025em;
+  --weight-title: 450;
+  --page-header-gap: 48px;
+  --text-lead: 1.25rem;
+  --text-section: 1.5rem;
+  --text-body: 1rem;
+  --leading-body: 1.5;
+  --text-label: .8125rem;
+  /* 28px at desktop widths, 24px on phones, where stat cards sit two to a row. */
+  --text-stat: clamp(1.5rem, 1rem + 1vw, 1.75rem);
+}
+/* Controls in the console and in its dialogs and drawers (which render at the document root): a field is a fill
+   with a bottom edge (ui.css reads --field-side for its other three sides), a secondary button is an ink tint with no
+   outline, a segmented control is its track alone. Elsewhere (landing, relay page, gray-local, menus) the fallbacks
+   keep the outlined controls. Contrast of text, edges and fills: surface-contrast.test.mjs. */
+:where(.ui-shell, .ui-dialog, .ui-drawer) {
+  --field-side: transparent;
+  --control-bg: rgb(255 255 255 / 72%);
+  --control-hover: rgb(255 255 255 / 92%);
+  --button-border: transparent;
+  --button-bg: rgb(26 31 30 / 7%);
+  --button-hover: rgb(26 31 30 / 12%);
+  /* A danger button lightens what it sits on, so its red text stays at 4.5:1 (a red tint fell to 4.3:1 on the frame). */
+  --button-danger-bg: rgb(255 255 255 / 45%);
+  --button-danger-hover: rgb(255 255 255 / 70%);
+  --segmented-border: transparent;
+}
+/* On a white dialog or drawer the field takes the subtle fill, so it reads as a field. */
+:where(.ui-dialog, .ui-drawer) {
+  --control-bg: var(--surface-subtle);
+  --control-hover: var(--surface-hover);
+}
+:root[data-theme="dark"] :where(.ui-shell, .ui-dialog, .ui-drawer) {
+  /* Darker than the card, so the edge and the placeholder keep their contrast on the lightest card. */
+  --control-bg: rgb(0 0 0 / 16%);
+  --control-hover: rgb(0 0 0 / 22%);
+  --button-bg: rgb(255 255 255 / 9%);
+  --button-hover: rgb(255 255 255 / 14%);
+  --button-danger-bg: rgb(0 0 0 / 18%);
+  --button-danger-hover: rgb(0 0 0 / 26%);
+}
+/* The sidebar stands on the page gradient itself, darker than the frame: its quieter text steps up to stay at 4.5:1
+   on the top of the gradient. */
+.ui-shell__side {
+  --text-secondary: #2f3433;
+  --muted: #2f3433;
+  --placeholder: #2f3433;
+}
+:root[data-theme="dark"] .ui-shell__side {
+  --text-secondary: #d9dcdb;
+  --muted: #cbcecd;
+  --placeholder: #cbcecd;
+}
+:root[data-theme="dark"] .ui-shell {
+  --page-from: #0b0f0f;
+  --page-to: #383d3c;
+  --frame-from: rgb(29 32 31);
+  /* The design file ends the frame at rgb(100 103 102 / 90%); secondary text there measured 3.9:1, so it stops darker. */
+  --frame-to: rgb(62 66 65 / 92%);
+  --bg: #2f3332;
+  --surface: #4a4f4e;
+  --surface-panel: #414645;
+  --surface-subtle: #515655;
+  --muted-surface: #525756;
+  --surface-hover: #5d6261;
+  --border: #5a5f5e;
+  --text-secondary: #d9dcdb;
+  --muted: #cbcecd;
+  --placeholder: #cbcecd;
+  /* The light shell darkens the status colours; dark keeps the root ones. */
+  --green: #8be09e;
+  --amber: #f5c85c;
+  --red: #ffbeaa;
+  --strong-border: #a7aaaa;
+  --control-border: #a7aaaa;
+  --shell-frame-border: transparent;
+  --shell-topbar-bg: rgb(37 40 40 / 88%);
+  --nav-surface-hover: rgb(255 255 255 / 7%);
+  --nav-surface-active: rgb(255 255 255 / 12%);
+  --nav-surface-border: transparent;
+  /* Opaque tints: alpha tints over these lighter cards fell under 4.5:1. */
+  --badge-neutral-bg: #3a3f3e;
+  --badge-info-bg: #353b3a;
+  --badge-success-bg: #2f4a35;
+  --badge-warning-bg: #4a4329;
+  --badge-danger-bg: #553a33;
+  --chart-grid: rgb(255 255 255 / 7%);
+  --surface-quiet: rgb(0 0 0 / 22%);
 }
 @media (max-width: 600px) {
   :root { --control-height: 44px; --control-height-sm: 44px; }
@@ -218,15 +446,15 @@ p {
 }
 h1 {
   font-size: var(--text-page);
-  font-weight: 600;
+  font-weight: var(--weight-title);
   line-height: var(--leading-heading);
-  letter-spacing: normal;
+  letter-spacing: -0.02em;
   margin-bottom: 0;
   text-wrap: balance;
 }
 h3 {
   font-size: var(--text-subsection);
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-heading);
   line-height: var(--leading-heading);
   margin: 0 0 12px;
 }
@@ -238,9 +466,9 @@ h4 {
 }
 h2 {
   font-size: var(--text-section);
-  font-weight: 600;
+  font-weight: var(--weight-heading);
   line-height: var(--leading-heading);
-  letter-spacing: normal;
+  letter-spacing: -0.01em;
   margin: 0 0 12px;
 }
 p {
@@ -264,20 +492,20 @@ textarea {
   font-size: var(--text-control);
   line-height: var(--leading-ui);
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius);
   padding: 7px 10px;
   max-width: 100%;
 }
 input::placeholder,
 textarea::placeholder {
-  color: var(--muted);
+  color: var(--placeholder);
   opacity: 1;
 }
 select,
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
-  min-height: 36px;
+  min-height: var(--control-height);
 }
 select {
   cursor: pointer;
@@ -336,15 +564,17 @@ select {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
+/* The logo (components/Brand.tsx): a square mark and the drawn name, both --brand-height tall, the name
+   --brand-height × 47.7 / 148 after the mark as in the design file. In the base layer, so the shell's placements
+   (shell.css, layer ui) size it. */
+@layer base {
 .brand {
+  --brand-height: 26px;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: calc(var(--brand-height) * .322);
   color: var(--text);
   min-height: 40px;
-  font-size: 1.625rem;
-  line-height: 1.2;
-  font-weight: 650;
   white-space: nowrap;
 }
 .brand:hover {
@@ -353,15 +583,17 @@ select {
 .brand-mark {
   display: block;
   flex-shrink: 0;
-  width: 30px;
-  height: 24px;
+  width: var(--brand-height, 24px);
+  height: var(--brand-height, 24px);
 }
 .brand-wordmark {
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-kerning: normal;
-  letter-spacing: -.025em;
-  line-height: 1.15;
+  display: block;
+  flex-shrink: 0;
+  width: auto;
+  height: var(--brand-height, 24px);
+  aspect-ratio: 349.6 / 148;
+  overflow: visible;
+}
 }
 /* The product pages (OverflowNav): the row takes the room the brand and the account controls leave, and links that
    do not fit move into its More menu, so the bar keeps one row at desktop widths. */
@@ -442,6 +674,10 @@ select {
   }
 }
 .avatar[aria-current="page"] { border-color: var(--strong-border); }
+/* The workspace switcher's own look sits in the base layer, so the shell's placements of it (sidebar, top bar,
+   sheet: src/ui/shell.css, layer ui) override it. Unlayered, these rules beat every layered rule and the sidebar
+   trigger kept this 12rem cap and the strong control border. */
+@layer base {
 .workspace-switcher {
   display: flex;
   min-width: 0;
@@ -454,23 +690,24 @@ select {
   max-width: 12rem;
   min-height: 32px;
   padding: 4px 8px 4px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--button-bg);
   color: var(--text);
   font-size: var(--text-control);
   font-weight: 500;
   line-height: var(--leading-ui);
   cursor: pointer;
+  transition: background-color .15s, border-color .15s;
 }
 .workspace-trigger[data-popup-open] {
-  background: var(--muted-surface);
-  border-color: var(--strong-border);
+  background: var(--button-hover);
+  border-color: var(--focus-color);
 }
 @media (hover: hover) and (pointer: fine) {
   .workspace-trigger:where(:not(:disabled)):hover {
-    background: var(--muted-surface);
-    border-color: var(--strong-border);
+    background: var(--button-hover);
+    border-color: var(--text-secondary);
   }
 }
 .workspace-trigger[aria-busy="true"] {
@@ -482,6 +719,24 @@ select {
 .workspace-trigger > svg {
   flex-shrink: 0;
   color: var(--muted);
+}
+.workspace-trigger-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+}
+.workspace-trigger-building {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.workspace-trigger-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.25;
 }
 .workspace-trigger-name {
   min-width: 0;
@@ -500,24 +755,27 @@ select {
   color: var(--muted);
   font-size: var(--text-meta);
   font-weight: 400;
-  line-height: inherit;
+  line-height: 1.2;
   white-space: nowrap;
 }
 .workspace-trigger:has(.workspace-trigger-role) {
-  display: inline-grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: center;
-  align-items: center;
-  column-gap: 6px;
-  row-gap: 0;
-  padding-block: 2px;
-  line-height: 1.2;
-  text-align: left;
+  padding-block: 3px;
 }
-.workspace-trigger:has(.workspace-trigger-role) > svg {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+/* In the sheet the switcher is the first row: as wide as the rows below, its text on their text's edge. */
+.workspace-switcher--sheet {
+  flex: 1 1 auto;
 }
+.workspace-switcher--sheet .workspace-trigger {
+  width: 100%;
+  max-width: none;
+  min-height: 44px;
+  padding-left: 12px;
+}
+.workspace-switcher--sheet .workspace-trigger > svg {
+  margin-left: auto;
+}
+}
+/* The menu stays unlayered: it is a ui Select popup and these rules adjust it. */
 .workspace-menu {
   width: max(var(--anchor-width), 15rem);
   max-width: min(var(--available-width), 20rem, calc(100vw - 16px));
@@ -584,19 +842,6 @@ select {
 .mobile-navigation a[aria-current] {
   background: var(--muted-surface);
   color: var(--text);
-}
-/* In the sheet the switcher is the first row: as wide as the rows below, its text on their text's edge. */
-.workspace-switcher--sheet {
-  flex: 1 1 auto;
-}
-.workspace-switcher--sheet .workspace-trigger {
-  width: 100%;
-  max-width: none;
-  min-height: 44px;
-  padding-left: 12px;
-}
-.workspace-switcher--sheet .workspace-trigger > svg {
-  margin-left: auto;
 }
 #main {
   min-height: calc(100vh - 121px);
@@ -706,7 +951,6 @@ input[type="range"] {
   }
   .account-nav { gap: 8px; }
   .account-controls { gap: 8px; padding-left: 12px; }
-  .workspace-trigger { max-width: 10rem; }
   .appbar {
     gap: 10px;
   }
@@ -729,7 +973,6 @@ input[type="range"] {
     min-height: 56px;
   }
   .brand {
-    font-size: 1.625rem;
     min-height: 44px;
   }
   .utility-nav {
@@ -749,19 +992,6 @@ input[type="range"] {
     padding-left: 0;
     border-left: 0;
   }
-  /* The bordered button still reads as a control without the caret, which
-     leaves more of the narrow header for the workspace name. */
-  .appbar .workspace-trigger {
-    min-height: 44px;
-    padding-inline: 8px;
-  }
-  .appbar .workspace-trigger > svg {
-    display: none;
-  }
-  /* No caret here, so the name and role take the whole control. */
-  .appbar .workspace-trigger:has(.workspace-trigger-role) {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .appbar .avatar {
     position: relative;
     margin-inline: max(0px, calc(22px - var(--avatar-size) / 2));
@@ -770,15 +1000,6 @@ input[type="range"] {
     content: "";
     position: absolute;
     inset: min(-1px, calc(var(--avatar-size) / 2 - 23px));
-  }
-}
-/* Too narrow for a readable name: the navigation menu carries the workspace. */
-@media (max-width: 359px) {
-  .appbar .workspace-switcher {
-    display: none;
-  }
-  .appbar .account-nav {
-    flex: 0 1 auto;
   }
 }
 /* Reduced motion means gentler, not none: fades and colour changes stay because they explain a change

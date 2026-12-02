@@ -49,6 +49,8 @@ import { loadRelayConfigFile, type LoadedRelayConfig } from "./config-file.ts";
 import { acceptPairingReleasesState, setStackInstanceState } from "./control.ts";
 import { controlFileBeside, createFileControlStore } from "./daemon/control-file.ts";
 import { createPinnedDaemonFetch } from "./daemon/fetch.ts";
+import type { TunnelTicketProvider } from "./peer-tunnel.ts";
+import { createTunnelTicketProvider } from "./tunnel-ticket.ts";
 import { createPullTokenIssueLog, createPullTokenIssueReader } from "./daemon/pull-token-log.ts";
 import { createPullTokenReporter, type PullTokenReporter } from "./daemon/pull-token-report.ts";
 import { accountAliasesPath, createFileAccountAliasStore } from "./daemon/account-aliases-file.ts";
@@ -137,6 +139,7 @@ export function createDaemonAttest(options: {
   readonly config: LoadedRelayConfig;
   readonly quoteVerifier: QuoteVerifier;
   readonly ca?: string;
+  readonly tunnelTicket?: string | TunnelTicketProvider;
 }): DaemonAttest {
   return async (input): Promise<DaemonAttestResult> => {
     const release = input.release;
@@ -160,6 +163,7 @@ export function createDaemonAttest(options: {
         nonce: bytesToHex(randomBytes(32)),
         nowSecs: input.nowSecs,
         ca: options.ca,
+        ...(options.tunnelTicket === undefined ? {} : { tunnelTicket: options.tunnelTicket }),
         quoteVerifier: options.quoteVerifier,
         expectedInstance,
         ...(input.keyset === undefined ? {} : { keyset: input.keyset }),
@@ -285,7 +289,11 @@ export async function startRelay(options: RunRelayOptions): Promise<RunningRelay
   // The source's clock is the daemon's wall clock: a `limited` account's end is judged at the same instant the daemon
   // seals and picks.
   const source = createSourceAdapter(config.source, { now: () => options.io.now() });
-  const pinned = createPinnedDaemonFetch({ ...(options.ca === undefined ? {} : { ca: options.ca }) });
+  const tunnelTicket =
+    config.daemon.stack === null
+      ? undefined
+      : createTunnelTicketProvider({ config, seed: key.seed, purpose: "assistant", now: () => options.io.now(), ...(options.ca === undefined ? {} : { ca: options.ca }) });
+  const pinned = createPinnedDaemonFetch({ ...(options.ca === undefined ? {} : { ca: options.ca }), ...(tunnelTicket === undefined ? {} : { tunnelTicket }) });
   const plain = createPlainDaemonFetch({ ...(options.ca === undefined ? {} : { ca: options.ca }) });
   // The release list and its freshness document (D137) are public, signed documents over plain https;
   // every other URL is a lane origin and goes through the attested-SPKI pin.
@@ -297,7 +305,7 @@ export async function startRelay(options: RunRelayOptions): Promise<RunningRelay
     signingKey: key.seed,
     policyBundle,
     fetch,
-    attest: createDaemonAttest({ config, quoteVerifier, ...(options.ca === undefined ? {} : { ca: options.ca }) }),
+    attest: createDaemonAttest({ config, quoteVerifier, ...(options.ca === undefined ? {} : { ca: options.ca }), ...(tunnelTicket === undefined ? {} : { tunnelTicket }) }),
     clock: { wallMs: () => options.io.now(), monoMs: () => performance.now() },
     stateStore: createFileStateStore(config.daemon.stateFile),
     controlStore: createFileControlStore(controlFileBeside(config.daemon.stateFile)),

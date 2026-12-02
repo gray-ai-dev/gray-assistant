@@ -1,13 +1,29 @@
 @layer base, ui; /* layer order, whichever stylesheet loads first */
-/* Meter (Meter.tsx): a thin bar beside the figure it pictures. Part of the ui layer. */
+/* Meter and UsageMeter (Meter.tsx): bars for measures and usage limits. Part of the ui layer. */
 @layer ui {
 .ui-meter { display: inline-flex; flex: none; align-items: center; width: 5rem; min-width: 0; }
-.ui-meter__track { width: 100%; height: 4px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); }
+.ui-meter__track { width: 100%; height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
 .ui-meter__bar { height: 100%; border-radius: inherit; background: var(--chart-2); }
 .ui-meter[data-tone="danger"] .ui-meter__bar { background: var(--red); }
 .ui-meter[data-tone="strong"] .ui-meter__bar { background: var(--text); }
 .ui-meter[data-size="md"] .ui-meter__track { height: 8px; }
 /* A value that changes while the page is open moves to its new width. */
 .ui-meter__bar { transition: width 600ms var(--ease-out); }
-@media (prefers-reduced-motion: reduce) { .ui-meter__bar { transition: none; } }
+
+/* UsageMeter: readout + 8px bar with >= 3:1 off-track and light-mode yellow fill border contrast (WCAG 1.4.11). */
+.ui-usage-meter { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
+.ui-usage-meter__readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0; font-size: var(--text-control); line-height: var(--leading-snug); font-variant-numeric: tabular-nums; }
+.ui-usage-meter__used { color: var(--text); font-weight: var(--weight-medium); }
+.ui-usage-meter--over .ui-usage-meter__used { color: var(--red); }
+.ui-usage-meter__of { color: var(--text-secondary); white-space: pre-wrap; }
+.ui-usage-meter__meter { display: block; width: 100%; }
+.ui-usage-meter__track { width: 100%; height: 8px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-usage-meter__fill { height: 100%; border-radius: inherit; background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); transition: width 350ms var(--ease-out); }
+:where(:root[data-theme="dark"]) .ui-usage-meter__fill { box-shadow: none; }
+.ui-usage-meter__meter[data-tone="strong"] .ui-usage-meter__fill { background: var(--text); box-shadow: none; }
+.ui-usage-meter__meter[data-tone="danger"] .ui-usage-meter__fill { background: var(--red); box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-meter__bar, .ui-usage-meter__fill { transition: none; }
+}
 }

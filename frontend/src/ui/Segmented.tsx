@@ -1,8 +1,10 @@
-import { useCallback, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import * as m from 'motion/react-m';
 import { ToggleGroup } from '@cloudflare/kumo/primitives/toggle-group';
 import { Toggle } from '@cloudflare/kumo/primitives/toggle';
 import { ScrollArea } from '@cloudflare/kumo/primitives/scroll-area';
 import { cx } from './cx';
+import { SlideGroup, useSlide } from './motion';
 
 /** One pressed value out of a Base UI toggle group: pressing another value picks it, pressing the current one keeps it. */
 function pick<T extends string>(current: T, next: readonly string[], change: ((value: T) => void) | undefined) {
@@ -35,11 +37,13 @@ export function SegmentedControl<T extends string>({ options, value, onValueChan
     if (box.scrollLeft > left) box.scrollLeft = left;
     else if (box.scrollLeft < right - box.clientWidth) box.scrollLeft = right - box.clientWidth;
   }, [value, options.length]);
-  return <ToggleGroup ref={holdPill} className={cx('ui-segmented', size === 'sm' && 'ui-segmented--sm', className)} value={[value]} disabled={disabled}
+  // The pressed segment's fill slides to the one pressed next (one Motion layout id per control).
+  const group = useId(), slide = useSlide();
+  return <SlideGroup id={group}><ToggleGroup ref={holdPill} className={cx('ui-segmented', size === 'sm' && 'ui-segmented--sm', className)} value={[value]} disabled={disabled}
     onValueChange={next => pick(value, next, onValueChange)} {...aria}>
     {options.map(option => <Toggle key={option.value} value={option.value} className="ui-segmented__item" aria-label={option['aria-label']}
-      disabled={option.disabled}>{option.icon}{option.label}</Toggle>)}
-  </ToggleGroup>;
+      disabled={option.disabled}>{option.value === value && <m.span layoutId="pressed" className="ui-segmented__pill" data-fill="" transition={slide} aria-hidden="true" />}{option.icon}{option.label}</Toggle>)}
+  </ToggleGroup></SlideGroup>;
 }
 
 export type TabItem<T extends string> = { value: T; label: ReactNode; count?: ReactNode; href?: string; disabled?: boolean };
@@ -83,10 +87,13 @@ export function Tabs<T extends string>({ items, value, onValueChange, className,
     for (const tab of box.children) observer.observe(tab);
     return () => observer.disconnect();
   }, [value, layout]);
-  const content = (item: TabItem<T>) => <>{item.label}{item.count != null && <span className="ui-tabs__count">{item.count}</span>}</>;
+  // The current tab's underline slides to the tab chosen next (one Motion layout id per strip).
+  const group = useId(), slide = useSlide();
+  const content = (item: TabItem<T>) => <>{item.label}{item.count != null && <span className="ui-tabs__count">{item.count}</span>}
+    {item.value === value && <m.span layoutId="current" className="ui-tabs__underline" transition={slide} aria-hidden="true" />}</>;
   // The strip is the viewport; its own role (navigation, or the toggle group's group) is passed last, over the
   // viewport's presentation role, as Base UI's docs pass Tabs.List's.
-  return <ScrollArea.Root className={cx('ui-tabs-area', className)}>
+  return <SlideGroup id={group}><ScrollArea.Root className={cx('ui-tabs-area', className)}>
     {items.some(item => item.href)
       ? <ScrollArea.Viewport ref={holdStrip} className="ui-tabs" render={<nav />} role="navigation" {...aria}>
         {items.map(item => <a key={item.value} className="ui-tabs__item" href={item.href} aria-current={item.value === value ? 'page' : undefined}
@@ -95,7 +102,7 @@ export function Tabs<T extends string>({ items, value, onValueChange, className,
       : <ToggleGroup ref={holdStrip} className="ui-tabs" render={<ScrollArea.Viewport />} value={[value]} onValueChange={next => pick(value, next, onValueChange)} {...aria}>
         {items.map(item => <Toggle key={item.value} value={item.value} className="ui-tabs__item" disabled={item.disabled}>{content(item)}</Toggle>)}
       </ToggleGroup>}
-  </ScrollArea.Root>;
+  </ScrollArea.Root></SlideGroup>;
 }
 
 /**

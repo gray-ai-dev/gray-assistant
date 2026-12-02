@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { cx } from './cx';
+import { Dialog } from './Dialog';
+import { Drawer } from './Drawer';
+import { SearchInput } from './Field';
+import { FixedLayer } from './popup';
+import { filterJumpItems, nextJumpIndex, type ShellJumpItem, type TopBarCrumb } from './shell-logic';
+import { TopBar } from './TopBar';
+import './shell.css';
+
+export type SidebarSlotContext = {
+  collapsed: boolean;
+  inDrawer: boolean;
+  onToggleCollapse?: () => void;
+  onNavigate: () => void;
+  onOpenCommand: () => void;
+  searchInputRef: RefObject<HTMLInputElement | null>;
+};
+
+export type AppShellProps = {
+  /** Renders the sidebar for desktop, tablet rail, and mobile drawer. Omitted when `variant="auth"`. */
+  sidebar?: (ctx: SidebarSlotContext) => ReactNode;
+  /** Header shown inside the mobile drawer beside its Close button (e.g. BrandMark + BrandWordmark). */
+  drawerHeader?: ReactNode;
+  /** TopBar brand slot when `variant="auth"` renders without a sidebar. */
+  authBrand?: ReactNode;
+  crumbs: readonly TopBarCrumb[];
+  /** Right utility slot in TopBar (desktop + mobile). */
+  topBarActions?: ReactNode;
+  /** Extra utility slot rendered inside TopBar only on mobile (< 1024px), e.g. compact workspace switcher. */
+  mobileTopBarActions?: ReactNode;
+  /** Banners rendered inside the frosted frame under TopBar (pending invites, account notices). */
+  banner?: ReactNode;
+  /** All jumpable routes for Cmd+K quick navigation. */
+  jumpItems?: readonly ShellJumpItem[];
+  onJump?: (href: string) => void;
+  /** Close mobile navigation drawer whenever the active route changes. */
+  routeKey?: string;
+  variant?: 'console' | 'auth';
+  className?: string;
+  children: ReactNode;
+};
+
+function useMediaMatches(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(query).matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(query);
+    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
+    setMatches(media.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+
+/**
+ * Calibrated frosted-frame console shell:
+ * - Desktop (>= 1280px): 280px sticky left Sidebar + frosted frame (`overflow: clip`)
+ * - Tablet (1024-1279px): collapsible 64px icon rail by default so wide tables stay unclipped
+ * - Mobile (< 1024px): compact TopBar with menu trigger opening a `FixedLayer`-safe Base UI Drawer
+ * - Auth (`variant="auth"`): centered minimal frame without sidebar chrome
+ */
+export function AppShell({
+  sidebar,
+  drawerHeader,
+  authBrand,
+  crumbs,
+  topBarActions,
+  mobileTopBarActions,
+  banner,
+  jumpItems = [],
+  onJump,
+  routeKey,
+  variant = 'console',
+  className,
+  children,
+}: AppShellProps) {
+  const isMobile = useMediaMatches('(max-width: 1023px)');
+  const isTablet = useMediaMatches('(min-width: 1024px) and (max-width: 1279px)');
+  const [collapsed, setCollapsed] = useState(() => isTablet);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [commandIndex, setCommandIndex] = useState(0);
+  const sidebarSearchRef = useRef<HTMLInputElement | null>(null);
+  const commandInputRef = useRef<HTMLInputElement | null>(null);
+  const commandListId = useId();
+
+  useEffect(() => {
+    setCollapsed(isTablet);
+  }, [isTablet]);
+
+  useEffect(() => {
+    if (!isMobile) setMobileOpen(false);
+  }, [isMobile]);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [routeKey]);
+
+  const openCommand = useCallback(() => {
+    setCommandQuery('');
+    setCommandIndex(0);
+    setCommandOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (jumpItems.length === 0) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      if (variant === 'console' && !isMobile && !collapsed && sidebarSearchRef.current) {
+        sidebarSearchRef.current.focus();
+        sidebarSearchRef.current.select();
+        return;
+      }
+      setMobileOpen(false);
+      openCommand();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [jumpItems.length, variant, isMobile, collapsed, openCommand]);
+
+  const commandMatches = useMemo(() => filterJumpItems(jumpItems, commandQuery), [jumpItems, commandQuery]);
+
+  useEffect(() => {
+    setCommandIndex(commandMatches.length > 0 ? 0 : -1);
+  }, [commandQuery, commandMatches.length]);
+
+  const commitCommand = (href: string) => {
+    setCommandOpen(false);
+    setCommandQuery('');
+    onJump?.(href);
+  };
+
+  const handleCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      setCommandIndex(current => nextJumpIndex(current, event.key, commandMatches.length));
+      return;
+    }
+    if (event.key === 'Enter' && commandMatches.length > 0) {
+      event.preventDefault();
+      const chosen = commandMatches[Math.max(0, Math.min(commandIndex, commandMatches.length - 1))];
+      if (chosen) commitCommand(chosen.href);
+    }
+  };
+
+  const showSidebar = variant === 'console' && !!sidebar;
+  const resolvedTopBarActions = isMobile && mobileTopBarActions ? (
+    <>
+      {mobileTopBarActions}
+      {topBarActions}
+    </>
+  ) : topBarActions;
+
+  const activeCommandId = commandIndex >= 0 && commandMatches[commandIndex]
+    ? `${commandListId}-opt-${commandMatches[commandIndex]!.id}`
+    : undefined;
+
+  return (
+    <div className={cx('ui-shell', variant === 'auth' && 'ui-shell--auth', className)}>
+      {showSidebar && !isMobile && (
+        <aside className="ui-shell__side" aria-label="Console sidebar">
+          <FixedLayer>
+            {sidebar({
+              collapsed,
+              inDrawer: false,
+              onToggleCollapse: () => setCollapsed(value => !value),
+              onNavigate: () => {},
+              onOpenCommand: openCommand,
+              searchInputRef: sidebarSearchRef,
+            })}
+          </FixedLayer>
+        </aside>
+      )}
+
+      <div className="ui-shell__frame">
+        <TopBar
+          crumbs={crumbs}
+          brand={variant === 'auth' ? authBrand : undefined}
+          onMenu={showSidebar && isMobile ? () => setMobileOpen(true) : undefined}
+          menuOpen={mobileOpen}
+          actions={resolvedTopBarActions}
+        />
+        {banner && <div className="ui-shell__banner">{banner}</div>}
+        <main id="main" tabIndex={-1} className="ui-shell__main">
+          {children}
+        </main>
+      </div>
+
+      {showSidebar && isMobile && (
+        <Drawer
+          open={mobileOpen}
+          onOpenChange={setMobileOpen}
+          side="start"
+          title="Menu"
+          header={drawerHeader}
+        >
+          {sidebar({
+            collapsed: false,
+            inDrawer: true,
+            onNavigate: () => setMobileOpen(false),
+            onOpenCommand: () => {
+              setMobileOpen(false);
+              openCommand();
+            },
+            searchInputRef: sidebarSearchRef,
+          })}
+        </Drawer>
+      )}
+
+      {jumpItems.length > 0 && (
+        <Dialog
+          open={commandOpen}
+          onOpenChange={setCommandOpen}
+          title="Jump to page"
+          className="ui-jump-dialog"
+        >
+          <div className="ui-jump">
+            <SearchInput
+              ref={commandInputRef}
+              autoFocus
+              placeholder="Search pages…"
+              aria-label="Search pages"
+              role="combobox"
+              aria-expanded={commandOpen}
+              aria-controls={commandListId}
+              aria-activedescendant={activeCommandId}
+              aria-autocomplete="list"
+              value={commandQuery}
+              onValueChange={setCommandQuery}
+              onClear={() => setCommandQuery('')}
+              onKeyDown={handleCommandKeyDown}
+            />
+            <div id={commandListId} role="listbox" aria-label="Available pages" className="ui-jump__list">
+              {commandMatches.length === 0 ? (
+                <div className="ui-jump__empty">No matching pages.</div>
+              ) : (
+                commandMatches.map((item, index) => {
+                  const selected = index === commandIndex;
+                  return (
+                    <a
+                      key={item.id}
+                      id={`${commandListId}-opt-${item.id}`}
+                      href={item.href}
+                      role="option"
+                      aria-selected={selected}
+                      className={cx('ui-jump__item', selected && 'ui-jump__item--active')}
+                      onMouseEnter={() => setCommandIndex(index)}
+                      onClick={event => {
+                        if (onJump) {
+                          event.preventDefault();
+                          commitCommand(item.href);
+                        } else {
+                          setCommandOpen(false);
+                        }
+                      }}
+                    >
+                      <span className="ui-jump__item-label">{item.label}</span>
+                      <span className="ui-jump__item-group">{item.group}</span>
+                    </a>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}

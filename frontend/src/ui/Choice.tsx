@@ -5,6 +5,8 @@ import { Switch as BaseSwitch } from '@cloudflare/kumo/primitives/switch';
 import { Check, Minus } from '../components/icons';
 import { cx } from './cx';
 
+type ChoiceVariant = 'default' | 'row';
+
 type ChoiceProps = {
   /** Visible label. It wraps the control, so clicking it toggles. */
   label: ReactNode;
@@ -27,16 +29,17 @@ type ChoiceProps = {
 
 /** A control with its label and description, the way Base UI's forms guide lays out a single checkbox or switch:
  *  a field whose label encloses the control. The field also passes on a disabled `Fieldset`. */
-function Choice({ layout, description, className, label, children }: Pick<ChoiceProps, 'layout' | 'description' | 'className' | 'label'> & { children: ReactNode }) {
-  return <BaseField.Root className={cx('ui-choice', layout === 'between' && 'ui-choice--between', className)}>
+function Choice({ layout, variant = 'default', description, className, label, children }: Pick<ChoiceProps, 'layout' | 'description' | 'className' | 'label'> & { variant?: ChoiceVariant; children: ReactNode }) {
+  return <BaseField.Root className={cx('ui-choice', layout === 'between' && 'ui-choice--between', variant === 'row' && 'ui-choice--row', className)}>
     <BaseField.Label className="ui-choice__label">{children}<span className="ui-choice__text">{label}</span></BaseField.Label>
     {description != null && <BaseField.Description className="ui-choice__description">{description}</BaseField.Description>}
   </BaseField.Root>;
 }
 
-/** A checkbox with its label. Base UI owns the checked state, keyboard and form value. */
-export function Checkbox({ label, description, layout, className, onCheckedChange, indeterminate, ...control }: ChoiceProps & { indeterminate?: boolean }) {
-  return <Choice label={label} description={description} layout={layout} className={className}>
+/** A checkbox with its label. Base UI owns the checked state, keyboard and form value.
+ *  Pass `variant="row"` for a full-width selectable list row with optional description. */
+export function Checkbox({ label, description, layout, variant = 'default', className, onCheckedChange, indeterminate, ...control }: ChoiceProps & { indeterminate?: boolean; variant?: ChoiceVariant }) {
+  return <Choice label={label} description={description} layout={layout} variant={variant} className={className}>
     <BaseCheckbox.Root className="ui-checkbox" indeterminate={indeterminate} onCheckedChange={checked => onCheckedChange?.(checked)} {...control}>
       <BaseCheckbox.Indicator className="ui-checkbox__mark">{indeterminate ? <Minus size={12} weight="bold" aria-hidden="true" /> : <Check size={12} weight="bold" aria-hidden="true" />}</BaseCheckbox.Indicator>
     </BaseCheckbox.Root>

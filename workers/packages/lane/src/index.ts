@@ -14,9 +14,6 @@
  *    APIs a provider's own API serves (embeddings, images, audio, videos, rerank, System One), whose
  *    body is JSON or a `multipart/form-data` form (`applyFormOps`, the two form ops).
  *
- * D. `validateMethod`, `applyMethod` — a relay's registered change method (`gray-relay-method-v1`,
- *    docs/relay-changes-v2.md §2.2–§2.4): the registration checks, and V = apply(m, E, facts) by byte splices.
- *
  * And for a relay stack (S19): `StackEventDigester`, `stackEventDigest`, `stackBodyDigest` — the
  * per-event and body digests the entry compares with the ones Gray's egress computed over the
  * vendor's bytes (`deploy/tee/egress/stack_digest.go`, shared vectors in its testdata).
@@ -98,20 +95,10 @@ export {
   type AppliedRecord,
   type Insertion,
 } from "./append.ts";
-export {
-  RELAY_POLICY_APPLIED,
-  RELAY_POLICY_REFUSED,
-  relayPolicyAppliedEvent,
-  relayPolicyRefusedEvent,
-  replayForwarded,
-  verifyForwarded,
-  verifyForwardedWithChanges,
-  type AppliedAppend,
-  type AppliedEventInput,
-  type RefusedEventInput,
-  type RelayPolicyAppliedEvent,
-  type RelayPolicyRefusedEvent,
-} from "./receipt.ts";
+// The relay policy events and the customer's check of a receipt's forwarded bytes, which
+// `@gray/lane-verify` runs: their values come from `@gray/lane/receipt`. The lane bundle builds its
+// receipt events through `@gray/attest` and does not load them. Their types stay here.
+export type { AppliedAppend, AppliedEventInput, RefusedEventInput, RelayPolicyAppliedEvent, RelayPolicyRefusedEvent } from "./receipt.ts";
 export { isRelayPolicyReasonCode, type RelayPolicyReasonCode } from "@gray/attest";
 export { MAX_POINTER_LENGTH, MAX_POINTER_TOKENS, parseJsonPointer, type JsonPointer, type PointerRefusalCode } from "./pointer.ts";
 export {
@@ -120,12 +107,17 @@ export {
   GRAY_LANE_REWRITES_V2,
   GRAY_LANE_REWRITES_V2_ID,
   GRAY_LANE_REWRITES_V2_TEXT,
+  GRAY_LANE_REWRITES_V3,
+  GRAY_LANE_REWRITES_V3_ID,
+  GRAY_LANE_REWRITES_V3_TEXT,
   LANE_REWRITE_OPS,
+  WRAP_INPUT_TEXT_PATH,
   REWRITE_APIS,
   apiRewriteRuleFor,
   isRewriteApi,
   rewriteRuleFor,
   ruleAllowsValue,
+  textPolicyOf,
   validateRewritePolicy,
   validateRewritePolicyV2,
   type ApiRewriteRule,
@@ -170,41 +162,3 @@ export {
   type ChangeRefusalCode,
   type GrayRewriteOp,
 } from "./changes.ts";
-export {
-  METHOD_CLIENT_HEADERS,
-  METHOD_CONTENT_MEMBERS,
-  METHOD_ELEMENT_ARRAYS,
-  METHOD_JSON_TYPES,
-  METHOD_KEPT_ANY_DEPTH,
-  METHOD_KEPT_MEMBERS,
-  METHOD_KEPT_PATHS,
-  METHOD_KEPT_PREFIX,
-  METHOD_LIMITS,
-  METHOD_POSITIONS,
-  METHOD_POSITIONS_BY_PROTOCOL,
-  METHOD_REFUSAL_CODES,
-  METHOD_REFUSED_HEADERS,
-  METHOD_TEXT_SOURCES,
-  METHOD_TOKEN_HEADERS,
-  RELAY_METHOD_FORMAT,
-  isMethodPositionFor,
-  isMethodRefusalCode,
-  type MethodClientHeader,
-  type MethodCondition,
-  type MethodHeaderOp,
-  type MethodHeaderRecord,
-  type MethodJsonType,
-  type MethodMap,
-  type MethodMapFact,
-  type MethodOp,
-  type MethodOpRecord,
-  type MethodPath,
-  type MethodPosition,
-  type MethodRefusalCode,
-  type MethodRule,
-  type MethodValue,
-  type RelayMethod,
-} from "./method/format.ts";
-export { checkMethodFacts, isMethodClientHeader, methodFactsRead, type MethodFacts } from "./method/facts.ts";
-export { methodActiveCountAllowed, methodKeptMembers, validateMethod, type ValidateMethodOptions, type ValidateMethodResult } from "./method/validate.ts";
-export { applyMethod, type ApplyMethodOk, type ApplyMethodOptions, type ApplyMethodRefusalCode } from "./method/apply.ts";

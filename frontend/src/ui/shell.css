@@ -1,0 +1,908 @@
+@layer base, ui; /* layer order, whichever stylesheet loads first */
+/* Calibrated left-sidebar console shell, frosted frame, breadcrumb top bar,
+   Cmd+K route jump, and footer theme switch (DESIGN.md / PR 3). Imported only
+   by shell primitives so relay-ui tree-shakes this stylesheet out completely. */
+@layer ui {
+
+/* ---------- AppShell ---------- */
+.ui-shell {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  /* Under the window-sized gradient (::before): what overscroll and the rest of a long page show. */
+  background: var(--page-to);
+  gap: 6px;
+  min-height: 100dvh;
+  padding: 8px;
+  color: var(--text);
+}
+.ui-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, var(--page-from), var(--page-to));
+  pointer-events: none;
+}
+.ui-shell__side {
+  position: sticky;
+  top: 8px;
+  align-self: flex-start;
+  height: calc(100dvh - 16px);
+  flex: none;
+  z-index: 25;
+}
+.ui-shell__frame {
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--shell-frame-border);
+  background: var(--frame-to);
+  /* clip (never hidden) preserves position: sticky inside console pages. */
+  overflow: clip;
+}
+.ui-shell__frame::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100vh;
+  height: 100lvh;
+  z-index: -1;
+  background: linear-gradient(180deg, var(--frame-from), var(--frame-to));
+  pointer-events: none;
+}
+.ui-shell__banner {
+  flex: none;
+  min-width: 0;
+}
+.ui-shell__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+}
+/* Content insets and width inside the frame (the design file: 68px 40px 48px, at most 1262px). A narrow page
+   (settings, docs) keeps the same left edge as every other page and narrows its content, so the title does not
+   jump sideways between pages. */
+.ui-shell {
+  --page-max: 1262px;
+  --page-max-narrow: 1262px;
+}
+.ui-shell__main .ui-page {
+  padding: 56px 40px 56px;
+}
+.ui-shell__main .ui-page--narrow > * {
+  max-width: 880px;
+}
+.ui-shell--auth {
+  justify-content: center;
+}
+.ui-shell--auth .ui-shell__frame {
+  max-width: 100%;
+}
+.ui-shell--auth .ui-shell__main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* ---------- TopBar ---------- */
+.ui-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 64px;
+  padding: 8px 20px;
+  background: var(--shell-topbar-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.ui-topbar__start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ui-topbar__menu {
+  flex: none;
+}
+.ui-topbar__brand {
+  --brand-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--brand-height) * .322);
+  color: var(--text);
+  text-decoration: none;
+  flex: none;
+}
+.ui-topbar__nav {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ui-topbar__crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.ui-topbar__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ui-topbar__item--current {
+  flex: 0 1 auto;
+}
+.ui-topbar__sep {
+  flex: none;
+  color: var(--muted);
+}
+.ui-topbar__crumb,
+.ui-topbar__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  text-decoration: none;
+  min-width: 0;
+  max-width: 100%;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.ui-topbar__item--back {
+  flex: none;
+}
+.ui-topbar__back {
+  flex: none;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+}
+.ui-topbar__crumb-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  a.ui-topbar__crumb:hover,
+  a.ui-topbar__back:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+    text-decoration: none;
+  }
+}
+.ui-topbar__crumb--current {
+  padding: 0 12px;
+  background: var(--muted-surface);
+  color: var(--text);
+}
+.ui-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+}
+/* Mobile topbar workspace pill matches --control-height-sm so controls share one height. */
+.ui-topbar__actions .workspace-switcher {
+  min-width: 0;
+}
+.ui-topbar__actions .workspace-trigger {
+  border-color: var(--button-border, var(--control-border));
+  background: var(--button-bg);
+  height: var(--control-height-sm);
+  min-height: var(--control-height-sm);
+  max-width: 10rem;
+}
+
+/* ---------- Sidebar ---------- */
+.ui-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 280px;
+  height: 100%;
+  min-height: 0;
+  padding: 8px 6px;
+  transition: width 200ms var(--ease-drawer);
+}
+.ui-sidebar--collapsed {
+  width: 64px;
+  padding: 6px 4px;
+  align-items: center;
+}
+.ui-sidebar--drawer {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 0;
+  gap: 8px;
+  transition: none;
+}
+.ui-sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: none;
+  min-height: 44px;
+  padding: 0 4px;
+}
+.ui-sidebar--collapsed .ui-sidebar__header {
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+}
+.ui-sidebar__brand-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ui-sidebar__brand {
+  --brand-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--brand-height) * .322);
+  min-width: 0;
+  min-height: 32px;
+  padding: 2px 6px 2px 4px;
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+.ui-sidebar__brand:hover {
+  text-decoration: none;
+}
+.ui-sidebar--collapsed .ui-sidebar__brand {
+  justify-content: center;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+}
+.ui-sidebar--collapsed .ui-sidebar__brand .brand-wordmark,
+.ui-sidebar--collapsed .ui-sidebar__ops-badge {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ui-sidebar__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  width: 100%;
+}
+.ui-sidebar--collapsed .ui-sidebar__controls {
+  align-items: center;
+}
+.ui-sidebar .workspace-switcher {
+  width: 100%;
+}
+.ui-sidebar .workspace-trigger {
+  width: 100%;
+  max-width: none;
+  min-height: 44px;
+  padding: 4px 12px;
+  border-color: var(--nav-surface-border);
+  background: var(--nav-surface-active);
+  justify-content: flex-start;
+  text-align: left;
+}
+.ui-sidebar .workspace-trigger > svg:last-child {
+  margin-left: auto;
+}
+.ui-sidebar--collapsed .workspace-switcher {
+  width: auto;
+}
+.ui-sidebar--collapsed .workspace-trigger {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  justify-content: center;
+}
+.ui-sidebar__search {
+  width: 100%;
+}
+.ui-sidebar__search .ui-input {
+  border-color: var(--nav-surface-border);
+  background: var(--nav-surface-hover);
+}
+.ui-sidebar__search .ui-input:focus {
+  border-color: var(--focus-color);
+  background: var(--surface);
+}
+.ui-sidebar__rail-search {
+  width: 40px;
+  height: 40px;
+  border-color: var(--nav-surface-border);
+  background: var(--nav-surface-hover);
+}
+.ui-sidebar__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 0 12px;
+  scroll-padding-block: 12px;
+}
+.ui-sidebar--drawer .ui-sidebar__scroll {
+  gap: 8px;
+  padding: 2px 0 16px;
+  scroll-padding-bottom: 16px;
+}
+.ui-sidebar__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.ui-sidebar--drawer .ui-sidebar__nav {
+  gap: 8px;
+}
+.ui-sidebar__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+.ui-sidebar--collapsed .ui-sidebar__group {
+  align-items: center;
+}
+/* Group names in the primary ink at the label size, as in the design file. */
+.ui-sidebar__heading {
+  margin: 0;
+  padding: 8px 12px 4px;
+  color: var(--text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+}
+.ui-sidebar--collapsed .ui-sidebar__heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ui-sidebar__link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ui-sidebar__link:hover {
+    background: var(--nav-surface-hover);
+    color: var(--text);
+    text-decoration: none;
+  }
+}
+.ui-sidebar__link[aria-current="page"] {
+  color: var(--text);
+}
+/* The current page's fill (Sidebar.tsx), under the link's icon and label; it slides from link to link. */
+.ui-sidebar__link {
+  isolation: isolate;
+}
+.ui-sidebar__current {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--nav-surface-active);
+  box-shadow: inset 0 0 0 1px var(--nav-surface-border);
+}
+.ui-sidebar__link:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+.ui-sidebar__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--text-secondary);
+}
+.ui-sidebar__link[aria-current="page"] .ui-sidebar__icon,
+.ui-sidebar__link:hover .ui-sidebar__icon {
+  color: var(--text);
+}
+.ui-sidebar__icon > svg {
+  width: 20px;
+  height: 20px;
+}
+.ui-sidebar__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-sidebar__badge {
+  flex: none;
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: 11px;
+  font-weight: var(--weight-strong);
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ui-sidebar--collapsed .ui-sidebar__link {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  justify-content: center;
+}
+.ui-sidebar--collapsed .ui-sidebar__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ui-sidebar--collapsed .ui-sidebar__badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 8px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  overflow: hidden;
+  color: transparent;
+}
+.ui-sidebar--drawer .ui-sidebar__link {
+  min-height: 36px;
+}
+
+/* ---------- Spaces ---------- */
+/* Console, Provide and Operations side by side under the workspace switcher, as one segmented row; on the rail one
+   icon above another. The current space is filled like the current page's link. */
+.ui-sidebar__spaces {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-card);
+  background: var(--nav-surface-hover);
+}
+.ui-sidebar__space {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ui-sidebar__space:not([aria-current]):hover {
+    background: var(--nav-surface-active);
+    color: var(--text);
+    text-decoration: none;
+  }
+}
+.ui-sidebar__space[aria-current] {
+  background: var(--surface);
+  color: var(--text);
+}
+.ui-sidebar__space:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+/* Icons on the rail only: three labels share the expanded sidebar's width. */
+.ui-sidebar__space-icon {
+  display: none;
+  flex: none;
+}
+.ui-sidebar--collapsed .ui-sidebar__space-icon {
+  display: inline-flex;
+}
+.ui-sidebar__space-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+.ui-sidebar__space-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-sidebar--drawer .ui-sidebar__spaces {
+  background: var(--muted-surface);
+}
+.ui-sidebar--collapsed .ui-sidebar__spaces {
+  flex-direction: column;
+  width: 40px;
+}
+.ui-sidebar--collapsed .ui-sidebar__space {
+  flex: none;
+  width: 34px;
+  padding: 0;
+}
+
+/* ---------- Sidebar Footer & Account ---------- */
+.ui-sidebar__footer {
+  flex: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--nav-surface-border);
+}
+.ui-sidebar--collapsed .ui-sidebar__footer {
+  align-items: center;
+}
+.ui-sidebar__account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ui-sidebar__account-trigger:hover {
+    background: var(--nav-surface-hover);
+    text-decoration: none;
+  }
+}
+.ui-sidebar__account-trigger[data-popup-open],
+.ui-sidebar__account-trigger[aria-current="page"] {
+  background: var(--nav-surface-active);
+  border-color: var(--nav-surface-border);
+}
+.ui-sidebar__account-trigger:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+.ui-sidebar__account-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--nav-surface-border);
+  background: var(--surface);
+  color: var(--text);
+}
+.ui-sidebar__account-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ui-sidebar__account-name,
+.ui-sidebar__account-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-sidebar__account-name {
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+.ui-sidebar__account-sub {
+  font-size: var(--text-meta);
+  font-weight: var(--weight-body);
+  color: var(--text-secondary);
+}
+.ui-sidebar__account-icon {
+  flex: none;
+  color: var(--text-secondary);
+}
+.ui-sidebar--collapsed .ui-sidebar__account-trigger {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+}
+.ui-sidebar--collapsed .ui-sidebar__account-text,
+.ui-sidebar--collapsed .ui-sidebar__account-icon {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- ThemeSwitch ---------- */
+.ui-theme-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  width: 100%;
+  padding: 3px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--nav-surface-border);
+  background: var(--nav-surface-hover);
+}
+.ui-theme-switch--compact {
+  display: inline-flex;
+  flex-direction: column;
+  width: 40px;
+  padding: 3px;
+}
+.ui-theme-switch__option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-meta);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.ui-theme-switch--compact .ui-theme-switch__option {
+  width: 32px;
+  height: 28px;
+  padding: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ui-theme-switch__option:not(.ui-theme-switch__option--active):hover {
+    background: var(--nav-surface-active);
+    color: var(--text);
+  }
+}
+.ui-theme-switch__option--active {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.ui-theme-switch__option:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+  z-index: 1;
+}
+.ui-theme-switch__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-theme-switch--compact .ui-theme-switch__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Cmd+K Route Jump ---------- */
+.ui-jump {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.ui-jump__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px;
+  color: var(--text-secondary);
+  font-size: var(--text-meta);
+}
+.ui-jump__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(22rem, 52vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.ui-jump__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  min-width: 0;
+}
+.ui-jump__item:hover {
+  background: var(--surface-hover);
+  text-decoration: none;
+}
+.ui-jump__item--active,
+.ui-jump__item[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--focus-color);
+}
+.ui-jump__item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-jump__item-group {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-body);
+}
+.ui-jump__empty {
+  padding: 16px 10px;
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--text-support);
+}
+.ui-jump-dialog {
+  width: min(100%, 30rem);
+}
+
+/* ---------- Responsive Shell ---------- */
+@media (max-width: 1480px) {
+  .ui-shell__main .ui-page {
+    padding: 40px 32px 48px;
+  }
+}
+/* Below 1360px the design file's 280px sidebar and 32px insets would take 40px from the content: tables that fit a
+   1280px window (Models, a model's providers, the provider overview) would fold into cards or scroll. The sidebar and
+   insets go back to 256px and 24px there. */
+@media (max-width: 1360px) {
+  .ui-sidebar:not(.ui-sidebar--collapsed, .ui-sidebar--drawer) {
+    width: 256px;
+  }
+  .ui-shell__main .ui-page {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+}
+@media (max-width: 1279px) {
+  .ui-shell__main .ui-page {
+    padding: 28px 24px 44px;
+  }
+}
+@media (max-width: 1023px) {
+  .ui-shell {
+    padding: 8px;
+    gap: 0;
+  }
+  .ui-shell__side {
+    display: none;
+  }
+  .ui-topbar {
+    min-height: 56px;
+    padding: 8px 14px;
+  }
+}
+@media (max-width: 600px) {
+  .ui-shell {
+    padding: 0;
+  }
+  .ui-shell__frame {
+    border-radius: 0;
+    border: 0;
+  }
+  .ui-shell__main .ui-page {
+    padding: 20px 16px 40px;
+  }
+  .ui-topbar {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .ui-topbar__actions .workspace-trigger {
+    max-width: 9rem;
+    padding-inline: 8px;
+  }
+  .ui-topbar__actions .workspace-trigger > svg {
+    display: none;
+  }
+  .ui-topbar__actions .workspace-trigger:has(.workspace-trigger-role) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 359px) {
+  .ui-topbar__actions .workspace-switcher {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-sidebar,
+  .ui-sidebar__space {
+    transition: none;
+  }
+}
+
+}

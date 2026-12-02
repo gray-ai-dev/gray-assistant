@@ -194,6 +194,8 @@ export async function initWorkspace(options: InitWorkspaceOptions): Promise<Init
   initWorkspaceInterpreter();
   const moduleBytes = decodeBase64(ALLOW_MODULE_BASE64);
   if (moduleBytes === null) throw new RelayKitError("io", "the shipped allow module is not base64");
+  // Static pre-signed workspace policy bundles omit `issued_at` by default so relays remain
+  // wire-compatible with pre-TEE-06 strict gateways and do not expire unexpectedly after 7 days.
   const policy = await prepareAndSignPolicyBundle({ relayId, version: 1n, moduleBytes, templates: [], signingKey: key.seed });
   if (!policy.ok) throw new RelayKitError("invalid_policy_bundle", `${policy.code}: ${policy.detail}`);
   const policyBundlePath = join(directory, INIT_FILES.policyBundle);

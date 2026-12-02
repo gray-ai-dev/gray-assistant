@@ -1,9 +1,10 @@
-// The console's icon set: Lucide (ISC), the open-source set OpenRouter's
-// console uses, drawn with a 2px stroke. Pages import icons from here by the
-// names below; each comes from its own Lucide module, so the dev server never
-// loads the whole library. `weight="bold"` maps to a heavier stroke.
+// The console's icon set: Lucide (ISC), drawn with a consistent 1.75px stroke
+// (2.25px for `weight="bold"`). Pages import icons from here by the names
+// below; each comes from its own Lucide module, so the dev server never loads
+// the whole library.
 import type { LucideIcon, LucideProps } from 'lucide-react';
 
+import ActivityGlyph from 'lucide-react/dist/esm/icons/activity.mjs';
 import ArrowClockwiseGlyph from 'lucide-react/dist/esm/icons/rotate-cw.mjs';
 import ArrowDownGlyph from 'lucide-react/dist/esm/icons/arrow-down.mjs';
 import ArrowLeftGlyph from 'lucide-react/dist/esm/icons/arrow-left.mjs';
@@ -11,6 +12,8 @@ import ArrowRightGlyph from 'lucide-react/dist/esm/icons/arrow-right.mjs';
 import ArrowSquareOutGlyph from 'lucide-react/dist/esm/icons/external-link.mjs';
 import ArrowUpGlyph from 'lucide-react/dist/esm/icons/arrow-up.mjs';
 import ArrowsDownUpGlyph from 'lucide-react/dist/esm/icons/arrow-up-down.mjs';
+import BookOpenGlyph from 'lucide-react/dist/esm/icons/book-open.mjs';
+import BuildingGlyph from 'lucide-react/dist/esm/icons/building-2.mjs';
 import CaretDownGlyph from 'lucide-react/dist/esm/icons/chevron-down.mjs';
 import CaretLeftGlyph from 'lucide-react/dist/esm/icons/chevron-left.mjs';
 import CaretRightGlyph from 'lucide-react/dist/esm/icons/chevron-right.mjs';
@@ -18,28 +21,48 @@ import CalendarBlankGlyph from 'lucide-react/dist/esm/icons/calendar.mjs';
 import CaretUpGlyph from 'lucide-react/dist/esm/icons/chevron-up.mjs';
 import CheckGlyph from 'lucide-react/dist/esm/icons/check.mjs';
 import CheckCircleGlyph from 'lucide-react/dist/esm/icons/circle-check.mjs';
+import ClockGlyph from 'lucide-react/dist/esm/icons/clock.mjs';
 import ClockCounterClockwiseGlyph from 'lucide-react/dist/esm/icons/history.mjs';
 import CodeGlyph from 'lucide-react/dist/esm/icons/code.mjs';
+import CoinsGlyph from 'lucide-react/dist/esm/icons/coins.mjs';
+import CompassGlyph from 'lucide-react/dist/esm/icons/compass.mjs';
 import CopyGlyph from 'lucide-react/dist/esm/icons/copy.mjs';
 import DotsThreeGlyph from 'lucide-react/dist/esm/icons/ellipsis.mjs';
 import DownloadSimpleGlyph from 'lucide-react/dist/esm/icons/download.mjs';
+import FileTextGlyph from 'lucide-react/dist/esm/icons/file-text.mjs';
+import FlaskGlyph from 'lucide-react/dist/esm/icons/flask-conical.mjs';
 import FunnelGlyph from 'lucide-react/dist/esm/icons/funnel.mjs';
+import GavelGlyph from 'lucide-react/dist/esm/icons/gavel.mjs';
+import GitCompareGlyph from 'lucide-react/dist/esm/icons/git-compare.mjs';
 import GridFourGlyph from 'lucide-react/dist/esm/icons/layout-grid.mjs';
+import HeartPulseGlyph from 'lucide-react/dist/esm/icons/heart-pulse.mjs';
 import InfoGlyph from 'lucide-react/dist/esm/icons/info.mjs';
+import KeyRoundGlyph from 'lucide-react/dist/esm/icons/key-round.mjs';
+import LayersGlyph from 'lucide-react/dist/esm/icons/layers.mjs';
+import LayoutDashboardGlyph from 'lucide-react/dist/esm/icons/layout-dashboard.mjs';
 import ListGlyph from 'lucide-react/dist/esm/icons/list.mjs';
 import MenuGlyph from 'lucide-react/dist/esm/icons/menu.mjs';
 import MagnifyingGlassGlyph from 'lucide-react/dist/esm/icons/search.mjs';
 import MinusGlyph from 'lucide-react/dist/esm/icons/minus.mjs';
+import MonitorGlyph from 'lucide-react/dist/esm/icons/monitor.mjs';
 import MoonGlyph from 'lucide-react/dist/esm/icons/moon.mjs';
+import PanelLeftCloseGlyph from 'lucide-react/dist/esm/icons/panel-left-close.mjs';
+import PanelLeftOpenGlyph from 'lucide-react/dist/esm/icons/panel-left-open.mjs';
 import PauseGlyph from 'lucide-react/dist/esm/icons/pause.mjs';
 import PlayGlyph from 'lucide-react/dist/esm/icons/play.mjs';
 import PlugGlyph from 'lucide-react/dist/esm/icons/plug.mjs';
 import CubeGlyph from 'lucide-react/dist/esm/icons/box.mjs';
+import RouteGlyph from 'lucide-react/dist/esm/icons/route.mjs';
+import ServerGlyph from 'lucide-react/dist/esm/icons/server.mjs';
+import SettingsGlyph from 'lucide-react/dist/esm/icons/settings.mjs';
 import ShieldCheckGlyph from 'lucide-react/dist/esm/icons/shield-check.mjs';
 import SunGlyph from 'lucide-react/dist/esm/icons/sun.mjs';
+import TagGlyph from 'lucide-react/dist/esm/icons/tag.mjs';
+import TerminalGlyph from 'lucide-react/dist/esm/icons/terminal.mjs';
 import UploadSimpleGlyph from 'lucide-react/dist/esm/icons/upload.mjs';
 import TrashGlyph from 'lucide-react/dist/esm/icons/trash-2.mjs';
 import UserGlyph from 'lucide-react/dist/esm/icons/user.mjs';
+import UsersGlyph from 'lucide-react/dist/esm/icons/users.mjs';
 import WarningGlyph from 'lucide-react/dist/esm/icons/triangle-alert.mjs';
 import WarningCircleGlyph from 'lucide-react/dist/esm/icons/circle-alert.mjs';
 import XGlyph from 'lucide-react/dist/esm/icons/x.mjs';
@@ -49,7 +72,7 @@ export type IconProps = Omit<LucideProps, 'ref'> & { weight?: 'regular' | 'bold'
 
 function icon(Glyph: LucideIcon, name: string) {
   function Icon({ weight, size = '1em', strokeWidth, ...rest }: IconProps) {
-    return <Glyph size={size} strokeWidth={strokeWidth ?? (weight === 'bold' ? 2.5 : 2)} {...rest} />;
+    return <Glyph size={size} strokeWidth={strokeWidth ?? (weight === 'bold' ? 2.25 : 1.75)} {...rest} />;
   }
   Icon.displayName = name;
   return Icon;
@@ -69,6 +92,7 @@ export const CalendarBlank = icon(CalendarBlankGlyph, 'CalendarBlank');
 export const CaretUp = icon(CaretUpGlyph, 'CaretUp');
 export const Check = icon(CheckGlyph, 'Check');
 export const CheckCircle = icon(CheckCircleGlyph, 'CheckCircle');
+export const Clock = icon(ClockGlyph, 'Clock');
 // Pure, so a bundle that never draws it leaves it and its glyph out: the relay's committed page (src/relay-ui) is
 // built from these icons too, and stays the build it is.
 export const ClockCounterClockwise = /* @__PURE__ */ icon(ClockCounterClockwiseGlyph, 'ClockCounterClockwise');
@@ -98,3 +122,26 @@ export const WarningCircle = icon(WarningCircleGlyph, 'WarningCircle');
 export const UploadSimple = icon(UploadSimpleGlyph, 'UploadSimple');
 export const X = icon(XGlyph, 'X');
 export const XCircle = icon(XCircleGlyph, 'XCircle');
+// Pure console-shell navigation icons so relay-ui tree-shakes them out completely.
+export const Activity = /* @__PURE__ */ icon(ActivityGlyph, 'Activity');
+export const BookOpen = /* @__PURE__ */ icon(BookOpenGlyph, 'BookOpen');
+export const Building = /* @__PURE__ */ icon(BuildingGlyph, 'Building');
+export const Coins = /* @__PURE__ */ icon(CoinsGlyph, 'Coins');
+export const Compass = /* @__PURE__ */ icon(CompassGlyph, 'Compass');
+export const FileText = /* @__PURE__ */ icon(FileTextGlyph, 'FileText');
+export const Flask = /* @__PURE__ */ icon(FlaskGlyph, 'Flask');
+export const Gavel = /* @__PURE__ */ icon(GavelGlyph, 'Gavel');
+export const GitCompare = /* @__PURE__ */ icon(GitCompareGlyph, 'GitCompare');
+export const HeartPulse = /* @__PURE__ */ icon(HeartPulseGlyph, 'HeartPulse');
+export const KeyRound = /* @__PURE__ */ icon(KeyRoundGlyph, 'KeyRound');
+export const Layers = /* @__PURE__ */ icon(LayersGlyph, 'Layers');
+export const LayoutDashboard = /* @__PURE__ */ icon(LayoutDashboardGlyph, 'LayoutDashboard');
+export const Monitor = /* @__PURE__ */ icon(MonitorGlyph, 'Monitor');
+export const PanelLeftClose = /* @__PURE__ */ icon(PanelLeftCloseGlyph, 'PanelLeftClose');
+export const PanelLeftOpen = /* @__PURE__ */ icon(PanelLeftOpenGlyph, 'PanelLeftOpen');
+export const Route = /* @__PURE__ */ icon(RouteGlyph, 'Route');
+export const Server = /* @__PURE__ */ icon(ServerGlyph, 'Server');
+export const Settings = /* @__PURE__ */ icon(SettingsGlyph, 'Settings');
+export const Tag = /* @__PURE__ */ icon(TagGlyph, 'Tag');
+export const Terminal = /* @__PURE__ */ icon(TerminalGlyph, 'Terminal');
+export const Users = /* @__PURE__ */ icon(UsersGlyph, 'Users');

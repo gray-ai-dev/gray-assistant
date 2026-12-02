@@ -1,8 +1,10 @@
 @layer base, ui; /* layer order, whichever stylesheet loads first */
 /* Settings list and rows; part of the ui layer (see ui.css). */
 @layer ui {
-.ui-settings { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
-.ui-settings--danger { border-color: color-mix(in srgb, var(--red) 40%, var(--border)); }
+/* A group's heading, scrolled to by its address, stays clear of the sticky app bar. */
+.ui-settings-group [id] { scroll-margin-top: calc(var(--appbar-height, 56px) + var(--space-6)); }
+.ui-settings { min-width: 0; border-radius: var(--radius-panel); background: var(--surface); }
+.ui-settings--danger { background: color-mix(in srgb, var(--red) 6%, var(--surface)); }
 .ui-settings > * { margin: 0; padding: var(--space-4) var(--space-5); }
 .ui-settings > * + * { border-top: 1px solid var(--border); }
 /* A switch in a settings list names a setting like a row title. */

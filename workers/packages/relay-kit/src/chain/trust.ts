@@ -25,7 +25,20 @@ import { getAddress, isAddress } from "viem";
 import { BASE_CHAIN_ID, BASE_DSTACK_KMS } from "./app-auth.ts";
 
 /** Gray's production API origin, the `--gray` of a production pairing. */
-export const GRAY_PRODUCTION_API_ORIGIN = "https://api.usefallback.com";
+export const GRAY_PRODUCTION_API_ORIGIN = "https://api.gray.ai";
+
+/** All recognized production Gray origins held strictly to production's release keys (never staging's). */
+export const GRAY_PRODUCTION_API_ORIGINS: readonly string[] = Object.freeze([
+  GRAY_PRODUCTION_API_ORIGIN,
+  "https://api.usefallback.com",
+  "https://lane.usefallback.com",
+  "https://lane.gray.ai",
+]);
+
+/** Whether `origin` is one of Gray's production API or entry origins. */
+export function isProductionApiOrigin(origin: string): boolean {
+  return GRAY_PRODUCTION_API_ORIGINS.includes(origin);
+}
 
 /** One environment's release-list keys (environments.json `release_public_key`, `release_freshness_public_key`). */
 export interface GrayReleaseKeys {
@@ -89,7 +102,7 @@ export function pairingReleaseKeys(
     }
     return { ok: true, publicKey: pinned.publicKey, freshnessPublicKey: pinned.freshnessPublicKey ?? named.freshness_public_key, source: "the release key you gave (--release-public-key)" };
   }
-  const production = gray === GRAY_PRODUCTION_API_ORIGIN;
+  const production = isProductionApiOrigin(gray);
   const candidates = production ? GRAY_RELEASE_KEYS.filter((keys) => keys.environment === "production") : GRAY_RELEASE_KEYS;
   const keys = candidates.find((entry) => entry.releasePublicKey === named.public_key);
   if (keys === undefined) {
@@ -202,7 +215,7 @@ export function configTrustProblems(input: ConfigTrustInput): { readonly errors:
   const warnings: string[] = [];
   const paired = input.gray !== null && !isLoopbackOrigin(input.gray);
   if (paired && !/^0{64}$/.test(input.releasePublicKey)) {
-    const production = input.gray === GRAY_PRODUCTION_API_ORIGIN;
+    const production = isProductionApiOrigin(input.gray);
     const candidates = production ? GRAY_RELEASE_KEYS.filter((keys) => keys.environment === "production") : GRAY_RELEASE_KEYS;
     const keys = candidates.find((entry) => entry.releasePublicKey === input.releasePublicKey);
     const fix = (member: string, value: string) => `pair again (init --pair --force --key relay-key.json) or set it: gray-assistant config set ${member} ${value}`;

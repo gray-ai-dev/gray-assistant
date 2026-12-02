@@ -28,6 +28,7 @@ import {
   verifyPolicyBundle,
   type BundleRefusalCode,
   type PolicyClaim,
+  type PolicyFreshnessOptions,
   type PrepareRefusalCode,
 } from "@gray/relay-policy";
 import { z } from "zod";
@@ -50,6 +51,10 @@ export interface PolicyBundleDocument {
   readonly version: bigint;
   readonly moduleBytes: Uint8Array;
   readonly templates: readonly RelayTemplate[];
+  /** TEE-06: optional Unix timestamp in seconds when the bundle was issued; signed in the claim when present. */
+  readonly issuedAt?: bigint;
+  /** TEE-06: optional Unix timestamp in seconds when the bundle expires; signed in the claim when present. */
+  readonly expiresAt?: bigint;
   /** 64 bytes, RFC 8032. */
   readonly signature: Uint8Array;
 }
@@ -116,6 +121,10 @@ export interface SignPolicyBundleInput {
   readonly version: bigint;
   readonly moduleBytes: Uint8Array;
   readonly templates: readonly RelayTemplate[];
+  /** TEE-06: optional Unix timestamp in seconds when the bundle was issued. */
+  readonly issuedAt?: bigint;
+  /** TEE-06: optional Unix timestamp in seconds when the bundle expires. */
+  readonly expiresAt?: bigint;
   /** The 32-byte Ed25519 seed of the relay's registered key. */
   readonly signingKey: Uint8Array;
 }
@@ -142,6 +151,8 @@ export async function signPolicyBundle(input: SignPolicyBundleInput): Promise<Po
     version: input.version,
     moduleBytes: input.moduleBytes,
     templates: input.templates,
+    ...(input.issuedAt === undefined ? {} : { issuedAt: input.issuedAt }),
+    ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
   });
   if (!claimed.ok) throw new RelayKitError("invalid_policy_bundle", claimed.code);
   const signature = await ed25519Sign(input.signingKey, policyClaimBytes(claimed.claim));
@@ -150,6 +161,8 @@ export async function signPolicyBundle(input: SignPolicyBundleInput): Promise<Po
     version: input.version,
     moduleBytes: input.moduleBytes,
     templates: input.templates,
+    ...(input.issuedAt === undefined ? {} : { issuedAt: input.issuedAt }),
+    ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
     signature,
   };
 }
@@ -196,12 +209,16 @@ export function policyBundleValue(bundle: PolicyBundleDocument): JsonObject {
     version: bundle.version,
     moduleBytes: bundle.moduleBytes,
     templates: bundle.templates,
+    ...(bundle.issuedAt === undefined ? {} : { issuedAt: bundle.issuedAt }),
+    ...(bundle.expiresAt === undefined ? {} : { expiresAt: bundle.expiresAt }),
   });
   if (!claimed.ok) throw new RelayKitError("invalid_policy_bundle", claimed.code);
   return {
     api_version: POLICY_BUNDLE_API_VERSION,
     relay_id: bundle.relayId,
     version: bundle.version,
+    ...(bundle.issuedAt === undefined ? {} : { issued_at: bundle.issuedAt }),
+    ...(bundle.expiresAt === undefined ? {} : { expires_at: bundle.expiresAt }),
     module: encodeBase64(bundle.moduleBytes),
     module_sha256: claimed.claim.module_sha256,
     templates_sha256: claimed.claim.templates_sha256,
@@ -210,11 +227,15 @@ export function policyBundleValue(bundle: PolicyBundleDocument): JsonObject {
   };
 }
 
+const u64Field = z.union([z.bigint().min(0n).max(U64_MAX), z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)]);
+
 const bundleSchema = z
   .object({
     api_version: z.literal(POLICY_BUNDLE_API_VERSION),
     relay_id: z.string().regex(RELAY_ID),
-    version: z.union([z.bigint().min(0n).max(U64_MAX), z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)]),
+    version: u64Field,
+    issued_at: u64Field.optional(),
+    expires_at: u64Field.optional(),
     module: z.string().min(1),
     module_sha256: z.string().regex(/^[0-9a-f]{64}$/),
     templates_sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -231,11 +252,15 @@ export function parsePolicyBundleValue(value: unknown): PolicyBundleDocument {
   if (moduleBytes === null || moduleBytes.length === 0) throw new RelayKitError("invalid_policy_bundle", "module");
   const templates = parseTemplatesValue(parsed.data.templates);
   const version = typeof parsed.data.version === "bigint" ? parsed.data.version : BigInt(parsed.data.version);
+  const issuedAt = parsed.data.issued_at === undefined ? undefined : typeof parsed.data.issued_at === "bigint" ? parsed.data.issued_at : BigInt(parsed.data.issued_at);
+  const expiresAt = parsed.data.expires_at === undefined ? undefined : typeof parsed.data.expires_at === "bigint" ? parsed.data.expires_at : BigInt(parsed.data.expires_at);
   const bundle: PolicyBundleDocument = {
     relayId: parsed.data.relay_id,
     version,
     moduleBytes,
     templates,
+    ...(issuedAt === undefined ? {} : { issuedAt }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
     signature: hexBytes(parsed.data.signature, 64),
   };
   const claimed = policyClaim({
@@ -243,6 +268,8 @@ export function parsePolicyBundleValue(value: unknown): PolicyBundleDocument {
     version: bundle.version,
     moduleBytes: bundle.moduleBytes,
     templates: bundle.templates,
+    ...(issuedAt === undefined ? {} : { issuedAt }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
   });
   if (!claimed.ok) throw new RelayKitError("invalid_policy_bundle", claimed.code);
   if (claimed.claim.module_sha256 !== parsed.data.module_sha256 || claimed.claim.templates_sha256 !== parsed.data.templates_sha256) {
@@ -259,6 +286,7 @@ export function parsePolicyBundleValue(value: unknown): PolicyBundleDocument {
 export async function verifyPolicyBundleDocument(
   bundle: PolicyBundleDocument,
   relayPublicKey: Uint8Array,
+  options?: PolicyFreshnessOptions,
 ): Promise<{ readonly ok: true; readonly claim: PolicyClaim } | { readonly ok: false; readonly code: BundleRefusalCode }> {
   const verified = await verifyPolicyBundle(
     {
@@ -266,9 +294,12 @@ export async function verifyPolicyBundleDocument(
       version: bundle.version,
       moduleBytes: bundle.moduleBytes,
       templates: bundle.templates,
+      ...(bundle.issuedAt === undefined ? {} : { issuedAt: bundle.issuedAt }),
+      ...(bundle.expiresAt === undefined ? {} : { expiresAt: bundle.expiresAt }),
       signature: bundle.signature,
     },
     relayPublicKey,
+    options,
   );
   if (!verified.ok) return { ok: false, code: verified.code };
   return { ok: true, claim: verified.claim };

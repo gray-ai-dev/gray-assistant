@@ -40,6 +40,7 @@ import { RelayKitError } from "../errors.ts";
 import type { LoadedRelayConfig } from "./config-file.ts";
 import { tunnelOriginOf } from "../lane-origin.ts";
 import { attestStackBoot, debugStackVm, type DebugAttest } from "./debug.ts";
+import { createTunnelTicketProvider } from "./tunnel-ticket.ts";
 
 /** How often the session is polled (the design's 2 s; the VM voids a session 30 s after the last poll). */
 export const LOGIN_POLL_MS = 2_000;
@@ -324,12 +325,13 @@ export async function loginVm(options: LoginVmOptions): Promise<number> {
 
   emit({ kind: "progress", step: "checking" });
   io.stdout("Checking the VM … ");
-  const fetch = options.fetch ?? (await import("./daemon/fetch.ts")).createPinnedDaemonFetch({ maxResponseBytes: 256 * 1024 });
   const stack = config.daemon.stack;
+  const tunnelTicket = stack === null ? undefined : createTunnelTicketProvider({ config, seed: options.seed, purpose: "assistant", now: () => io.now() });
+  const fetch = options.fetch ?? (await import("./daemon/fetch.ts")).createPinnedDaemonFetch({ maxResponseBytes: 256 * 1024, ...(tunnelTicket === undefined ? {} : { tunnelTicket }) });
   const issueReader = options.stackIssue ?? (stack === null ? undefined : (await import("./daemon/pull-token-log.ts")).createPullTokenIssueReader(stack.issueLog));
   const relayPublicKeyHex = bytesToLowerHex(await ed25519PublicKey(options.seed));
   // The entry's newest boot: the serving instance, the one that signs in (a draining one answers login_held).
-  const attesting = attestStackBoot({ config, vm, keyset: undefined, nowMs: io.now(), relayPublicKeyHex, ...(options.attest === undefined ? {} : { attest: options.attest }), ...(issueReader === undefined ? {} : { stackIssue: issueReader }) });
+  const attesting = attestStackBoot({ config, vm, keyset: undefined, nowMs: io.now(), relayPublicKeyHex, ...(tunnelTicket === undefined ? {} : { tunnelTicket }), ...(options.attest === undefined ? {} : { attest: options.attest }), ...(issueReader === undefined ? {} : { stackIssue: issueReader }) });
   // Left to end by itself when cancel comes first: it holds nothing in the VM.
   attesting.catch(() => undefined);
   let attested: Awaited<typeof attesting>;

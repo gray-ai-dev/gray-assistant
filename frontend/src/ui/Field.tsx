@@ -1,10 +1,27 @@
-import { createContext, forwardRef, useContext, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { createContext, forwardRef, useCallback, useContext, useEffect, useRef, useState, type ChangeEvent, type InputHTMLAttributes, type MouseEvent, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react';
 import { Field as BaseField } from '@cloudflare/kumo/primitives/field';
 import { Input as BaseInput } from '@cloudflare/kumo/primitives/input';
 import { NumberField as BaseNumberField } from '@cloudflare/kumo/primitives/number-field';
-import { MagnifyingGlass } from '../components/icons';
+import { MagnifyingGlass, X } from '../components/icons';
 import { cx } from './cx';
 import { compactsCleanly } from './number';
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === 'function') ref(value);
+  else if (ref) (ref as { current: T | null }).current = value;
+}
+
+const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = {
+  USD: '$',
+  USDM: '$',
+  CAD: '$',
+  AUD: '$',
+  EUR: '€',
+  GBP: '£',
+  JPY: '¥',
+  CNY: '¥',
+  CHF: 'CHF',
+};
 
 export type FieldProps = {
   label: ReactNode;
@@ -107,9 +124,221 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
   </BaseNumberField.Root>;
 });
 
-/** Text input with a leading search icon. */
-export const SearchInput = forwardRef<HTMLInputElement, TextInputProps>(function SearchInput({ className, size, ...rest }, ref) {
-  return <span className={cx('ui-input-group', size === 'display' && 'ui-input-group--display', className)}><MagnifyingGlass size={16} aria-hidden="true" /><TextInput ref={ref} type="search" size={size} {...rest} /></span>;
+export type MoneyInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size' | 'type'> & {
+  /** Compact (32px) or default (40px) control height; 44px on phones. */
+  size?: 'sm' | 'md';
+  /** Leading currency symbol; derived from `currency` when omitted (defaults to `$`). */
+  symbol?: ReactNode;
+  /** Trailing currency code (e.g. `USD`, `EUR`, `USDM`). Pass `null` or `""` to omit the suffix. */
+  currency?: string | null;
+  /** Explicit invalid state; inside a `Field` with `error`, invalid styling applies automatically. */
+  invalid?: boolean;
+  /** Convenience change callback receiving the raw text value alongside `onChange`. */
+  onValueChange?: (value: string) => void;
+};
+
+/**
+ * Currency amount input with a leading symbol prefix, tabular monospace digits, optional currency suffix, and full
+ * `Field` validation/disabled integration. Matches `--control-height` so it aligns beside `SelectField` and `Button`.
+ */
+export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function MoneyInput({
+  size = 'md',
+  symbol,
+  currency = 'USD',
+  invalid,
+  disabled,
+  readOnly,
+  className,
+  inputMode = 'decimal',
+  autoComplete = 'off',
+  defaultValue,
+  onChange,
+  onValueChange,
+  ...rest
+}, ref) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const setRef = useCallback((node: HTMLInputElement | null) => {
+    inputRef.current = node;
+    assignRef(ref, node);
+  }, [ref]);
+  const resolvedSymbol = symbol ?? (typeof currency === 'string' && currency ? CURRENCY_SYMBOLS[currency.toUpperCase()] ?? '$' : '$');
+  const handleShellMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    if (disabled || event.target === inputRef.current) return;
+    event.preventDefault();
+    inputRef.current?.focus();
+  };
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onChange?.(event);
+    onValueChange?.(event.target.value);
+  };
+  return (
+    <div
+      className={cx(
+        'ui-money',
+        size === 'sm' && 'ui-money--sm',
+        invalid && 'ui-money--invalid',
+        disabled && 'ui-money--disabled',
+        readOnly && 'ui-money--readonly',
+        className,
+      )}
+      onMouseDown={handleShellMouseDown}
+    >
+      {resolvedSymbol != null && resolvedSymbol !== '' && (
+        <span className="ui-money__prefix" aria-hidden="true">{resolvedSymbol}</span>
+      )}
+      <BaseInput
+        ref={setRef}
+        type="text"
+        inputMode={inputMode}
+        autoComplete={autoComplete}
+        translate="no"
+        disabled={disabled}
+        readOnly={readOnly}
+        aria-invalid={invalid ? true : rest['aria-invalid']}
+        className="ui-input ui-input--mono ui-input--number ui-money__input"
+        defaultValue={defaultValue as string | number | string[] | undefined}
+        onChange={handleChange}
+        {...rest}
+      />
+      {currency != null && currency !== '' && (
+        <span className="ui-money__suffix" aria-hidden="true">{currency}</span>
+      )}
+    </div>
+  );
+});
+
+export type SearchInputProps = TextInputProps & {
+  /** Optional keyboard shortcut badge shown at the trailing edge while empty (e.g. `['⌘', 'K']` or `'/'`). */
+  shortcut?: string | readonly string[];
+  /** Focus this field on `⌘K`/`Ctrl+K` (`true` or `'mod+k'`) or `'/'` when focus is outside editable fields. */
+  hotkey?: boolean | 'mod+k' | '/';
+  /** Show a clear button while the field has text (defaults to `true` on standard inputs). */
+  clearable?: boolean;
+  /** Convenience change callback receiving the updated query text. */
+  onValueChange?: (value: string) => void;
+  /** Called when the clear button is clicked. */
+  onClear?: () => void;
+  /** Accessible name for the clear button (defaults to `'Clear search'`). */
+  clearLabel?: string;
+};
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+/** Text input with a leading search icon, optional shortcut badge, clear button and merged ref forwarding. */
+export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(function SearchInput({
+  className,
+  size = 'md',
+  shortcut,
+  hotkey,
+  clearable = true,
+  onValueChange,
+  onClear,
+  clearLabel = 'Clear search',
+  value,
+  defaultValue,
+  onChange,
+  disabled,
+  readOnly,
+  ...rest
+}, ref) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const setRef = useCallback((node: HTMLInputElement | null) => {
+    inputRef.current = node;
+    assignRef(ref, node);
+  }, [ref]);
+  const controlled = value !== undefined;
+  const [uncontrolledValue, setUncontrolledValue] = useState(() => (defaultValue == null ? '' : String(defaultValue)));
+  const text = controlled ? (value == null ? '' : String(value)) : uncontrolledValue;
+
+  useEffect(() => {
+    if (!hotkey || disabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (hotkey === '/') {
+        if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditableTarget(event.target)) {
+          event.preventDefault();
+          inputRef.current?.focus();
+        }
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hotkey, disabled]);
+
+  const isInlineDisplay = size === 'display' || size === 'blank';
+  const keys = !isInlineDisplay && shortcut ? (Array.isArray(shortcut) ? shortcut : [shortcut]).filter(Boolean) : [];
+  const showClear = !isInlineDisplay && clearable && !disabled && !readOnly && text.length > 0;
+  const showKeys = !showClear && keys.length > 0;
+  const trailingMode = showClear ? 'clear' : showKeys ? (keys.length > 1 ? 'keys-wide' : 'keys') : null;
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (!controlled) setUncontrolledValue(event.target.value);
+    onChange?.(event);
+    onValueChange?.(event.target.value);
+  };
+
+  const handleClear = () => {
+    if (!controlled) setUncontrolledValue('');
+    onClear?.();
+    onValueChange?.('');
+    const el = inputRef.current;
+    if (el) {
+      if (!onClear && !onValueChange && onChange) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(el, '');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (!controlled) {
+        el.value = '';
+      }
+      el.focus();
+    }
+  };
+
+  return (
+    <span className={cx(
+      'ui-input-group',
+      size === 'display' && 'ui-input-group--display',
+      size === 'sm' && 'ui-input-group--sm',
+      disabled && 'ui-input-group--disabled',
+      trailingMode && `ui-input-group--${trailingMode}`,
+      className,
+    )}>
+      <MagnifyingGlass className="ui-input-group__icon" size={16} aria-hidden="true" />
+      <TextInput
+        ref={setRef}
+        type="search"
+        size={size}
+        value={controlled ? value : undefined}
+        defaultValue={controlled ? undefined : defaultValue}
+        disabled={disabled}
+        readOnly={readOnly}
+        onChange={handleChange}
+        className="ui-search-input"
+        {...rest}
+      />
+      {showClear && (
+        <span className="ui-input-group__trailing">
+          <button type="button" className="ui-input-group__clear" aria-label={clearLabel} onClick={handleClear}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        </span>
+      )}
+      {showKeys && (
+        <span className="ui-input-group__trailing ui-input-group__keys" aria-hidden="true">
+          {keys.map((key, index) => <kbd key={`${key}-${index}`} className="ui-keycap">{key}</kbd>)}
+        </span>
+      )}
+    </span>
+  );
 });
 
 export type TextAreaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {

@@ -17,6 +17,7 @@ import { createHash, X509Certificate } from "node:crypto";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { connect as tlsConnect, type PeerCertificate, type TLSSocket } from "node:tls";
+import { PEER_TUNNEL_TICKET_HEADER } from "@gray/control/tunnel-ticket";
 import { parsePlain } from "@gray/json";
 import WebSocket, { createWebSocketStream } from "ws";
 import { RELAY_KIT_VERSION } from "../endpoints.ts";
@@ -29,6 +30,9 @@ const MAX_TUNNEL_MESSAGE_BYTES = 1024 * 1024;
 const MAX_REFUSAL_BYTES = 4 * 1024;
 /** How long a closing tunnel waits for the entry's close frame before the socket is dropped. */
 const CLOSE_GRACE_MS = 2_000;
+
+/** Supplies one fresh single-use tunnel ticket for a tunnel upgrade, or `null` to use the public pool. */
+export type TunnelTicketProvider = (tunnel: TunnelOrigin) => Promise<string | null>;
 
 export interface TunnelRequestInput {
   readonly tunnel: TunnelRequest;
@@ -45,6 +49,8 @@ export interface TunnelRequestInput {
    * newest boot.
    */
   readonly keyset?: string;
+  /** Optional single-use tunnel ticket (or per-upgrade provider) sent in `x-gray-tunnel-ticket`. */
+  readonly tunnelTicket?: string | TunnelTicketProvider;
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
 }
@@ -73,22 +79,35 @@ export function tunnelWebSocketUrl(tunnel: TunnelOrigin, keyset?: string): strin
   return `wss://${entry.host}${PEER_TUNNEL_PATH}${encodeURIComponent(tunnel.relayId)}${keyset === undefined ? "" : `?keyset=${keyset}`}`;
 }
 
+async function resolveTunnelTicket(tunnel: TunnelOrigin, ticket: string | TunnelTicketProvider | undefined): Promise<string | undefined> {
+  if (ticket === undefined) return undefined;
+  if (typeof ticket === "string") return ticket === "" ? undefined : ticket;
+  try {
+    const minted = await ticket(tunnel);
+    return minted !== null && minted !== "" ? minted : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Open the entry's tunnel route. Throws `io` when the entry cannot be reached (DNS, TCP, its TLS certificate) and
  * `tunnel_refused` when it answers with anything but the upgrade (no such relay, no VM session, too many tunnels).
  */
-export function openPeerTunnel(tunnel: TunnelOrigin, options: { readonly ca?: string; readonly keyset?: string; readonly timeoutMs: number }): Promise<OpenTunnel> {
+export function openPeerTunnel(tunnel: TunnelOrigin, options: { readonly ca?: string; readonly keyset?: string; readonly ticket?: string; readonly timeoutMs: number }): Promise<OpenTunnel> {
   const url = tunnelWebSocketUrl(tunnel, options.keyset);
   const entryHost = new URL(tunnel.entry).host;
   return new Promise<OpenTunnel>((resolve, reject) => {
     let settled = false;
+    const headers: Record<string, string> = { "user-agent": `gray-assistant/${RELAY_KIT_VERSION}` };
+    if (options.ticket !== undefined && options.ticket !== "") headers[PEER_TUNNEL_TICKET_HEADER] = options.ticket;
     const ws = new WebSocket(url, {
       ...(options.ca === undefined ? {} : { ca: options.ca }),
       handshakeTimeout: options.timeoutMs,
       perMessageDeflate: false,
       followRedirects: false,
       maxPayload: MAX_TUNNEL_MESSAGE_BYTES,
-      headers: { "user-agent": `gray-assistant/${RELAY_KIT_VERSION}` },
+      headers,
     });
     const fail = (error: RelayKitError): void => {
       if (settled) return;
@@ -115,8 +134,16 @@ export function openPeerTunnel(tunnel: TunnelOrigin, options: { readonly ca?: st
 }
 
 /** Open and close the tunnel once: the doctor's "tunnel open" check. Throws as `openPeerTunnel` does. */
-export async function probePeerTunnel(tunnel: TunnelOrigin, options: { readonly ca?: string; readonly timeoutMs: number }): Promise<void> {
-  const opened = await openPeerTunnel(tunnel, options);
+export async function probePeerTunnel(
+  tunnel: TunnelOrigin,
+  options: { readonly ca?: string; readonly tunnelTicket?: string | TunnelTicketProvider; readonly timeoutMs: number },
+): Promise<void> {
+  const ticket = await resolveTunnelTicket(tunnel, options.tunnelTicket);
+  const opened = await openPeerTunnel(tunnel, {
+    ...(options.ca === undefined ? {} : { ca: options.ca }),
+    ...(ticket === undefined ? {} : { ticket }),
+    timeoutMs: options.timeoutMs,
+  });
   closeTunnel(opened);
 }
 
@@ -129,7 +156,13 @@ export async function tunnelRequestOnce(input: TunnelRequestInput): Promise<Tunn
   }
   const deadline = Date.now() + input.timeoutMs;
   const remaining = (): number => Math.max(1, deadline - Date.now());
-  const opened = await openPeerTunnel(input.tunnel, { ...(input.ca === undefined ? {} : { ca: input.ca }), ...(input.keyset === undefined ? {} : { keyset: input.keyset }), timeoutMs: remaining() });
+  const ticket = await resolveTunnelTicket(input.tunnel, input.tunnelTicket);
+  const opened = await openPeerTunnel(input.tunnel, {
+    ...(input.ca === undefined ? {} : { ca: input.ca }),
+    ...(input.keyset === undefined ? {} : { keyset: input.keyset }),
+    ...(ticket === undefined ? {} : { ticket }),
+    timeoutMs: remaining(),
+  });
   let socket: TLSSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
@@ -258,7 +291,15 @@ export function refusalMessage(entryHost: string, relayId: string, status: numbe
         ? `your VM has no session to the entry right now (it is booting, rebooting or cannot reach Gray); gray-assistant retries`
         : code === "peer_tunnel_busy" || status === 429
           ? `too many tunnels to ${relayId} are open at once; gray-assistant retries`
-          : "the entry did not open the tunnel";
+          : code === "peer_tunnel_ticket_expired"
+            ? `the tunnel ticket expired before reaching ${entryHost}; check this host's clock; gray-assistant retries`
+            : code === "peer_tunnel_ticket_replayed"
+              ? `the entry refused a reused tunnel ticket; gray-assistant retries with a fresh ticket`
+              : code === "peer_tunnel_ticket_invalid"
+                ? `the entry refused the tunnel ticket (signature, relay or audience mismatch); check the deployment key and Gray's entry configuration`
+                : code === "peer_tunnel_overloaded"
+                  ? `the entry's tunnel ticket cache for ${relayId} is full; gray-assistant retries shortly`
+                  : "the entry did not open the tunnel";
   return `Gray's entry ${entryHost} refused the tunnel to ${relayId} (${named}): ${why}`;
 }
 

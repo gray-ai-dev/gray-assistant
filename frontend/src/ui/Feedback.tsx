@@ -38,16 +38,30 @@ export function Notice({ tone = 'neutral', title, actions, icon, role, className
   </div>;
 }
 
-/** What a list, table or page shows when there is nothing in it yet. */
-export function EmptyState({ icon, title, description, actions, size = 'md', className, headingLevel = 2 }: {
+/** What a list, table or page shows when there is nothing in it yet.
+ *  Pass `variant="row"` for a compact inline table/list bar with end-aligned actions. */
+export function EmptyState({ icon, title, description, actions, size = 'md', variant = 'default', className, headingLevel = 2 }: {
   icon?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   size?: 'md' | 'compact';
+  variant?: 'default' | 'row';
   className?: string;
   headingLevel?: 2 | 3;
 }) {
+  if (variant === 'row') {
+    return <div className={cx('ui-empty ui-empty--row', className)}>
+      <div className="ui-empty__content">
+        {icon && <span className="ui-empty__icon" aria-hidden="true">{icon}</span>}
+        <div className="ui-empty__text">
+          <p className="ui-empty__title">{title}</p>
+          {description && <p className="ui-empty__description">{description}</p>}
+        </div>
+      </div>
+      {actions && <div className="ui-empty__actions">{actions}</div>}
+    </div>;
+  }
   const Heading = `h${headingLevel}` as const;
   return <div className={cx('ui-empty', size === 'compact' && 'ui-empty--compact', className)}>
     {icon && <span className="ui-empty__icon" aria-hidden="true">{icon}</span>}
@@ -58,10 +72,14 @@ export function EmptyState({ icon, title, description, actions, size = 'md', cla
 }
 
 /** A short status or category label. Colour supports the text, never replaces it. */
-export function Badge({ tone = 'neutral', variant = 'soft', dot, icon, className, children, title }: {
+/**
+ * A short label in a pill, in one of two kinds (DESIGN.md Components): a status (success, warning, danger) leads with
+ * its 6px dot, as every status pill does; a neutral or info label (a capability, an API, a role) is the fill alone.
+ * `dot` overrides the default either way.
+ */
+export function Badge({ tone = 'neutral', dot, icon, className, children, title }: {
   tone?: Tone;
-  variant?: 'soft' | 'outline';
-  /** A leading status dot. */
+  /** A leading dot; on by default for the status tones. */
   dot?: boolean;
   /** A leading icon (14px), e.g. a check on a verified fact; mark it `aria-hidden` and say the meaning in text. */
   icon?: ReactNode;
@@ -71,8 +89,8 @@ export function Badge({ tone = 'neutral', variant = 'soft', dot, icon, className
   title?: string;
 }) {
   return <Tooltip content={title}>
-    <span className={cx('ui-badge', tone !== 'neutral' && `ui-badge--${tone}`, variant === 'outline' && 'ui-badge--outline', className)}>
-      {dot && <span className="ui-badge__dot" aria-hidden="true" />}{icon}{children}
+    <span className={cx('ui-badge', tone !== 'neutral' && `ui-badge--${tone}`, className)}>
+      {(dot ?? (tone === 'success' || tone === 'warning' || tone === 'danger')) && <span className="ui-badge__dot" aria-hidden="true" />}{icon}{children}
     </span>
   </Tooltip>;
 }

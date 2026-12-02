@@ -244,8 +244,10 @@ class RelayDaemonImpl implements RelayDaemon {
   /** Set when a new acceptance names a hash with no first sight: the next tick reads the list at once (`#reloadControl`). */
   #releasePollDue = false;
   #releaseListHealthy = false;
-  /** The `issued_at` of the last verified list: D78 refuses an older one. */
+  /** The `issued_at` of the last verified list: D78 refuses an older one (persisted in state.json, SUP-10). */
   #releaseIssuedAtSecs: bigint | null = null;
+  /** High-water `issued_at` pending persistence during `ReleaseRegistry.observe()` so both land in one atomic state write. */
+  #pendingReleaseIssuedAtSecs: bigint | null = null;
   /**
    * R02, D137: the first second the last verified list is no longer an authority: its own window, or its
    * freshness document's, capped by its `expires_at`. Kept across a failed poll; for the same list bytes the
@@ -364,7 +366,12 @@ class RelayDaemonImpl implements RelayDaemon {
         // the registry can restore its first-seen maps and count the poll as failed without this view
         // diverging.
         const previous = this.#state;
-        this.#state = { ...this.#state, releaseFirstSeen: slice.firstSeen, osImageFirstSeen: slice.osImageFirstSeen };
+        this.#state = {
+          ...this.#state,
+          releaseFirstSeen: slice.firstSeen,
+          osImageFirstSeen: slice.osImageFirstSeen,
+          ...(this.#pendingReleaseIssuedAtSecs === null ? {} : { releaseIssuedAtSecs: this.#pendingReleaseIssuedAtSecs }),
+        };
         try {
           await this.#writeState();
         } catch (error) {
@@ -431,6 +438,7 @@ class RelayDaemonImpl implements RelayDaemon {
   async #doStart(): Promise<void> {
     const loaded: DaemonStateLoad = await this.#options.stateStore.read();
     this.#state = loaded.state;
+    this.#releaseIssuedAtSecs = loaded.state.releaseIssuedAtSecs ?? null;
     if (this.#options.aliasStore !== undefined) {
       const kept = await this.#options.aliasStore.read().catch(() => null);
       if (kept === null) {
@@ -487,7 +495,12 @@ class RelayDaemonImpl implements RelayDaemon {
           // restart. D49: restore this view when the state write fails; the registry restores its own
           // maps and the poll fails, so the next successful list is judged against the old sight.
           const previous = this.#state;
-          this.#state = { ...this.#state, releaseFirstSeen: slice.firstSeen, osImageFirstSeen: slice.osImageFirstSeen };
+          this.#state = {
+            ...this.#state,
+            releaseFirstSeen: slice.firstSeen,
+            osImageFirstSeen: slice.osImageFirstSeen,
+            ...(this.#pendingReleaseIssuedAtSecs === null ? {} : { releaseIssuedAtSecs: this.#pendingReleaseIssuedAtSecs }),
+          };
           try {
             await this.#writeState();
           } catch (error) {
@@ -2251,7 +2264,30 @@ class RelayDaemonImpl implements RelayDaemon {
       if (this.#releaseIssuedAtSecs !== null && verified.issuedAt < this.#releaseIssuedAtSecs) {
         throw new ReleaseListError("issued_at_regressed");
       }
-      await this.#releases.observe(verified.list);
+      const nextIssuedAt = this.#releaseIssuedAtSecs === null || verified.issuedAt > this.#releaseIssuedAtSecs
+        ? verified.issuedAt
+        : this.#releaseIssuedAtSecs;
+      const issuedAtChanged = this.#state.releaseIssuedAtSecs === undefined || nextIssuedAt > this.#state.releaseIssuedAtSecs;
+      let persistedByObserve = false;
+      this.#pendingReleaseIssuedAtSecs = issuedAtChanged ? nextIssuedAt : null;
+      try {
+        await this.#releases.observe(verified.list);
+        persistedByObserve = this.#state.releaseIssuedAtSecs === nextIssuedAt;
+      } finally {
+        this.#pendingReleaseIssuedAtSecs = null;
+      }
+      // SUP-10 / D78: persist the release-list issued_at high-water mark atomically in state.json
+      // even when observe() had no entry changes (e.g., an offline re-sign or unchanged entries).
+      if (issuedAtChanged && !persistedByObserve) {
+        const previousState = this.#state;
+        this.#state = { ...this.#state, releaseIssuedAtSecs: nextIssuedAt };
+        try {
+          await this.#writeState();
+        } catch (error) {
+          this.#state = previousState;
+          throw error;
+        }
+      }
       // The first sights are persisted now, so a pairing acceptance stamped from here on counts (R27).
       await this.#acceptPairingReleases();
       const previous = this.#releaseView;
@@ -2259,7 +2295,7 @@ class RelayDaemonImpl implements RelayDaemon {
       const kept = sameList && this.#releaseCurrentUntilSecs !== null && this.#releaseCurrentUntilSecs > verified.currentUntil;
       this.#releaseCurrentUntilSecs = kept ? this.#releaseCurrentUntilSecs : verified.currentUntil;
       this.#releaseView = kept && previous !== null ? previous : verified;
-      this.#releaseIssuedAtSecs = verified.issuedAt;
+      this.#releaseIssuedAtSecs = nextIssuedAt;
       this.#releaseListHealthy = true;
       this.#releaseLastError = null;
       this.#warnFreshness(verified, nowMs);

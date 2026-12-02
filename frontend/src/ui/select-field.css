@@ -2,25 +2,28 @@
 /* Select and combobox controls; part of the ui layer (see ui.css). */
 @layer ui {
 .select-field { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; }
-.select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; height: var(--control-height); padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); text-align: left; cursor: pointer; }
-.select-trigger > svg { flex-shrink: 0; }
-@media (hover: hover) and (pointer: fine) { .select-trigger:where(:not(:disabled)):hover { border-color: var(--strong-border); } }
+.select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; height: var(--control-height); padding: 0 12px; border: 1px solid var(--field-side, var(--control-border)); border-bottom-color: var(--control-border); border-radius: var(--radius); background: var(--control-bg); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); text-align: left; cursor: pointer; transition: border-color .15s, background-color .15s; }
+.select-trigger > svg { flex-shrink: 0; color: var(--muted); transition: transform 180ms var(--ease-out), color .15s; }
+.select-trigger[data-popup-open] > svg:last-child { transform: rotate(180deg); color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .select-trigger > svg { transition: color .15s; } }
+@media (hover: hover) and (pointer: fine) { .select-trigger:where(:not(:disabled)):hover { border-color: var(--field-side, var(--text-secondary)); border-bottom-color: var(--text-secondary); background: var(--control-hover, var(--surface-subtle)); } }
 .select-trigger[data-popup-open], .select-trigger:focus-visible { border-color: var(--focus-color); outline: none; }
-.select-trigger:disabled { background: var(--muted-surface); color: var(--muted); cursor: not-allowed; opacity: 1; }
+.select-trigger:disabled { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--border); color: var(--muted); cursor: not-allowed; opacity: 1; }
 .select-trigger[aria-invalid="true"] { border-color: var(--red); }
-.select-value { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.select-value { min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.select-trigger:disabled .select-value { color: var(--muted); }
 .select-positioner { z-index: 250; max-width: calc(100vw - 16px); }
-.select-popup { display: flex; flex-direction: column; width: max(var(--anchor-width), 12rem); max-width: min(var(--available-width), calc(100vw - 16px)); max-height: min(var(--available-height), 25rem); padding: 4px; border: 1px solid var(--strong-border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); box-shadow: 0 6px 18px rgb(0 0 0 / 10%); }
+.select-popup { display: flex; flex-direction: column; width: max(var(--anchor-width), 12rem); max-width: min(var(--available-width), calc(100vw - 16px)); max-height: min(var(--available-height), 25rem); padding: 6px; border: 1px solid var(--control-border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); box-shadow: var(--shadow-menu); }
 /* The popup grows from its trigger (Base UI sets --transform-origin and the starting and ending
    states): quick in, quicker out. With reduced motion it only fades. */
 .select-popup { transform-origin: var(--transform-origin); transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
 .select-popup:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
 .select-popup[data-ending-style] { transition-duration: 100ms; }
 @media (prefers-reduced-motion: reduce) { .select-popup:is([data-starting-style], [data-ending-style]) { transform: none; } }
-.select-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--strong-border) transparent; }
-.select-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 8px 10px; border-radius: 4px; cursor: default; outline: none; user-select: none; }
-.select-option[data-highlighted] { background: var(--muted-surface); }
-.select-option[data-selected] { color: var(--accent); }
+.select-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--control-border) transparent; }
+.select-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 6px 10px; border-radius: var(--radius); cursor: default; outline: none; user-select: none; transition: background-color 120ms ease-out; }
+.select-option[data-highlighted] { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--control-border); }
+.select-option[data-selected] { color: var(--text); font-weight: var(--weight-medium); }
 .select-option[data-disabled] { color: var(--muted); opacity: .6; cursor: not-allowed; }
 .select-option-label { min-width: 0; overflow-wrap: anywhere; }
 .select-check { display: flex; flex-shrink: 0; }

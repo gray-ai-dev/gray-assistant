@@ -2,15 +2,16 @@
 /* Action menus (Menu, MenuItem, MenuSeparator); part of the ui layer. The popup matches the SelectField menu. */
 @layer ui {
 .ui-menu-positioner { z-index: 250; max-width: calc(100vw - 16px); outline: none; }
-.ui-menu { display: flex; flex-direction: column; min-width: 11rem; max-width: min(var(--available-width), calc(100vw - 16px)); max-height: min(var(--available-height), 25rem); overflow-y: auto; padding: 4px; border: 1px solid var(--strong-border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); box-shadow: 0 6px 18px rgb(0 0 0 / 10%); outline: none; }
+.ui-menu { display: flex; flex-direction: column; min-width: 11rem; max-width: min(var(--available-width), calc(100vw - 16px)); max-height: min(var(--available-height), 25rem); overflow-y: auto; padding: 6px; border: 1px solid var(--control-border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); box-shadow: var(--shadow-menu); outline: none; }
 /* The popup grows from its trigger (Base UI sets --transform-origin and the starting and ending
    states): quick in, quicker out. With reduced motion it only fades. */
 .ui-menu { transform-origin: var(--transform-origin); transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
 .ui-menu:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
 .ui-menu[data-ending-style] { transition-duration: 100ms; }
 @media (prefers-reduced-motion: reduce) { .ui-menu:is([data-starting-style], [data-ending-style]) { transform: none; } }
-.ui-menu__item { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 8px 10px; border-radius: 4px; cursor: default; outline: none; user-select: none; white-space: nowrap; }
-.ui-menu__item[data-highlighted] { background: var(--muted-surface); }
+.ui-menu__item { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: var(--radius); cursor: default; outline: none; user-select: none; white-space: nowrap; transition: background-color 120ms ease-out; }
+/* Highlighted menu item: distinct surface fill plus >= 3:1 control-border ring (WCAG 1.4.11 / 2.4.7). */
+.ui-menu__item[data-highlighted] { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--control-border); }
 .ui-menu__item[data-disabled] { color: var(--muted); opacity: .6; cursor: not-allowed; }
 .ui-menu__item--danger { color: var(--red); }
 .ui-menu__icon { display: flex; flex-shrink: 0; color: var(--muted); }
@@ -18,6 +19,15 @@
 .ui-menu__item--link { color: var(--text); text-decoration: none; }
 .ui-menu__label { padding: 6px 10px 2px; color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-ui); white-space: nowrap; }
 .ui-menu__separator { height: 1px; margin: 4px 0; background: var(--border); }
+/* A choice that is on or off (MenuCheckboxItem): Checkbox's box before its words, filled while it is on. */
+.ui-menu__item--check { gap: 10px; }
+.ui-menu__check { pointer-events: none; }
+.ui-menu__item--check[data-highlighted] .ui-menu__check:not([data-checked]) { border-color: var(--focus-color); }
+.ui-menu__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A group's label with an action at its end ("Top 5"): the action is a quiet underlined word, not a row. */
+.ui-menu__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: 4px; padding-bottom: 2px; border-bottom: 1px solid var(--border); }
+.ui-menu__head > .ui-menu__label { padding-block: 6px; }
+.ui-menu__head > .ui-menu__item { min-height: 28px; padding: 4px 10px; font-size: var(--text-meta); font-weight: var(--weight-medium); text-decoration: underline; text-decoration-color: var(--strong-border); text-underline-offset: 3px; }
 @media (max-width: 600px) {
   :root .ui-menu__item { min-height: 44px; }
 }

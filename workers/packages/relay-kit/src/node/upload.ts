@@ -9,6 +9,7 @@
  */
 import { RELAY_KIT_VERSION } from "../endpoints.ts";
 import { httpsRequestOnce, type HttpsResponse } from "./https.ts";
+import type { TunnelTicketProvider } from "./peer-tunnel.ts";
 
 /** The largest answer an upload reads; the lane's intake answers are short JSON documents. */
 export const DEFAULT_MAX_UPLOAD_RESPONSE_BYTES = 64 * 1024;
@@ -25,6 +26,8 @@ export interface UploadLaneOptions {
   readonly pinnedSpkiSha256?: string | null;
   /** A private CA for the lane's certificate. */
   readonly ca?: string;
+  /** Optional single-use tunnel ticket (or per-upgrade provider) for tunnel origins. */
+  readonly tunnelTicket?: string | TunnelTicketProvider;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
 }
@@ -43,6 +46,7 @@ export async function uploadToLane(options: UploadLaneOptions): Promise<UploadLa
     body: options.body,
     ...(options.pinnedSpkiSha256 === undefined || options.pinnedSpkiSha256 === null ? {} : { expectedSpkiSha256: options.pinnedSpkiSha256 }),
     ...(options.ca === undefined ? {} : { ca: options.ca }),
+    ...(options.tunnelTicket === undefined ? {} : { tunnelTicket: options.tunnelTicket }),
     timeoutMs: options.timeoutMs ?? 60_000,
     maxResponseBytes: options.maxResponseBytes ?? DEFAULT_MAX_UPLOAD_RESPONSE_BYTES,
   });

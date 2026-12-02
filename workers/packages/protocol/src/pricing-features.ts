@@ -1,12 +1,11 @@
 /**
- * Request-side and response-side extraction for multi-tier pricing (`service_tier` / `speed`,
- * `long_context` / `context-1m-*`) and per-call billable hosted tools (`web_search`,
- * `google_search`, `code_execution`, `file_search`).
+ * Request-side and response-side extraction for multi-tier pricing (`service_tier` / `speed`) and
+ * per-call billable hosted tools (`web_search`, `google_search`, `code_execution`, `file_search`).
  *
- * Pure code: reads `@gray/json` values and standard `Headers`, never re-serializes client bodies,
+ * Pure code: reads `@gray/json` values, never re-serializes client bodies,
  * and keeps counters exact as `bigint`.
  */
-import { type Json, type JsonObject, asArray, asStr, asU64, get, isArray, isObject } from "@gray/json";
+import { type Json, type JsonObject, asArray, asStr, asU64, get, isObject } from "@gray/json";
 import type { CanonicalEvent, Protocol } from "./types.ts";
 
 /** Accelerated service tiers that carry an explicit price table on an offer. */
@@ -34,15 +33,12 @@ export interface RequestedHostedTool {
 export interface RequestedPricingFeatures {
   /** Requested accelerated tier (`"fast"` on Anthropic, `"priority"` on OpenAI), or null for standard. */
   readonly serviceTier: ServiceTierName | null;
-  /** Whether the client sent Anthropic's `context-1m-*` beta header. */
-  readonly extendedContextBeta: boolean;
   /** Distinct billable hosted tools declared by the request, in canonical `HOSTED_TOOL_NAMES` order. */
   readonly hostedTools: readonly RequestedHostedTool[];
 }
 
 export const NO_PRICING_FEATURES: RequestedPricingFeatures = {
   serviceTier: null,
-  extendedContextBeta: false,
   hostedTools: [],
 };
 
@@ -62,16 +58,6 @@ export interface ResponseBillingMeta {
 
 /** Default conservative invocation bound reserved in holds when a requested hosted tool specifies no `max_uses`. */
 export const DEFAULT_UNBOUNDED_TOOL_USES = 20n;
-
-function betaTokens(headers: Headers | null | undefined, name: string): string[] {
-  if (!headers) return [];
-  const raw = headers.get(name);
-  if (!raw) return [];
-  return raw
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter((s) => s.length > 0);
-}
 
 function positiveCap(value: Json | undefined): number | null {
   const n = asU64(value);
@@ -93,19 +79,14 @@ function recordRequestedTool(map: Map<HostedToolName, number | null>, tool: Host
 }
 
 /**
- * Extracts requested accelerated service tiers, Anthropic extended-context beta flags, and per-call
- * billable hosted tools from the client request body and headers.
+ * Extracts requested accelerated service tiers and per-call billable hosted tools from the client
+ * request body.
  */
-export function extractPricingFeatures(protocol: Protocol, body: Json, headers?: Headers | null): RequestedPricingFeatures {
+export function extractPricingFeatures(protocol: Protocol, body: Json): RequestedPricingFeatures {
   let serviceTier: ServiceTierName | null = null;
-  let extendedContextBeta = false;
   const tools = new Map<HostedToolName, number | null>();
 
   if (protocol === "anthropic_messages") {
-    const betas = betaTokens(headers, "anthropic-beta");
-    for (const token of betas) {
-      if (token.startsWith("context-1m-") || token === "context-1m") extendedContextBeta = true;
-    }
     if (isObject(body)) {
       const speed = asStr(get(body, "speed"))?.toLowerCase();
       if (speed === "fast") serviceTier = "fast";
@@ -174,21 +155,29 @@ export function extractPricingFeatures(protocol: Protocol, body: Json, headers?:
   for (const name of HOSTED_TOOL_NAMES) {
     if (tools.has(name)) hostedTools.push({ tool: name, maxUses: tools.get(name) ?? null });
   }
-  return { serviceTier, extendedContextBeta, hostedTools };
+  return { serviceTier, hostedTools };
 }
 
 /**
  * Resolves the billed service tier given what the client requested and what the upstream response reported.
- * If the upstream explicitly downgraded (e.g. `"standard"`, `"default"`, `"flex"`), bills standard (`null`)
- * so customers are never overcharged when priority/fast capacity falls back.
+ * The accelerated tier is billed only when the answer confirms it (`usage.speed: "fast"` on Anthropic,
+ * `service_tier: "priority"` on OpenAI). An answer that reports another tier (`"standard"`, `"default"`, `"flex"`
+ * or a word Gray does not know) or none at all, as when a relay strips the field, bills standard (`null`), so a
+ * customer is never charged for a tier nobody confirmed.
  */
 export function resolveAppliedServiceTier(requested: ServiceTierName | null, reportedTier: string | null): ServiceTierName | null {
-  if (requested === null) return null;
-  if (reportedTier === null) return requested;
-  const norm = reportedTier.trim().toLowerCase();
-  if (norm === "standard" || norm === "default" || norm === "flex") return null;
-  if (norm === "fast" || norm === "priority") return norm === requested ? requested : null;
-  return requested;
+  if (requested === null || reportedTier === null) return null;
+  return reportedTier.trim().toLowerCase() === requested ? requested : null;
+}
+
+/**
+ * The `service_tier` a request names that Gray refuses: OpenAI's `flex` processing, which no Gray route offers
+ * or prices. `"auto"`, `"default"`, `"priority"` and an absent field are served as before.
+ */
+export function unsupportedServiceTier(protocol: Protocol, body: Json): "flex" | null {
+  if (protocol !== "open_ai_chat" && protocol !== "open_ai_responses") return null;
+  if (!isObject(body)) return null;
+  return asStr(get(body, "service_tier"))?.trim().toLowerCase() === "flex" ? "flex" : null;
 }
 
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
@@ -219,86 +208,62 @@ function anthropicServerToolCounts(rawUsage: Json | null, counts: Map<HostedTool
   if (ce !== undefined && ce > 0n) addCount(counts, "code_execution", ce);
 }
 
-function responsesOutputToolCounts(output: Json | undefined, counts: Map<HostedToolName, bigint>): void {
-  const items = asArray(output);
-  if (!items) return;
-  for (const item of items) {
-    if (!isObject(item)) continue;
-    const status = asStr(get(item, "status"))?.toLowerCase();
-    if (status === "failed") continue;
-    const typ = asStr(get(item, "type"))?.toLowerCase();
-    if (typ === "web_search_call") addCount(counts, "web_search", 1n);
-    else if (typ === "code_interpreter_call") addCount(counts, "code_execution", 1n);
-    else if (typ === "file_search_call") addCount(counts, "file_search", 1n);
-  }
-}
-
-function geminiCandidateToolCounts(candidates: Json | undefined, counts: Map<HostedToolName, bigint>): void {
-  const list = asArray(candidates);
-  if (!list) return;
-  for (const cand of list) {
-    if (!isObject(cand)) continue;
-    const gm = get(cand, "groundingMetadata");
-    if (isObject(gm)) {
-      const queries = asArray(get(gm, "webSearchQueries"));
-      if (queries && queries.length > 0) addCount(counts, "google_search", 1n);
-    }
-    const parts = asArray(get(get(cand, "content"), "parts"));
-    if (parts) {
-      for (const part of parts) {
-        if (!isObject(part)) continue;
-        if (get(part, "executableCode") !== undefined && get(part, "executableCode") !== null) {
-          addCount(counts, "code_execution", 1n);
-        }
-      }
-    }
-  }
+/** The hosted tool an OpenAI Responses output item type bills, if any. */
+function responsesItemTool(itemType: string | undefined): HostedToolName | null {
+  if (itemType === "web_search_call") return "web_search";
+  if (itemType === "code_interpreter_call") return "code_execution";
+  if (itemType === "file_search_call") return "file_search";
+  return null;
 }
 
 /**
- * Extracts reported service tier and actual hosted tool invocations from a buffered upstream answer.
+ * Records one OpenAI Responses output item with the hosted tool it bills, or null when it bills none
+ * (not a hosted tool call, or `status: "failed"`). The item is keyed by its id, or, without one, by its
+ * type and position; the two kinds of key never meet (`id:` and `at:`), so an id that reads like a
+ * position can never stand for another item (P4-4). A later record of the same item replaces the
+ * earlier one, so each item counts at most once and its latest status decides.
+ */
+function recordResponsesItem(items: Map<string, HostedToolName | null>, item: Json | undefined, position: string): void {
+  if (!isObject(item)) return;
+  const itemType = asStr(get(item, "type"))?.toLowerCase();
+  const failed = asStr(get(item, "status"))?.toLowerCase() === "failed";
+  const id = asStr(get(item, "id"));
+  const key = id !== undefined ? `id:${id}` : `at:${itemType ?? ""}:${position}`;
+  items.set(key, failed ? null : responsesItemTool(itemType));
+}
+
+function countResponsesItems(items: Map<string, HostedToolName | null>, counts: Map<HostedToolName, bigint>): void {
+  for (const tool of items.values()) if (tool !== null) addCount(counts, tool, 1n);
+}
+
+/**
+ * Extracts reported service tier and actual hosted tool invocations from a buffered upstream answer:
+ * the answer read as the final state of a stream that reported nothing before it
+ * (`StreamBillingObserver.observeFinal`), so a buffered answer and a stream are counted by one rule.
  */
 export function extractBufferedBillingMeta(protocol: Protocol, body: Json, rawUsage: Json | null, requested?: RequestedPricingFeatures): ResponseBillingMeta {
-  let reportedTier: string | null = null;
-  const counts = new Map<HostedToolName, bigint>();
-
-  if (protocol === "anthropic_messages") {
-    const speed = asStr(get(rawUsage, "speed")) ?? asStr(get(body, "speed"));
-    if (speed) reportedTier = speed;
-    anthropicServerToolCounts(rawUsage, counts);
-  } else if (protocol === "open_ai_responses") {
-    const tier = asStr(get(body, "service_tier"));
-    if (tier) reportedTier = tier;
-    responsesOutputToolCounts(get(body, "output"), counts);
-  } else if (protocol === "open_ai_chat") {
-    const tier = asStr(get(body, "service_tier"));
-    if (tier) reportedTier = tier;
-    if (requested?.hostedTools.some((t) => t.tool === "web_search")) {
-      const choices = asArray(get(body, "choices"));
-      const hasAnnotation = choices?.some((c) => {
-        const anns = asArray(get(get(c, "message"), "annotations"));
-        return anns !== undefined && anns.length > 0;
-      });
-      if (hasAnnotation) addCount(counts, "web_search", 1n);
-    }
-  } else if (protocol === "gemini") {
-    geminiCandidateToolCounts(get(body, "candidates"), counts);
-  }
-
-  return { reportedTier, toolCalls: mapToHostedToolCalls(counts) };
+  const observer = new StreamBillingObserver(protocol, requested);
+  observer.observeFinal(body);
+  return observer.finish(rawUsage);
 }
 
 /**
  * Observes decoded streaming events to capture the reported service tier and actual hosted tool
- * invocations across Anthropic, OpenAI Responses, OpenAI Chat, and Gemini streams.
+ * invocations across Anthropic, OpenAI Responses, OpenAI Chat, and Gemini streams. A buffered answer
+ * is its stream's final state (`observeFinal`), and an answer read from a stream into one object (a
+ * Codex request's, D129) is both: its events, then the object.
  */
 export class StreamBillingObserver {
   private readonly protocol: Protocol;
   private readonly requested: RequestedPricingFeatures;
   private reportedTier: string | null = null;
-  private responsesFinalOutput: Json | undefined;
-  private readonly responsesDoneIds = new Set<string>();
-  private readonly responsesDoneCounts = new Map<HostedToolName, bigint>();
+  /**
+   * Responses output items seen so far, from `response.output_item.done` and the terminal
+   * `response.completed` / `response.incomplete` output, merged by item (recordResponsesItem). The
+   * terminal output may be empty or partial, so it updates the items already seen and never replaces them.
+   */
+  private readonly responsesItems = new Map<string, HostedToolName | null>();
+  private responsesUnindexedDone = 0;
   private chatSawCitation = false;
   private readonly geminiSearchCandidates = new Set<bigint>();
   private geminiCodeExecCount = 0n;
@@ -315,43 +280,54 @@ export class StreamBillingObserver {
     }
   }
 
+  /**
+   * The answer's whole object, as a buffered request gets it or a stream's terminal event carries it
+   * (a Responses `response`): a Messages message, a Responses response, a Chat completion or a Gemini
+   * response. A Responses object updates the items its stream reported before it and never erases
+   * them (an empty or partial terminal output keeps them). A Chat completion or a Gemini response is
+   * read as one chunk of its stream, so an observer is given that stream or that object, not both.
+   */
+  observeFinal(body: Json): void {
+    if (!isObject(body)) return;
+    if (this.protocol === "anthropic_messages") {
+      this.anthropicTier(body);
+    } else if (this.protocol === "open_ai_responses") {
+      this.responsesFinal(body);
+    } else {
+      // A Chat completion and a Gemini response read as one chunk of their stream would.
+      this.observePayload(body);
+    }
+  }
+
+  /** A Messages message's tier (`message_start`'s `message`, or a buffered answer): its usage's `speed`, else its own. */
+  private anthropicTier(msg: Json | undefined): void {
+    const speed = asStr(get(get(msg, "usage"), "speed")) ?? asStr(get(msg, "speed"));
+    if (speed) this.reportedTier = speed;
+  }
+
+  /** A Responses response object: its tier, and each output item merged into those seen (`recordResponsesItem`). */
+  private responsesFinal(resp: Json | undefined): void {
+    const tier = asStr(get(resp, "service_tier"));
+    if (tier) this.reportedTier = tier;
+    asArray(get(resp, "output"))?.forEach((item, i) => recordResponsesItem(this.responsesItems, item, String(i)));
+  }
+
   observePayload(payload: Json): void {
     if (!isObject(payload)) return;
     if (this.protocol === "anthropic_messages") {
       const typ = asStr(get(payload, "type"));
-      if (typ === "message_start") {
-        const msg = get(payload, "message");
-        const speed = asStr(get(get(msg, "usage"), "speed")) ?? asStr(get(msg, "speed"));
-        if (speed) this.reportedTier = speed;
-      } else if (typ === "message_delta") {
-        const speed = asStr(get(get(payload, "usage"), "speed")) ?? asStr(get(payload, "speed"));
-        if (speed) this.reportedTier = speed;
-      }
+      if (typ === "message_start") this.anthropicTier(get(payload, "message"));
+      else if (typ === "message_delta") this.anthropicTier(payload);
     } else if (this.protocol === "open_ai_responses") {
       const typ = asStr(get(payload, "type"));
-      if (typ === "response.completed" || typ === "response.incomplete" || typ === "response.created") {
-        const resp = get(payload, "response");
-        const tier = asStr(get(resp, "service_tier"));
+      if (typ === "response.completed" || typ === "response.incomplete") {
+        this.responsesFinal(get(payload, "response"));
+      } else if (typ === "response.created") {
+        const tier = asStr(get(get(payload, "response"), "service_tier"));
         if (tier) this.reportedTier = tier;
-        if (typ === "response.completed" || typ === "response.incomplete") {
-          const out = get(resp, "output");
-          if (isArray(out)) this.responsesFinalOutput = out;
-        }
       } else if (typ === "response.output_item.done") {
-        const item = get(payload, "item");
-        if (isObject(item)) {
-          const status = asStr(get(item, "status"))?.toLowerCase();
-          if (status !== "failed") {
-            const itemType = asStr(get(item, "type"))?.toLowerCase();
-            const id = asStr(get(item, "id")) ?? `${itemType ?? ""}:${String(get(payload, "output_index") ?? this.responsesDoneIds.size)}`;
-            if (!this.responsesDoneIds.has(id)) {
-              this.responsesDoneIds.add(id);
-              if (itemType === "web_search_call") addCount(this.responsesDoneCounts, "web_search", 1n);
-              else if (itemType === "code_interpreter_call") addCount(this.responsesDoneCounts, "code_execution", 1n);
-              else if (itemType === "file_search_call") addCount(this.responsesDoneCounts, "file_search", 1n);
-            }
-          }
-        }
+        const index = asU64(get(payload, "output_index"));
+        recordResponsesItem(this.responsesItems, get(payload, "item"), index !== undefined ? String(index) : `done-${this.responsesUnindexedDone++}`);
       }
     } else if (this.protocol === "open_ai_chat") {
       const tier = asStr(get(payload, "service_tier"));
@@ -400,11 +376,7 @@ export class StreamBillingObserver {
       if (speed) this.reportedTier = speed;
       anthropicServerToolCounts(rawUsage, counts);
     } else if (this.protocol === "open_ai_responses") {
-      if (this.responsesFinalOutput !== undefined) {
-        responsesOutputToolCounts(this.responsesFinalOutput, counts);
-      } else {
-        for (const [k, v] of this.responsesDoneCounts) addCount(counts, k, v);
-      }
+      countResponsesItems(this.responsesItems, counts);
     } else if (this.protocol === "open_ai_chat") {
       if (this.chatSawCitation) addCount(counts, "web_search", 1n);
     } else if (this.protocol === "gemini") {

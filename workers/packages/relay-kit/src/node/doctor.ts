@@ -55,7 +55,8 @@ import { attestLane, loadQuoteVerifier } from "./attest.ts";
 import { configArgumentFor, loadRelayConfigFile, type LoadedRelayConfig } from "./config-file.ts";
 import { isGroupOrOtherReadable, readPrivateFile } from "./files.ts";
 import { httpsRequestOnce } from "./https.ts";
-import { probePeerTunnel } from "./peer-tunnel.ts";
+import { probePeerTunnel, type TunnelTicketProvider } from "./peer-tunnel.ts";
+import { createTunnelTicketProvider } from "./tunnel-ticket.ts";
 import { failedChecksOf, failedChecksText } from "../daemon/failed-checks.ts";
 import { tunnelOriginOf, type TunnelOrigin } from "../lane-origin.ts";
 import { createPlainDaemonFetch } from "./release-list-source.ts";
@@ -239,6 +240,7 @@ async function checkOrigin(
   chainCheck: ((composeHash: Hex, osImageHash: Hex | null) => Promise<ChainCheckResult>) | null = null,
   /** False with a collateral service of the caller's own (`pccs`): the `quote` check's words can carry its URL. */
   quoteDetail = true,
+  tunnelTicket?: TunnelTicketProvider,
 ): Promise<OriginCheck> {
   const nowSecs = BigInt(Math.floor(nowMs / 1000));
   if (release === null) {
@@ -265,6 +267,7 @@ async function checkOrigin(
       nonce,
       nowSecs,
       ca,
+      ...(tunnelTicket === undefined ? {} : { tunnelTicket }),
       quoteVerifier,
       expectedInstance,
       // A relay with a contract: a VM still in the empty slot (deployed, nothing delivered yet) attests as its own
@@ -388,10 +391,16 @@ function checkPairingReleases(doctor: Doctor, config: LoadedRelayConfig, release
  * The two steps before a tunnel origin's attestation (docs/design/relay-outbound-only.md §5): Gray's entry answers
  * (its certificate checked with WebPKI), and it opens the tunnel to this relay's VM. False when either fails.
  */
-export async function checkPeerTunnel(doctor: { add(id: string, status: DoctorStatus, message: string): void }, origin: string, tunnel: TunnelOrigin, ca: string | undefined): Promise<boolean> {
+export async function checkPeerTunnel(
+  doctor: { add(id: string, status: DoctorStatus, message: string): void },
+  origin: string,
+  tunnel: TunnelOrigin,
+  ca: string | undefined,
+  tunnelTicket?: TunnelTicketProvider,
+): Promise<boolean> {
   const entryHost = new URL(tunnel.entry).host;
   try {
-    await probePeerTunnel(tunnel, { ...(ca === undefined ? {} : { ca }), timeoutMs: 10_000 });
+    await probePeerTunnel(tunnel, { ...(ca === undefined ? {} : { ca }), ...(tunnelTicket === undefined ? {} : { tunnelTicket }), timeoutMs: 10_000 });
   } catch (error) {
     if (error instanceof RelayKitError && error.code === "tunnel_refused") {
       doctor.add(`entry:${origin}`, "ok", `Gray's entry ${entryHost} answers`);
@@ -464,7 +473,14 @@ interface ClockContext {
 }
 
 /** True when a request pinned to the attested key answered: the clock sample doubles as the tunnel's pin check. */
-async function checkClock(doctor: Doctor, origin: string, spkiSha256: string | null, clock: ClockContext, ca: string | undefined): Promise<RelayKitError | null> {
+async function checkClock(
+  doctor: Doctor,
+  origin: string,
+  spkiSha256: string | null,
+  clock: ClockContext,
+  ca: string | undefined,
+  tunnelTicket?: TunnelTicketProvider,
+): Promise<RelayKitError | null> {
   if (spkiSha256 === null) {
     doctor.add(`clock:${origin}`, "skip", `${origin}: no verified TLS key, clock not sampled`);
     return new RelayKitError("tls_spki_mismatch", "no verified TLS key");
@@ -475,6 +491,7 @@ async function checkClock(doctor: Doctor, origin: string, spkiSha256: string | n
       method: "GET",
       headers: { accept: "application/json" },
       ...(ca === undefined ? {} : { ca }),
+      ...(tunnelTicket === undefined ? {} : { tunnelTicket }),
       expectedSpkiSha256: spkiSha256,
       timeoutMs: 10_000,
       maxResponseBytes: 64 * 1024,
@@ -1053,10 +1070,14 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
     doctor.add("quote_verifier", "fail", "the quote verifier could not be loaded");
   }
   const origins = doctorOrigins(config, controlView);
+  const tunnelTicket =
+    key === null || config.daemon.stack === null
+      ? undefined
+      : createTunnelTicketProvider({ config, seed: key.seed, purpose: "health", now: hostNow, ...(options.ca === undefined ? {} : { ca: options.ca }) });
   for (const origin of origins) {
     // Through Gray's entry: first that the entry answers and opens the tunnel, then the attestation inside it.
     const tunnel = tunnelOriginOf(origin);
-    if (tunnel !== null && !(await checkPeerTunnel(doctor, origin, tunnel, options.ca))) {
+    if (tunnel !== null && !(await checkPeerTunnel(doctor, origin, tunnel, options.ca, tunnelTicket))) {
       doctor.add(`origin:${origin}`, "skip", `${origin}: not attested: the tunnel did not open`);
       doctor.add(`vm_pin:${origin}`, "skip", "not checked: the tunnel did not open");
       continue;
@@ -1071,8 +1092,8 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
       if (tunnel !== null) doctor.add(`vm_pin:${origin}`, "skip", "not checked: the VM was not attested");
       continue;
     }
-    const checked = await checkOrigin(doctor, config, release, quoteVerifier, controlView, origin, nowMs, options.ca, chainCheckOf(options, config), options.pccs === undefined);
-    const pinned = checked.ok ? await checkClock(doctor, origin, checked.spkiSha256, { hostNow, gray: messages.gray, refusedBeyondS: (config.daemon.chain ?? null) !== null ? 300 : 60 }, options.ca) : null;
+    const checked = await checkOrigin(doctor, config, release, quoteVerifier, controlView, origin, nowMs, options.ca, chainCheckOf(options, config), options.pccs === undefined, tunnelTicket);
+    const pinned = checked.ok ? await checkClock(doctor, origin, checked.spkiSha256, { hostNow, gray: messages.gray, refusedBeyondS: (config.daemon.chain ?? null) !== null ? 300 : 60 }, options.ca, tunnelTicket) : null;
     if (tunnel === null) continue;
     if (!checked.ok) {
       doctor.add(`vm_pin:${origin}`, "fail", "the TLS key inside the tunnel is not bound by a valid attestation report of your VM; gray-assistant sends it nothing");

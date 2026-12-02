@@ -8,6 +8,7 @@ import { cx } from './cx';
 import { Skeleton } from './Feedback';
 import { InfoTip } from './InfoTip';
 import { Tooltip } from './Tooltip';
+import { wordsOf } from './words';
 import { useCellDefinition, useColumnDefinition } from './StackedColumns';
 
 /** Label/value pairs, e.g. request details. `compact` puts values at the right. */
@@ -34,27 +35,40 @@ export type StatDelta = { change: number | null; better: 'up' | 'down' | 'neithe
   /** `points` when `change` is a difference of two rates in percentage points (0.004 for +0.4 pt). */
   unit?: 'relative' | 'points' };
 
-/** The words of a label: its text, an `InfoTip`'s term rather than its definition. */
-function wordsOf(node: ReactNode): string {
-  if (typeof node === 'string' || typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(wordsOf).join('');
-  if (isValidElement<{ term?: ReactNode; children?: ReactNode }>(node)) return wordsOf(node.props.term ?? node.props.children);
-  return '';
-}
-
 /** A headline number with its label, e.g. a balance. `delta` adds its change against the previous period, `trend` a
  *  sparkline of the same measure over the period. `loading` holds the value's place with a skeleton of its height while
- *  its own read is under way and the cards beside it already show theirs. A label that needs a definition is an
- *  `InfoTip`; the skeleton names the label's words. */
-export function Stat({ label, value, hint, size = 'md', delta, trend, loading, className }: { label: ReactNode; value: ReactNode; hint?: ReactNode; size?: 'md' | 'sm'; delta?: StatDelta; trend?: readonly number[]; loading?: boolean; className?: string }) {
+ *  its own read is under way and the cards beside it already show theirs. `selected` adds a 4px top accent rule and
+ *  active surface fill; `onSelect` makes the card an interactive pressed button (avoid nesting interactive controls such
+ *  as `InfoTip` inside a clickable `Stat`). A label that needs a definition on a static `Stat` is an `InfoTip`; the
+ *  skeleton names the label's words. */
+export function Stat({ label, value, hint, size = 'md', delta, trend, loading, selected, onSelect, className }: {
+  label: ReactNode;
+  value: ReactNode;
+  hint?: ReactNode;
+  size?: 'md' | 'sm';
+  delta?: StatDelta;
+  trend?: readonly number[];
+  loading?: boolean;
+  /** Highlights the card with a 4px top brand-accent bar and active card fill. */
+  selected?: boolean;
+  /** Makes the stat card clickable (`<button type="button" aria-pressed={Boolean(selected)}>`). */
+  onSelect?: () => void;
+  className?: string;
+}) {
   const words = wordsOf(label);
-  return <div className={cx('ui-stat', size === 'sm' && 'ui-stat--sm', className)}>
+  const content = <>
+    {selected && <span className="ui-stat__rule" aria-hidden="true" />}
     <span className="ui-stat__label">{label}</span>
     {loading ? <Skeleton lines={1} label={words ? `Loading ${words.toLowerCase()}` : 'Loading'} className="ui-stat__skeleton" /> : <strong className="ui-stat__value">{value}</strong>}
     {delta && !loading && <StatChange delta={delta} />}
-    {hint && <p className="ui-stat__hint">{hint}</p>}
+    {hint && (onSelect ? <span className="ui-stat__hint">{hint}</span> : <p className="ui-stat__hint">{hint}</p>)}
     {trend && trend.length > 1 && <Sparkline className="ui-stat__trend" values={trend} />}
-  </div>;
+  </>;
+  const classes = cx('ui-stat', size === 'sm' && 'ui-stat--sm', onSelect && 'ui-stat--interactive', selected && 'ui-stat--selected', className);
+  if (onSelect) {
+    return <button type="button" className={classes} aria-pressed={Boolean(selected)} onClick={onSelect}>{content}</button>;
+  }
+  return <div className={classes} data-selected={selected || undefined}>{content}</div>;
 }
 
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
@@ -109,6 +123,10 @@ export function Table({ label, describedBy, caption, className, children, minWid
 
 export function TableHead({ children }: { children: ReactNode }) { return <thead>{children}</thead>; }
 export function TableBody({ children }: { children: ReactNode }) { return <tbody>{children}</tbody>; }
+/** A row under the body that every row shares, e.g. the two ends of the time axis the rows' strips line up on
+ *  (`StatusAxis`), in the meta size behind a rule. Its cells keep the body's columns; in a `StackedTable` on a phone it
+ *  is a line under the last card. */
+export function TableFoot({ children }: { children: ReactNode }) { return <tfoot>{children}</tfoot>; }
 /** `inactive` marks a row whose item is switched off (a disabled key): a muted fill; say why in a cell, e.g. a `Badge`. */
 /** A table row. With `href` a click anywhere on the row opens it, except on a control or link inside it or while text
  *  is being selected; keyboard users reach the same address through the row's own link, which the row must have. */
@@ -192,9 +210,9 @@ export function Disclosure({ summary, info, children, plain, className, open, de
 }
 
 /** A vertical list of rows with dividers (`plain` drops them). */
-export function List({ plain, className, children, ordered, 'aria-label': label }: { plain?: boolean; className?: string; children: ReactNode; ordered?: boolean; 'aria-label'?: string }) {
+export function List({ plain, nested, className, children, ordered, 'aria-label': label }: { plain?: boolean; nested?: boolean; className?: string; children: ReactNode; ordered?: boolean; 'aria-label'?: string }) {
   const Tag = ordered ? 'ol' : 'ul';
-  return <Tag className={cx('ui-list', plain && 'ui-list--plain', className)} aria-label={label}>{children}</Tag>;
+  return <Tag className={cx('ui-list', plain && 'ui-list--plain', nested && 'ui-list--nested', className)} aria-label={label}>{children}</Tag>;
 }
 
 /** Numbered steps to follow in order, e.g. setting up a tool or a first-run checklist. */

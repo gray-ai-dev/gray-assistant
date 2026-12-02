@@ -139,6 +139,12 @@ export interface DaemonState {
    * writer always emit it.
    */
   readonly configuredOrigins?: readonly string[];
+  /**
+   * SUP-10 / D78: highest verified release list `issued_at` (Unix seconds) observed by this daemon,
+   * persisted in `state.json` so a restarted daemon refuses an older unexpired signed list. Absent
+   * only in older state files written before this field existed.
+   */
+  readonly releaseIssuedAtSecs?: bigint;
 }
 
 /** A state read: `intact` is false when the file was missing, unreadable or not this shape. */

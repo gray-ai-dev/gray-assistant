@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts",
+    "./model-names": "./src/model-names.ts",
+    "./standing": "./src/standing.ts",
     "./coding-agent": "./src/coding-agent.ts",
     "./opencode-thinking": "./src/opencode-thinking.ts",
     "./release-traffic": "./src/release-traffic.ts",
@@ -12,7 +15,8 @@
     "./stack-messages": "./src/stack-messages.ts",
     "./stack-pairing": "./src/stack-pairing.ts",
     "./stack-provision": "./src/stack-provision.ts",
-    "./tunnel": "./src/tunnel.ts"
+    "./tunnel": "./src/tunnel.ts",
+    "./tunnel-ticket": "./src/tunnel-ticket.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

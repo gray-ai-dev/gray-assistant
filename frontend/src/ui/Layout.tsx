@@ -1,4 +1,5 @@
-import { Children, type CSSProperties, type ElementType, type HTMLAttributes, type ReactNode, type Ref } from 'react';
+import { Children, useRef, type CSSProperties, type ElementType, type HTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useInView, useReducedMotion } from 'motion/react';
 import { ArrowLeft } from '../components/icons';
 import { cx } from './cx';
 
@@ -61,9 +62,15 @@ export function SectionHeader({ title, tag, description, actions, icon, level = 
   </div>;
 }
 
-/** A titled group of content. Sections stack with `Stack gap={8}`. */
+/** A titled group of content. Sections stack with `Stack gap={8}`. A page's own sections (not one inside another,
+ *  `level` 3) resolve in the first time they come into view: up from 18px, out of a 10px blur, each 75ms after the one
+ *  before it (ui.css); not where motion is reduced. */
 export function Section({ title, tag, description, actions, icon, level, size, headingId, headingRef, className, children, ...rest }: Omit<Box, 'as'> & Partial<Omit<SectionHeaderProps, 'id'>> & { headingId?: string }) {
-  return <section className={cx('ui-section', className)} {...rest}>
+  const box = useRef<HTMLElement | null>(null);
+  const still = useReducedMotion();
+  const seen = useInView(box, { once: true, amount: 0.05 });
+  const resolves = !still && (level == null || level === 2);
+  return <section ref={box} className={cx('ui-section', className)} data-resolve={resolves ? seen ? 'in' : 'out' : undefined} {...rest}>
     {title != null && <SectionHeader title={title} tag={tag} description={description} actions={actions} icon={icon} level={level} size={size} id={headingId} headingRef={headingRef} />}
     {children}
   </section>;

@@ -49,6 +49,8 @@ const stateSchema = z
     os_image_first_seen: z.record(z.string().regex(HASH), z.union([z.bigint().min(0n), z.number().int().min(0)])).optional(),
     // R28: the lane origins of the last start. Optional so a pre-R28 file (and its tests) parse.
     configured_origins: z.array(z.string().max(2048)).max(16).optional(),
+    // SUP-10 / D78: highest verified release list issued_at (Unix seconds). Optional so older state files parse.
+    release_issued_at_secs: z.union([z.bigint().min(0n).max(U64_MAX), z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)]).optional(),
     // The pre-K5-3 control fields. Optional so both the current and the legacy shape parse.
     paused: z.boolean().optional(),
     accepted_releases: z.array(z.string().regex(HASH)).max(1024).optional(),
@@ -67,6 +69,11 @@ export function parseDaemonStateDocument(value: unknown): ParsedDaemonState {
   if (!parsed.success) throw new RelayKitError("usage", "invalid daemon state");
   const firstSeen = millisecondsOf(parsed.data.release_first_seen);
   const osImageFirstSeen = parsed.data.os_image_first_seen === undefined ? undefined : millisecondsOf(parsed.data.os_image_first_seen);
+  const releaseIssuedAtSecs = parsed.data.release_issued_at_secs === undefined
+    ? undefined
+    : typeof parsed.data.release_issued_at_secs === "bigint"
+      ? parsed.data.release_issued_at_secs
+      : BigInt(parsed.data.release_issued_at_secs);
   const legacy = parsed.data.paused === undefined && parsed.data.accepted_releases === undefined
     ? null
     : {
@@ -79,6 +86,7 @@ export function parseDaemonStateDocument(value: unknown): ParsedDaemonState {
       releaseFirstSeen: firstSeen,
       ...(osImageFirstSeen === undefined ? {} : { osImageFirstSeen }),
       configuredOrigins: [...new Set(parsed.data.configured_origins ?? [])].sort(),
+      ...(releaseIssuedAtSecs === undefined ? {} : { releaseIssuedAtSecs }),
     },
     legacyControl: legacy,
   };
@@ -110,6 +118,7 @@ export function daemonStateValue(state: DaemonState): JsonObject {
     last_version: state.lastVersion,
     ...(state.osImageFirstSeen === undefined ? {} : { os_image_first_seen: integers(state.osImageFirstSeen) }),
     release_first_seen: integers(state.releaseFirstSeen),
+    ...(state.releaseIssuedAtSecs === undefined ? {} : { release_issued_at_secs: state.releaseIssuedAtSecs }),
   };
 }
 
@@ -135,6 +144,7 @@ export function createMemoryStateStore(
     releaseFirstSeen: { ...(initial.releaseFirstSeen ?? EMPTY_DAEMON_STATE.releaseFirstSeen) },
     ...(initial.osImageFirstSeen === undefined ? {} : { osImageFirstSeen: { ...initial.osImageFirstSeen } }),
     configuredOrigins: [...(initial.configuredOrigins ?? [])],
+    ...(initial.releaseIssuedAtSecs === undefined ? {} : { releaseIssuedAtSecs: initial.releaseIssuedAtSecs }),
   };
   let legacyControl = options.legacyControl === undefined ? null : cloneControl(options.legacyControl);
   let intact = options.intact ?? true;
@@ -169,6 +179,7 @@ function cloneState(state: DaemonState): DaemonState {
     releaseFirstSeen: { ...state.releaseFirstSeen },
     ...(state.osImageFirstSeen === undefined ? {} : { osImageFirstSeen: { ...state.osImageFirstSeen } }),
     configuredOrigins: [...(state.configuredOrigins ?? [])],
+    ...(state.releaseIssuedAtSecs === undefined ? {} : { releaseIssuedAtSecs: state.releaseIssuedAtSecs }),
   };
 }
 

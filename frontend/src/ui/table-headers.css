@@ -1,8 +1,10 @@
 @layer base, ui; /* layer order, whichever stylesheet loads first */
 /* Sortable column headers and row headers; part of the ui layer (see ui.css). */
 @layer ui {
-.ui-sort-button { display: inline-flex; align-items: center; vertical-align: middle; gap: 5px; min-height: 28px; margin-block: -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; line-height: inherit; white-space: normal; text-align: inherit; cursor: pointer; }
+.ui-sort-button { display: inline-flex; align-items: center; vertical-align: middle; gap: 5px; min-height: 28px; margin-block: -4px; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: inherit; font: inherit; line-height: inherit; white-space: normal; text-align: inherit; cursor: pointer; transition: color 120ms ease-out; }
 .ui-sort-button > svg { flex-shrink: 0; }
+.ui-table-wrap--tight .ui-sort-button { gap: 2px; }
+.ui-table-wrap--tight .ui-sort-button > svg { width: 12px; height: 12px; }
 /* A header asked to keep one line (`nowrap`) keeps it in its button too. */
 .ui-cell--nowrap .ui-sort-button { white-space: nowrap; }
 [aria-sort="ascending"] > .ui-sort-button, [aria-sort="descending"] > .ui-sort-button { color: var(--text); }

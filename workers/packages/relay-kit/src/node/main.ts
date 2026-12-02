@@ -699,18 +699,32 @@ async function attest(args: ParsedArgs, io: CliIo): Promise<number> {
 async function policy(args: ParsedArgs, io: CliIo): Promise<number> {
   if (args.positionals[1] === "test") return policyTestCommand(args, io);
   if (args.positionals[1] !== "bundle") throw new RelayKitError("usage", "policy needs the `bundle` or `test` subcommand");
-  assertFlags(args, ["module", "templates", "version", "relay-id", "key", "out", "interpreter", "force"]);
+  assertFlags(args, ["module", "templates", "version", "relay-id", "key", "out", "interpreter", "force", "issued-at", "expires-at"]);
   assertPositionals(args, 2);
   const relayId = requiredFlag(args, "relay-id");
   const version = parseU64(requiredFlag(args, "version"), "--version");
+  const issuedAtFlag = args.flags.get("issued-at");
+  const expiresAtFlag = args.flags.get("expires-at");
+  const issuedAt = issuedAtFlag === undefined ? undefined : parseU64(issuedAtFlag, "--issued-at");
+  const expiresAt = expiresAtFlag === undefined ? undefined : parseU64(expiresAtFlag, "--expires-at");
   const key = await loadKey(requiredFlag(args, "key"));
   const moduleBytes = readFileBytes(requiredFlag(args, "module"), "policy module", MAX_MODULE_BYTES);
   const templates = loadTemplates(requiredFlag(args, "templates"));
   const { initWorkspaceInterpreter } = await import("./interpreter.ts");
   initWorkspaceInterpreter(args.flags.get("interpreter"));
   // The library runs the TEE's own upload check, signs the claim and self-checks the signature, so
-  // a bundle the TEE would refuse never gets a signature here either.
-  const prepared = await prepareAndSignPolicyBundle({ relayId, version, moduleBytes, templates, signingKey: key.seed });
+  // a bundle the TEE would refuse never gets a signature here either. Freshness timestamps are
+  // opt-in (--issued-at / --expires-at) so static bundles stay compatible with strict gateways
+  // and do not self-expire unexpectedly.
+  const prepared = await prepareAndSignPolicyBundle({
+    relayId,
+    version,
+    moduleBytes,
+    templates,
+    ...(issuedAt === undefined ? {} : { issuedAt }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    signingKey: key.seed,
+  });
   if (!prepared.ok) {
     io.stderr(`gray-assistant: policy_refused ${prepared.code}: ${prepared.detail}\n`);
     return 1;
@@ -2432,7 +2446,7 @@ async function releasesDelayCommand(args: ParsedArgs, io: CliIo, context: ChainC
   const hours = (s: bigint): string => `${Number(s) / 3600} h`;
   if (result.stopped === null) io.stdout(`note: the releases effective by time alone could not be listed (no chain.from_block: set it to the contract's deployment block with gray-assistant config set chain.from_block <n> --json); lengthening the delay makes any of them wait again\n`);
   for (const state of result.stopped ?? []) {
-    io.stdout(`stops: ${state.kind === "compose" ? "compose" : "OS image"} ${state.hash} is effective by time alone; at ${hours(seconds)} it waits until ${new Date(Number(state.proposedAt + seconds) * 1000).toISOString()}, and a VM running it loses its accounts at its next KMS re-check (within 10 minutes). Approve it first to keep it: gray-assistant releases approve ${state.hash}\n`);
+    io.stdout(`stops: ${state.kind === "compose" ? "compose" : "OS image"} ${state.hash} is effective by time alone; at ${hours(seconds)} it waits until ${new Date(Number(state.proposedAt + seconds) * 1000).toISOString()}, and once the KMS's Base block tag sees the delay change (Phala's Base KMS reads finalized blocks, finality_eta_seconds 1235, about 21 minutes), a VM running it loses its accounts at its next 10-minute KMS re-check. Approve it first to keep it: gray-assistant releases approve ${state.hash}\n`);
   }
   if (result.outcome === null) {
     io.stderr("gray-assistant releases delay: nothing signed; run it again with --force to lengthen the delay anyway\n");

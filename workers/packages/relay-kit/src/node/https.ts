@@ -15,7 +15,7 @@ import { request as httpsRequest } from "node:https";
 import { checkServerIdentity as defaultCheckServerIdentity, type PeerCertificate, type TLSSocket } from "node:tls";
 import { RelayKitError } from "../errors.ts";
 import { tunnelRequestOf } from "../lane-origin.ts";
-import { tunnelRequestOnce } from "./peer-tunnel.ts";
+import { tunnelRequestOnce, type TunnelTicketProvider } from "./peer-tunnel.ts";
 
 export interface HttpsRequestInput {
   readonly url: string;
@@ -34,6 +34,8 @@ export interface HttpsRequestInput {
   readonly ca?: string;
   /** Through a tunnel origin, the keyset digest of the boot to reach (`peer-tunnel.ts`); ignored for a direct origin. */
   readonly tunnelKeyset?: string;
+  /** Through a tunnel origin, a single-use tunnel ticket (or per-upgrade provider) sent in `x-gray-tunnel-ticket`. */
+  readonly tunnelTicket?: string | TunnelTicketProvider;
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
 }
@@ -73,6 +75,7 @@ export function httpsRequestOnce(input: HttpsRequestInput): Promise<HttpsRespons
       ...(input.expectedSpkiSha256 === undefined ? {} : { expectedSpkiSha256: input.expectedSpkiSha256 }),
       ...(input.ca === undefined ? {} : { ca: input.ca }),
       ...(input.tunnelKeyset === undefined ? {} : { keyset: input.tunnelKeyset }),
+      ...(input.tunnelTicket === undefined ? {} : { tunnelTicket: input.tunnelTicket }),
       timeoutMs: input.timeoutMs,
       maxResponseBytes: input.maxResponseBytes,
     });

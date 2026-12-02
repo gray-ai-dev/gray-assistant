@@ -29,17 +29,19 @@ export function Drawer({ open, onOpenChange, title, header, description, actions
   actions?: ReactNode;
   footer?: ReactNode;
   onSubmit?(event: FormEvent<HTMLFormElement>): void;
-  side?: 'bottom' | 'end';
+  side?: 'bottom' | 'start' | 'end';
   className?: string;
   children: ReactNode;
 }) {
+  const start = side === 'start';
   const end = side === 'end';
-  return <BaseDrawer.Root open={open} onOpenChange={next => onOpenChange(next)} swipeDirection={end ? 'right' : 'down'}>
+  const sheetSide = start || end;
+  return <BaseDrawer.Root open={open} onOpenChange={next => onOpenChange(next)} swipeDirection={start ? 'left' : end ? 'right' : 'down'}>
     <BaseDrawer.Portal>
       <BaseDrawer.Backdrop className="ui-drawer-backdrop" />
-      <BaseDrawer.Viewport className={cx('ui-drawer-viewport', end && 'ui-drawer-viewport--end')}>
-        <BaseDrawer.Popup className={cx('ui-drawer', end && 'ui-drawer--end', className)}>
-          {!end && <div className="ui-drawer__handle" aria-hidden="true" />}
+      <BaseDrawer.Viewport className={cx('ui-drawer-viewport', start && 'ui-drawer-viewport--start', end && 'ui-drawer-viewport--end')}>
+        <BaseDrawer.Popup className={cx('ui-drawer', start && 'ui-drawer--start', end && 'ui-drawer--end', className)}>
+          {!sheetSide && <div className="ui-drawer__handle" aria-hidden="true" />}
           <BaseDrawer.Content className="ui-drawer__content" render={onSubmit ? <form onSubmit={event => { event.preventDefault(); onSubmit(event); }} /> : undefined}><FixedLayer>
             <div className="ui-drawer__header">
               <div className="ui-drawer__heading">
@@ -49,7 +51,7 @@ export function Drawer({ open, onOpenChange, title, header, description, actions
               </div>
               <div className="ui-drawer__actions">{actions}<BaseDrawer.Close render={<IconButton size="sm" label="Close" icon={<X size={17} aria-hidden="true" />} />} /></div>
             </div>
-            {end ? <div className="ui-drawer__body">{children}</div> : children}
+            {sheetSide ? <div className="ui-drawer__body">{children}</div> : children}
             {footer && <div className="ui-drawer__footer">{footer}</div>}
           </FixedLayer></BaseDrawer.Content>
         </BaseDrawer.Popup>
