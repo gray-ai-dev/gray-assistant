@@ -17,6 +17,9 @@ function loadHighlighter() {
     langs: [import('shiki/langs/shellscript.mjs'), import('shiki/langs/javascript.mjs'), import('shiki/langs/python.mjs'), import('shiki/langs/json.mjs'), import('shiki/langs/toml.mjs')],
     engine: createJavaScriptRegexEngine(),
   }));
+  // A failed download is not kept: the next code block asks again, and this one stays plain text.
+  const loading = highlighter;
+  loading.catch(() => { if (highlighter === loading) highlighter = undefined; });
   return highlighter;
 }
 
@@ -83,18 +86,26 @@ function CodeContent({ code, language, byWord = false }: { code: string; languag
  * says `busyLabel` meanwhile, and a `load` that fails copies nothing and leaves its error to its caller. The clipboard
  * gets the text as a pending item, so the copy keeps the click's user activation while the text is made.
  */
-export function CopyButton({ code = '', load, label = 'Copy code', busyLabel = 'Preparing…', variant = 'secondary', disabled, iconOnly }: {
+export function CopyButton({ code = '', load, label = 'Copy code', busyLabel = 'Preparing…', copiedLabel, failedLabel, failedHint = 'Select the code and copy it.', variant = 'secondary', disabled, iconOnly }: {
   code?: string; load?: () => Promise<string>; label?: string; busyLabel?: string; variant?: 'primary' | 'secondary'; disabled?: boolean;
+  /** What it says once copied, in the page's language (default "Copied"; its status line "Copied."). */
+  copiedLabel?: string;
+  /** What a failed copy says: the button's text, or an icon button's toast title (default "Copy failed — try again",
+   *  "Copy failed — select the code", or "Copy failed" for an icon). */
+  failedLabel?: string;
+  /** An icon button's failed toast: what to do instead (default "Select the code and copy it."). */
+  failedHint?: string;
   /** A square icon button: `label` is its accessible name and tooltip, a check replaces the icon once copied, and a status
    *  line says the result to assistive technology. A failed copy is a toast, since the button has no words to change. */
   iconOnly?: boolean;
 }) {
   const [state, setState] = useState<'idle' | 'busy' | 'copied' | 'failed'>('idle');
   useEffect(() => { setState('idle'); }, [code]);
+  const failed = failedLabel ?? (iconOnly ? 'Copy failed' : load ? 'Copy failed — try again' : 'Copy failed — select the code');
   async function copy() {
     if (!load) {
       try { await navigator.clipboard.writeText(code); setState('copied'); }
-      catch { setState('failed'); if (iconOnly) toast.error('Copy failed', { description: 'Select the code and copy it.' }); }
+      catch { setState('failed'); if (iconOnly) toast.error(failed, { description: failedHint }); }
       return;
     }
     setState('busy');
@@ -111,11 +122,11 @@ export function CopyButton({ code = '', load, label = 'Copy code', busyLabel = '
       setState(loaded ? 'failed' : 'idle');
     }
   }
-  const text = state === 'copied' ? 'Copied' : state === 'busy' ? busyLabel : state === 'failed' ? (load ? 'Copy failed — try again' : 'Copy failed — select the code') : label;
+  const text = state === 'copied' ? copiedLabel ?? 'Copied' : state === 'busy' ? busyLabel : state === 'failed' ? failed : label;
   const icon = state === 'copied' ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />;
   if (iconOnly) return <>
     <IconButton size="sm" variant={variant} label={text} icon={icon} disabled={disabled || state === 'busy'} onClick={() => void copy()} />
-    <VisuallyHidden><span role="status">{state === 'copied' ? 'Copied.' : ''}</span></VisuallyHidden>
+    <VisuallyHidden><span role="status">{state === 'copied' ? copiedLabel ?? 'Copied.' : ''}</span></VisuallyHidden>
   </>;
   return <Button size="sm" variant={variant} disabled={disabled || state === 'busy'} icon={icon} onClick={() => void copy()}>
     <span aria-live="polite">{text}</span>

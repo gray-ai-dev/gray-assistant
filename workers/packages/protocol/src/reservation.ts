@@ -10,7 +10,7 @@
  * than the text the upstream renders, which leaves room for template tokens. Counts are u64 and
  * saturate, as in Rust.
  */
-import { sha256 } from "@noble/hashes/sha2";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { type Json, asStr, get, isArray, isObject, sortedKeys } from "@gray/json";
 import { type Protocol, isGeneration } from "./types.ts";
 import { type Counting, NO_COUNTING, geminiImages, geminiImagesName, imageFamily, satAdd, scan } from "./images.ts";
@@ -25,8 +25,8 @@ export const RESERVED_PROMPT_OVERHEAD_TOKENS = 4096n;
 export const MAX_PROMPT_OVERHEAD_TOKENS = 65536n;
 /**
  * The largest output allowance a provider may declare for an endpoint (`output_overhead_tokens`):
- * output an upstream bills beyond a request's own limit, such as reasoning a relay does not bound
- * by it (grok-4.7 behind yylx billed 527 output tokens for a limit of 64, 2026-10-14).
+ * output an upstream bills beyond a request's own limit, such as reasoning tokens that a relay
+ * does not bound by the requested limit (e.g., billing hundreds of output tokens for a limit of 64).
  */
 export const MAX_OUTPUT_OVERHEAD_TOKENS = 65536n;
 

@@ -1,5 +1,5 @@
 @layer base, ui; /* layer order, whichever stylesheet loads first */
-/* Meter and UsageMeter (Meter.tsx): bars for measures and usage limits. Part of the ui layer. */
+/* Meter, UsageMeter, and ShareBar (Meter.tsx): bars for measures, usage limits, and shares. Part of the ui layer. */
 @layer ui {
 .ui-meter { display: inline-flex; flex: none; align-items: center; width: 5rem; min-width: 0; }
 .ui-meter__track { width: 100%; height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
@@ -11,7 +11,9 @@
 .ui-meter__bar { transition: width 600ms var(--ease-out); }
 
 /* UsageMeter: readout + 8px bar with >= 3:1 off-track and light-mode yellow fill border contrast (WCAG 1.4.11). */
-.ui-usage-meter { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
+.ui-usage-meter { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: var(--usage-meter-width, none); min-width: 0; }
+.ui-usage-meter__header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px var(--space-3); }
+.ui-usage-meter__title { color: var(--text); font-size: var(--text-control); font-weight: var(--weight-medium); line-height: var(--leading-snug); }
 .ui-usage-meter__readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0; font-size: var(--text-control); line-height: var(--leading-snug); font-variant-numeric: tabular-nums; }
 .ui-usage-meter__used { color: var(--text); font-weight: var(--weight-medium); }
 .ui-usage-meter--over .ui-usage-meter__used { color: var(--red); }
@@ -22,8 +24,22 @@
 :where(:root[data-theme="dark"]) .ui-usage-meter__fill { box-shadow: none; }
 .ui-usage-meter__meter[data-tone="strong"] .ui-usage-meter__fill { background: var(--text); box-shadow: none; }
 .ui-usage-meter__meter[data-tone="danger"] .ui-usage-meter__fill { background: var(--red); box-shadow: none; }
+/* Inside right-aligned numeric table cells, align the meter to the trailing edge on desktop; return to start alignment in StackedTable mobile cards. */
+.ui-cell--numeric .ui-usage-meter { margin-left: auto; }
+.ui-cell--numeric .ui-usage-meter__readout { justify-content: flex-end; }
+@media (max-width: 600px) {
+  .ui-table--stack .ui-cell--numeric .ui-usage-meter { margin-left: 0; max-width: none; }
+  .ui-table--stack .ui-cell--numeric .ui-usage-meter__readout { justify-content: flex-start; }
+}
+
+/* ShareBar: inline proportion bar paired with a tabular percentage readout (WCAG 1.4.11 >= 3:1 contrast). */
+.ui-share-bar { display: inline-flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
+.ui-share-bar__track { position: relative; flex: 1 1 auto; min-width: 48px; height: 8px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-share-bar__fill { display: block; height: 100%; border-radius: inherit; background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); transition: width 260ms var(--ease-out); }
+:where(:root[data-theme="dark"]) .ui-share-bar__fill { box-shadow: none; }
+.ui-share-bar__pct { flex: none; min-width: 4.5ch; color: var(--text); font-family: var(--font-mono); font-size: var(--text-meta); font-variant-numeric: tabular-nums; line-height: var(--leading-snug); text-align: end; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-meter__bar, .ui-usage-meter__fill { transition: none; }
+  .ui-meter__bar, .ui-usage-meter__fill, .ui-share-bar__fill { transition: none; }
 }
 }

@@ -12,6 +12,7 @@
  * which report each envelope is sealed to and validates the ciphertext it produced with the TEE's
  * parser.
  */
+import { bytesToLowerHex, ed25519PublicKey } from "@gray/attest";
 import {
   parseSealedCredential,
   type CredentialBundle,
@@ -25,7 +26,7 @@ import {
 } from "@gray/relay-connector/seal";
 import type { Json, JsonObject } from "@gray/json";
 import { RelayKitError } from "./errors.ts";
-import type { CheckedVerifiedReport } from "./verified-report.ts";
+import { verifySealedReportBinding, type CheckedVerifiedReport } from "./verified-report.ts";
 
 /** One envelope sealed to one replica, with the intake key it names. */
 export interface SealedForReplica {
@@ -43,28 +44,42 @@ export interface SealOptions {
   readonly signingKey: Uint8Array;
   /** Unix seconds used for the connector's freshness checks. */
   readonly nowSecs: bigint;
+  /**
+   * Verify each report's contract (`app-id`, `key-provider`), tunnel origin and stack boot binding
+   * before sealing (default `true`). Only callers that already ran their own full attestation and
+   * binding checks (such as `RelayDaemon`) may pass `false`.
+   */
+  readonly verifyBinding?: boolean;
 }
 
 /** Seal a full credential bundle to every replica. */
 export async function sealCredentialBundleForReplicas(options: SealOptions & { readonly bundle: CredentialBundle }): Promise<readonly SealedForReplica[]> {
-  return sealForReports(options, (report) =>
-    sealCredentialBundle(report.report, options.signingKey, options.bundle, {
+  const relayPublicKeyHex = options.verifyBinding === false ? null : bytesToLowerHex(await ed25519PublicKey(options.signingKey));
+  return sealForReports(options, async (report) => {
+    if (relayPublicKeyHex !== null) {
+      await verifySealedReportBinding(report, { relayId: options.bundle.relay_id, relayPublicKeyHex });
+    }
+    return sealCredentialBundle(report.report, options.signingKey, options.bundle, {
       nonce: report.file.nonce,
       quoteVerified: true,
       nowSecs: options.nowSecs,
-    }),
-  );
+    });
+  });
 }
 
 /** Seal one refreshed token to every replica. */
 export async function sealCredentialUpdateForReplicas(options: SealOptions & { readonly update: CredentialUpdate }): Promise<readonly SealedForReplica[]> {
-  return sealForReports(options, (report) =>
-    sealCredentialUpdate(report.report, options.signingKey, options.update, {
+  const relayPublicKeyHex = options.verifyBinding === false ? null : bytesToLowerHex(await ed25519PublicKey(options.signingKey));
+  return sealForReports(options, async (report) => {
+    if (relayPublicKeyHex !== null) {
+      await verifySealedReportBinding(report, { relayId: options.update.relay_id, relayPublicKeyHex });
+    }
+    return sealCredentialUpdate(report.report, options.signingKey, options.update, {
       nonce: report.file.nonce,
       quoteVerified: true,
       nowSecs: options.nowSecs,
-    }),
-  );
+    });
+  });
 }
 
 /** Seal one account or whole-relay revocation to every replica. */

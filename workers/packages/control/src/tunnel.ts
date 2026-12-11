@@ -58,14 +58,17 @@ export function tunnelLabel(relayId: string): string | null {
  * - network services found by name: `wpad` (a browser whose DNS search domain is the zone asks `wpad.<zone>` for its
  *   proxy), `isatap`, name servers and `localhost` (RFC 6761 §6.3).
  *
- * Exact labels only: a prefix rule (`gray-…`) would refuse Gray's own relays (`gray-stg-relay-2`) and many honest names.
+ * Exact labels only: a prefix rule (`gray-…`) would refuse Gray-prefixed relay names (e.g. `gray-relay-1`) and many honest names.
  */
 export const TUNNEL_RESERVED_LABELS: readonly string[] = Object.freeze([
-  // Gray's own and its likely service names.
-  "www", "api", "app", "console", "dashboard", "login", "signin", "signup", "auth", "oauth", "sso", "account", "accounts",
-  "admin", "status", "docs", "help", "support", "billing", "pay", "payments", "wallet", "gray", "usefallback", "fallback",
-  "provider", "providers", "relay", "relays", "tunnel", "rendezvous", "lane", "lanes", "cdn", "static", "assets", "blog",
-  "security", "trust",
+  // Gray's own and its likely service, brand, and infrastructure names.
+  "www", "api", "app", "console", "dashboard", "panel", "portal", "login", "signin", "signup", "auth", "oauth", "sso",
+  "account", "accounts", "admin", "ops", "status", "docs", "help", "support", "billing", "pay", "payments", "wallet",
+  "credit", "credits", "gray", "usefallback", "fallback", "provider", "providers", "relay", "relays", "tunnel",
+  "rendezvous", "lane", "lanes", "gateway", "gw", "entry", "bridge", "agent", "assistant", "releases", "verify",
+  "attest", "receipt", "receipts", "model", "models", "catalog", "cdn", "static", "assets", "blog", "security", "trust",
+  "staging", "prod", "production", "dev", "test", "internal", "root", "system", "metrics", "health", "healthz",
+  "readyz", "well-known",
   // Mail role names (RFC 2142) and discovery names.
   "mail", "email", "smtp", "imap", "pop", "pop3", "mx", "webmail", "autodiscover", "autoconfig", "postmaster", "hostmaster",
   "webmaster", "abuse", "noc",
@@ -74,19 +77,35 @@ export const TUNNEL_RESERVED_LABELS: readonly string[] = Object.freeze([
 ]);
 const RESERVED_LABEL_SET = new Set(TUNNEL_RESERVED_LABELS);
 
-/** Whether no relay may hold `label` under the shared zone (`TUNNEL_RESERVED_LABELS`). */
+/**
+ * The canonical lower-case label form of `relayId` for reservation checks: lower-cased with leading and trailing
+ * relay-id punctuation (`.`, `_`, `:`, `-`) stripped. Returns null for strings that are not valid relay ids or strip
+ * to empty.
+ */
+export function canonicalRelayLabel(relayId: string): string | null {
+  if (!LANE_RELAY_ID_PATTERN.test(relayId)) return null;
+  const canonical = relayId.toLowerCase().replace(/^[._:-]+|[._:-]+$/g, "");
+  return canonical === "" ? null : canonical;
+}
+
+/** Whether no relay may hold `label` under the shared zone (`TUNNEL_RESERVED_LABELS`), case-insensitively. */
 export function tunnelLabelReserved(label: string): boolean {
-  return RESERVED_LABEL_SET.has(label);
+  return RESERVED_LABEL_SET.has(label.toLowerCase());
 }
 
 /**
- * Whether `relayId`'s tunnel name would be a reserved label: the console refuses such a relay id at registration
- * (`lane_stack_relay_id_reserved`) and publishes no tunnel registration for one, so the rendezvous refuses its login. A
- * derived label (`x-` and hex) never is.
+ * Whether `relayId` names a reserved label (`TUNNEL_RESERVED_LABELS`), either directly as its tunnel label or after
+ * case-folding and stripping leading/trailing relay-id punctuation (so `"WwW"`, `"www."`, `"Panel"`, `"AGENT"`,
+ * `"Admin"`, and `"Api"` are refused alongside lowercase exact labels). The console refuses such a relay id when
+ * creating a new relay stack or assigning a new relay id on an endpoint (`lane_stack_relay_id_reserved`), while
+ * keeping pre-existing `lane_stack_relays` rows working across edits and tunnel registrations.
  */
 export function relayIdReserved(relayId: string): boolean {
   const label = tunnelLabel(relayId);
-  return label !== null && tunnelLabelReserved(label);
+  if (label === null) return false;
+  if (tunnelLabelReserved(label)) return true;
+  const canonical = canonicalRelayLabel(relayId);
+  return canonical !== null && tunnelLabelReserved(canonical);
 }
 
 /**

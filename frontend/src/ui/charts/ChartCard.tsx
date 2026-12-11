@@ -5,8 +5,8 @@ import './charts.css';
 
 export type ChartData = {
   caption: string;
-  columns: readonly [string, string];
-  rows: readonly (readonly [string, string])[];
+  columns: readonly string[];
+  rows: readonly (readonly string[])[];
 };
 
 /** Visually hidden accessible data table backing each chart visualization. */
@@ -17,15 +17,14 @@ export function ChartDataTable({ data }: { data: ChartData }) {
         <caption>{data.caption}</caption>
         <thead>
           <tr>
-            <th scope="col">{data.columns[0]}</th>
-            <th scope="col">{data.columns[1]}</th>
+            {data.columns.map(column => <th key={column} scope="col">{column}</th>)}
           </tr>
         </thead>
         <tbody>
-          {data.rows.map(([colA, colB], index) => (
-            <tr key={`${colA}-${index}`}>
-              <th scope="row">{colA}</th>
-              <td>{colB}</td>
+          {data.rows.map(([head, ...cells], index) => (
+            <tr key={`${head}-${index}`}>
+              <th scope="row">{head}</th>
+              {cells.map((cell, column) => <td key={column}>{cell}</td>)}
             </tr>
           ))}
         </tbody>
@@ -35,9 +34,11 @@ export function ChartDataTable({ data }: { data: ChartData }) {
 }
 
 /** Elevated floating readout shown while hovering or keyboard-scrubbing a chart. */
-export function ChartTooltip({ label, value, dot = true, accent, className }: {
+export function ChartTooltip({ label, value, detail, dot = true, accent, className }: {
   label: ReactNode;
   value: ReactNode;
+  /** A second, quieter line under the value (the previous period's figure). */
+  detail?: ReactNode;
   dot?: boolean;
   accent?: boolean;
   className?: string;
@@ -49,13 +50,14 @@ export function ChartTooltip({ label, value, dot = true, accent, className }: {
         {label}
       </p>
       <p className="ui-charts-tip__value">{value}</p>
+      {detail != null && <p className="ui-charts-tip__detail">{detail}</p>}
     </div>
   );
 }
 
 export type ChartLegendItem = {
   label: string;
-  swatch: 'bar' | 'accent' | 'previous';
+  swatch: 'bar' | 'accent' | 'previous' | 'line' | 'dash' | 'area';
 };
 
 export function ChartLegend({ items, className }: { items: readonly ChartLegendItem[]; className?: string }) {
@@ -72,7 +74,7 @@ export function ChartLegend({ items, className }: { items: readonly ChartLegendI
   );
 }
 
-/** Card container shared by SpendBars, ActivityCalendar, and MiniBars. */
+/** Card container for the drawn charts. */
 export function ChartCard({ title, action, href, openLabel = 'Open details', tone = 'default', data, className, children }: {
   title: ReactNode;
   action?: ReactNode;

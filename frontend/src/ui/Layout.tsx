@@ -68,7 +68,7 @@ export function SectionHeader({ title, tag, description, actions, icon, level = 
 export function Section({ title, tag, description, actions, icon, level, size, headingId, headingRef, className, children, ...rest }: Omit<Box, 'as'> & Partial<Omit<SectionHeaderProps, 'id'>> & { headingId?: string }) {
   const box = useRef<HTMLElement | null>(null);
   const still = useReducedMotion();
-  const seen = useInView(box, { once: true, amount: 0.05 });
+  const seen = useInView(box, { once: true, amount: 'some' });
   const resolves = !still && (level == null || level === 2);
   return <section ref={box} className={cx('ui-section', className)} data-resolve={resolves ? seen ? 'in' : 'out' : undefined} {...rest}>
     {title != null && <SectionHeader title={title} tag={tag} description={description} actions={actions} icon={icon} level={level} size={size} id={headingId} headingRef={headingRef} />}

@@ -118,8 +118,11 @@ export {
 } from "./peer.ts";
 export {
   CLIENT_CONNECTION_CHECK,
+  mergePartialReason,
   protocolForEndpoint,
   receiptVerdictOf,
+  stackChangesOverflowDigest,
+  type PartialReason,
   type ReceiptContinuationExpanded,
   type ReceiptProtocol,
   type ResponseReceiptVerdict,
@@ -163,11 +166,15 @@ export {
   type VerifyPeerReceiptsOptions,
 } from "./peer-receipt.ts";
 export {
+  RECEIPT_EVENT_MARKER,
+  RECEIPT_EVENT_RELAY_STACK_V2,
   RELEASE_LIST_SCHEMA,
   osImageProvenance,
   parseOsImageMetadata,
   parseReleaseList,
+  releaseEntryForCompose,
   releaseListAt,
+  releaseRequiresStackTransparency,
   type OsImageEntry,
   type OsImageMetadata,
   type OsImageProvenance,
@@ -181,6 +188,7 @@ export {
   type RetiredOsImage,
   type SupersededRelease,
 } from "./release-list.ts";
+export { PACKAGE_VERSION } from "./version.ts";
 export {
   BOOT_REPORT_NONCE_DOMAIN,
   bootReportNonce,

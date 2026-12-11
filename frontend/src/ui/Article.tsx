@@ -1,9 +1,10 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { Skeleton } from './Feedback';
+import { lazyNamed } from './lazy';
 
 // The renderer, its styles and its libraries load with the first article: a bundle that never shows one (the relay's
 // own page, src/relay-ui) carries none of them.
-const Content = lazy(() => import('./ArticleContent').then(module => ({ default: module.ArticleView })));
+const Content = lazyNamed(() => import('./ArticleContent'), 'ArticleView');
 
 export type ArticleLang = 'en' | 'zh';
 
@@ -30,6 +31,11 @@ export type ArticleProps = {
   headingHref?: (id: string) => string;
   /** The heading to scroll to once the text and its images are in place. */
   section?: string | null;
+  /** A section chosen from the article's On this page list, after the article brought it into view: the page writes
+   *  it into its address without opening the page again. Without it, the list's links open their addresses. */
+  onSection?: (id: string) => void;
+  /** Under the text, in its column: e.g. the previous and next pages (`Pager`). */
+  foot?: ReactNode;
   /** The title's text, once it is on screen (for the document title). */
   onTitle?: (title: string) => void;
   /** Said to assistive technology while the text loads. */
@@ -39,7 +45,8 @@ export type ArticleProps = {
 /**
  * A long text for reading: a guide or an engineering post, rendered from Markdown by react-markdown with remark-gfm
  * and rehype-slug. The text sits at a reading measure; tables, code and figures take the column's full width and scroll
- * sideways inside their own frames when they need more.
+ * sideways inside their own frames when they need more. An article of two or more `##` sections lists them beside the
+ * text from 1100px (`OnThisPage`), in its own language.
  */
 export function Article(props: ArticleProps) {
   return <Suspense fallback={<Skeleton lines={8} label={props.loadingLabel ?? 'Loading the article'} />}><Content {...props} /></Suspense>;

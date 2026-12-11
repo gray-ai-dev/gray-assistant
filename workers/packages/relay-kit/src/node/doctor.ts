@@ -50,7 +50,8 @@ import { RELEASE_STATUS_PATH, verifyReleaseStatusText } from "../daemon/release-
 import { fetchReleaseList, ReleaseListError, type VerifiedReleaseList } from "../daemon/releases.ts";
 import { SCHEDULER_ENDPOINTS } from "../endpoints.ts";
 import { RelayKitError } from "../errors.ts";
-import { RELAY_ID_PLACEHOLDER } from "../init.ts";
+import { isRelayImagePlaceholder, RELAY_ID_PLACEHOLDER } from "../init.ts";
+import { IMAGE_CONFIRM_COMMAND, isStackImageConfirmed } from "./stack-images.ts";
 import { attestLane, loadQuoteVerifier } from "./attest.ts";
 import { configArgumentFor, loadRelayConfigFile, type LoadedRelayConfig } from "./config-file.ts";
 import { isGroupOrOtherReadable, readPrivateFile } from "./files.ts";
@@ -73,6 +74,7 @@ import { createHash } from "node:crypto";
 import type { Hex } from "viem";
 import type { ChainCheckResult } from "../chain/checks.ts";
 import type { ReleaseState } from "../chain/releases.ts";
+import { GRAY_PRODUCTION_API_ORIGIN, isRetiredProductionApiOrigin } from "../chain/trust.ts";
 import type { TunnelConfig } from "../daemon/config.ts";
 import type { LaneBinding } from "../lane-binding.ts";
 import type { DaemonStackInstance } from "../daemon/types.ts";
@@ -388,6 +390,43 @@ function checkPairingReleases(doctor: Doctor, config: LoadedRelayConfig, release
 }
 
 /**
+ * Actionable hint when a peer tunnel on an adopted `stack.instance: "gray"` origin fails: if Gray moved its entry
+ * domain (for example `lane.usefallback.com` -> `api.gray.ai`), `deliver` re-queries Gray, re-verifies the VM and
+ * adopts the current entry origin. Returns null for non-adopted or manually configured origins.
+ */
+export function adoptedEntryHint(
+  config: LoadedRelayConfig,
+  controlView: ControlView,
+  origin: string,
+  entry: string,
+): { readonly entry: string; readonly tunnel: string | null } | null {
+  const stack = config.daemon.stack;
+  const adopted = adoptedStack(config, controlView);
+  if (stack === null || adopted === null || adopted.laneOrigin !== origin) return null;
+  if (isRetiredProductionApiOrigin(stack.reportOrigin)) {
+    const hint = `stack.report_origin still points to retired ${stack.reportOrigin}: run \`gray-assistant upgrade --dir <kit>\` first to update your config to ${GRAY_PRODUCTION_API_ORIGIN}, then run \`gray-assistant deliver\` to re-verify your VM and adopt the current Gray entry address`;
+    return { entry: hint, tunnel: hint };
+  }
+  let entryHost: string | null = null;
+  let reportHost: string | null = null;
+  try {
+    entryHost = new URL(entry).host.toLowerCase();
+    reportHost = new URL(stack.reportOrigin).host.toLowerCase();
+  } catch {
+    entryHost = null;
+    reportHost = null;
+  }
+  if (entryHost !== null && reportHost !== null && entryHost !== reportHost) {
+    const hint = `adopted entry host (${entryHost}) differs from stack.report_origin (${reportHost}); run \`gray-assistant deliver\` to re-verify your VM and adopt the current Gray entry address`;
+    return { entry: hint, tunnel: hint };
+  }
+  return {
+    entry: "if Gray moved its entry address, run `gray-assistant deliver` to re-verify your VM and adopt the current Gray entry address",
+    tunnel: null,
+  };
+}
+
+/**
  * The two steps before a tunnel origin's attestation (docs/design/relay-outbound-only.md §5): Gray's entry answers
  * (its certificate checked with WebPKI), and it opens the tunnel to this relay's VM. False when either fails.
  */
@@ -397,6 +436,7 @@ export async function checkPeerTunnel(
   tunnel: TunnelOrigin,
   ca: string | undefined,
   tunnelTicket?: TunnelTicketProvider,
+  hints?: { readonly entry?: string | null; readonly tunnel?: string | null } | null,
 ): Promise<boolean> {
   const entryHost = new URL(tunnel.entry).host;
   try {
@@ -404,11 +444,13 @@ export async function checkPeerTunnel(
   } catch (error) {
     if (error instanceof RelayKitError && error.code === "tunnel_refused") {
       doctor.add(`entry:${origin}`, "ok", `Gray's entry ${entryHost} answers`);
-      doctor.add(`tunnel:${origin}`, "fail", error.message);
+      const tunnelHint = hints?.tunnel ? `; ${hints.tunnel}` : "";
+      doctor.add(`tunnel:${origin}`, "fail", `${error.message}${tunnelHint}`);
       return false;
     }
     const message = error instanceof RelayKitError ? error.message : `Gray's entry ${entryHost} is unreachable`;
-    doctor.add(`entry:${origin}`, "fail", `${message}; check this host's DNS, outbound HTTPS and clock`);
+    const entryHint = hints?.entry ? `; ${hints.entry}` : "";
+    doctor.add(`entry:${origin}`, "fail", `${message}; check this host's DNS, outbound HTTPS and clock${entryHint}`);
     doctor.add(`tunnel:${origin}`, "skip", "not tried: the entry is unreachable");
     return false;
   }
@@ -1077,7 +1119,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
   for (const origin of origins) {
     // Through Gray's entry: first that the entry answers and opens the tunnel, then the attestation inside it.
     const tunnel = tunnelOriginOf(origin);
-    if (tunnel !== null && !(await checkPeerTunnel(doctor, origin, tunnel, options.ca, tunnelTicket))) {
+    if (tunnel !== null && !(await checkPeerTunnel(doctor, origin, tunnel, options.ca, tunnelTicket, adoptedEntryHint(config, controlView, origin, tunnel.entry)))) {
       doctor.add(`origin:${origin}`, "skip", `${origin}: not attested: the tunnel did not open`);
       doctor.add(`vm_pin:${origin}`, "skip", "not checked: the tunnel did not open");
       continue;
@@ -1401,6 +1443,35 @@ async function checkStack(doctor: Doctor, config: LoadedRelayConfig, key: RelayK
   } else {
     doctor.add("stack_image", "fail", `the current image ${current} is not in stack.relay_images: the token service names it to no boot; add it, or roll out a listed one (gray-assistant stack rollout)`);
   }
+  // P0-16 (Step 1): report whether the configured image digest is explicitly confirmed in writable control.json.
+  // Anti-bypass: the configured image is printed on its own `stack_image` line above; this line prints ONLY the
+  // placeholder `<digest-from-your-registry-or-ci>` so an autonomous agent cannot blindly copy-paste-approve it.
+  const controlPath = controlFileBeside(config.daemon.stateFile);
+  if (controlView.source === "malformed") {
+    doctor.add(
+      "stack_image_confirmed",
+      "fail",
+      `control.json (${controlPath}) is malformed, so image confirmations cannot be read; repair or remove it, then run \`${IMAGE_CONFIRM_COMMAND}\` with the digest from your own registry or CI`,
+    );
+  } else if (isRelayImagePlaceholder(current)) {
+    doctor.add(
+      "stack_image_confirmed",
+      "skip",
+      `stack.relay_images still holds the init placeholder; set your image first, then confirm it with \`${IMAGE_CONFIRM_COMMAND}\` (obtain the digest from your own registry or CI)`,
+    );
+  } else if (!stack.relayImages.includes(current)) {
+    doctor.add("stack_image_confirmed", "skip", "current image is not listed in stack.relay_images (see stack_image above)");
+  } else if (isStackImageConfirmed(controlView.control, current)) {
+    const stamped = controlView.control.confirmedStackImagesAtMs?.[current];
+    const when = stamped === undefined ? "" : ` (confirmed ${new Date(stamped).toISOString()})`;
+    doctor.add("stack_image_confirmed", "ok", `configured image ${current} is confirmed in ${controlPath}${when}`);
+  } else {
+    doctor.add(
+      "stack_image_confirmed",
+      "warn",
+      `configured image (registry ${stack.registry.host}) is not confirmed in ${controlPath} yet; obtain the expected digest from your own registry or CI, compare it with the stack_image line above, and run \`${IMAGE_CONFIRM_COMMAND}\` (a future release will refuse unconfirmed deliveries)`,
+    );
+  }
   // What the running agent sealed to the stack app, by the ids the panel must list (its status file).
   const sealed = replica === undefined ? undefined : get(replica, "sealed_account_ids");
   const refused = replica === undefined ? undefined : get(replica, "refused_account_ids");
@@ -1509,6 +1580,7 @@ export const DOCTOR_LINE_IDS = [
   "stack_files",
   "stack_registry",
   "stack_instance",
+  "stack_image_confirmed",
   "stack_challenge",
   "stack_release_status",
   "stack_accounts",

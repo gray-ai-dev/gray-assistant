@@ -204,6 +204,40 @@ export function bySigCalldata(signed: SignedGuardianAction): Hex {
   });
 }
 
+/** The wire shape of a signed guardian action as sent to Gray's relayer (`signedActionJson` without `function`/`calldata`). */
+export interface SignedGuardianActionWire {
+  readonly action: SignedGuardianAction["action"];
+  readonly kind: ReleaseKind | null;
+  readonly hash: string | null;
+  readonly new_delay?: string | undefined;
+  readonly new_address?: string | undefined;
+  readonly chain_id: number;
+  readonly contract: string;
+  readonly version: string;
+  readonly signer: string;
+  readonly nonce: string;
+  readonly deadline: string;
+  readonly signature: string;
+}
+
+/** Reconstruct a `SignedGuardianAction` from its relayer wire JSON (`signedActionJson` / `RelayerAction`). */
+export function signedActionFromWire(action: SignedGuardianActionWire): SignedGuardianAction {
+  return {
+    action: action.action,
+    kind: action.kind,
+    hash: action.hash as Hex | null,
+    ...(action.new_delay === undefined ? {} : { newDelay: BigInt(action.new_delay) }),
+    ...(action.new_address === undefined ? {} : { newAddress: getAddress(action.new_address) }),
+    chainId: action.chain_id,
+    contract: getAddress(action.contract),
+    version: BigInt(action.version),
+    signer: getAddress(action.signer),
+    nonce: BigInt(action.nonce),
+    deadline: BigInt(action.deadline),
+    signature: action.signature.toLowerCase() as Hex,
+  };
+}
+
 /** The signed action as JSON for Gray's relayer (P5's submit route; printed until then). Integers as decimal strings. */
 export function signedActionJson(signed: SignedGuardianAction): Record<string, string | number | null> {
   return {

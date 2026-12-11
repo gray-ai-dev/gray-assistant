@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { cx } from './cx';
 import { Dialog } from './Dialog';
 import { Drawer } from './Drawer';
@@ -37,6 +37,8 @@ export type AppShellProps = {
   /** Close mobile navigation drawer whenever the active route changes. */
   routeKey?: string;
   variant?: 'console' | 'auth';
+  /** `paper`: the frame is a plain sheet, the docs' (no translucent gradient). */
+  surface?: 'frame' | 'paper';
   className?: string;
   children: ReactNode;
 };
@@ -77,6 +79,7 @@ export function AppShell({
   onJump,
   routeKey,
   variant = 'console',
+  surface = 'frame',
   className,
   children,
 }: AppShellProps) {
@@ -109,7 +112,8 @@ export function AppShell({
     setCommandOpen(true);
   }, []);
 
-  useEffect(() => {
+  // Attach synchronously on commit so Cmd/Ctrl+K is live as soon as the sidebar search or rail paints.
+  useLayoutEffect(() => {
     if (jumpItems.length === 0) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'k') return;
@@ -164,7 +168,7 @@ export function AppShell({
     : undefined;
 
   return (
-    <div className={cx('ui-shell', variant === 'auth' && 'ui-shell--auth', className)}>
+    <div className={cx('ui-shell', variant === 'auth' && 'ui-shell--auth', surface === 'paper' && 'ui-shell--paper', className)}>
       {showSidebar && !isMobile && (
         <aside className="ui-shell__side" aria-label="Console sidebar">
           <FixedLayer>

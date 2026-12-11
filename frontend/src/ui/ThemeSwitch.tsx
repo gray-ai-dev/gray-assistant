@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Monitor, Moon, Sun } from '../components/icons';
+import { ChoiceMenu, ChoiceMenuRadioGroup, ChoiceMenuRadioItem } from './ChoiceMenu';
 import { cx } from './cx';
 import {
   nextThemePreference,
@@ -93,7 +94,8 @@ export type ThemeSwitchProps = {
   value: ThemePreference;
   onValueChange: (next: ThemePreference) => void;
   options?: readonly ThemePreference[];
-  /** Vertical compact layout for the collapsed 64px icon rail. */
+  /** For the collapsed 64px icon rail: one button showing the theme in use, which opens the three as a menu, so the
+   *  rail's footer stays two buttons tall and its links fit a 768px window. */
   compact?: boolean;
   label?: string;
   className?: string;
@@ -124,17 +126,40 @@ export function ThemeSwitch({
     if (nextIndex >= 0) refs.current[nextIndex]?.focus();
   };
 
+  if (compact) {
+    const { label: currentLabel, Icon: CurrentIcon } = OPTION_META[activeOption];
+    return (
+      <div className={cx('ui-theme-switch', 'ui-theme-switch--compact', className)}>
+        <ChoiceMenu
+          trigger={<CurrentIcon size={14} aria-hidden="true" />}
+          triggerLabel={`${label}: ${currentLabel}`}
+          triggerClassName="ui-theme-switch__option"
+          align="start"
+        >
+          <ChoiceMenuRadioGroup value={activeOption} onValueChange={next => onValueChange(next as ThemePreference)}>
+            {options.map(option => {
+              const { label: optionLabel, Icon } = OPTION_META[option];
+              return <ChoiceMenuRadioItem key={option} value={option} label={optionLabel}>
+                <span className="ui-theme-switch__choice"><Icon size={14} aria-hidden="true" />{optionLabel}</span>
+              </ChoiceMenuRadioItem>;
+            })}
+          </ChoiceMenuRadioGroup>
+        </ChoiceMenu>
+      </div>
+    );
+  }
+
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className={cx('ui-theme-switch', compact && 'ui-theme-switch--compact', className)}
+      className={cx('ui-theme-switch', className)}
     >
       {options.map((option, index) => {
         const selected = option === activeOption;
         const { label: optionLabel, Icon } = OPTION_META[option];
         return (
-          <Tooltip key={option} content={optionLabel} side={compact ? 'right' : 'top'}>
+          <Tooltip key={option} content={optionLabel} side="top">
             <button
               ref={node => { refs.current[index] = node; }}
               type="button"

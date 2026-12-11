@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { cx } from './cx';
 import { focusHeading } from './focus';
+import { OnThisPage, useSectionMark } from './OnThisPage';
 import { FixedLayer } from './popup';
 import { SideNav } from './SideNav';
 import './sections-layout.css';
@@ -8,7 +10,7 @@ type Item = { id: string; label: string };
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'section';
 const same = (a: readonly Item[], b: readonly Item[]) => a.length === b.length && a.every((item, i) => item.id === b[i]!.id && item.label === b[i]!.label);
 /** The section an address names: `?section=<id>` after the route. */
-const asked = () => new URLSearchParams(location.hash.split('?')[1] ?? location.search).get('section');
+const asked = () => new URLSearchParams(location.hash.startsWith('#/') ? (location.hash.split('?')[1] ?? '') : location.search).get('section');
 
 /**
  * A long page whose sections are listed in a sticky column beside them, the one in view marked (a page of reports or
@@ -16,12 +18,21 @@ const asked = () => new URLSearchParams(location.hash.split('?')[1] ?? location.
  * own sections (`Section`, not one inside another) by its heading, so a section a component adds or drops while its
  * data loads comes and goes from the list. A link is the page's address with `?section=<id>`, so a section can be
  * opened and shared; following one brings the section into view and focuses its heading, as the model page's do.
- * Below 1100px the column is left out and the page reads straight down.
+ * Below 1100px the column is left out and the page reads straight down. A document (`document`, the Docs Quickstart)
+ * sets its sections apart by a rule, their headings at the document's size, and lists them after the text as
+ * `OnThisPage`: numbered, a line down the list filled to the section in view, Back to top at its foot.
  */
-export function SectionsLayout({ label, children }: { label: string; children: ReactNode }) {
+export function SectionsLayout({ label, title, document: isDocument, children }: {
+  label: string;
+  /** A short heading over the list ("On this page"). */
+  title?: string;
+  /** A document's layout: rules between the sections and the list after the text (`OnThisPage`). */
+  document?: boolean;
+  children: ReactNode;
+}) {
   const body = useRef<HTMLDivElement | null>(null);
   const [items, setItems] = useState<Item[]>([]);
-  const [current, setCurrent] = useState('');
+  const [current, setCurrent] = useSectionMark(items.map(item => item.id));
   const pending = useRef<string | null>(asked());
 
   const jump = useCallback((id: string) => {
@@ -32,7 +43,7 @@ export function SectionsLayout({ label, children }: { label: string; children: R
     if (heading) { if (!heading.id) heading.id = `${id}-title`; focusHeading(heading.id); }
     setCurrent(id);
     return true;
-  }, []);
+  }, [setCurrent]);
 
   // The list: the page's own sections, read again whenever the page changes.
   useEffect(() => {
@@ -64,28 +75,17 @@ export function SectionsLayout({ label, children }: { label: string; children: R
     return () => { removeEventListener('hashchange', follow); removeEventListener('popstate', follow); cancelAnimationFrame(frame); };
   }, [jump]);
 
-  // The mark: the last section whose top has passed under the app bar; at the page's end, the last one.
-  useEffect(() => {
-    if (!items.length) return;
-    const mark = () => {
-      const line = (document.querySelector('.ui-topbar')?.getBoundingClientRect().bottom ?? 0) + 48;
-      let now = items[0]!.id;
-      for (const item of items) if ((document.getElementById(item.id)?.getBoundingClientRect().top ?? Infinity) <= line) now = item.id;
-      setCurrent(scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 2 ? items.at(-1)!.id : now);
-    };
-    let frame = 0;
-    const later = () => { frame ||= requestAnimationFrame(() => { frame = 0; mark(); }); };
-    mark();
-    addEventListener('scroll', later, { passive: true });
-    addEventListener('resize', later);
-    return () => { removeEventListener('scroll', later); removeEventListener('resize', later); cancelAnimationFrame(frame); };
-  }, [items]);
-
-  const route = location.hash.split('?')[0] || '#/';
-  return <div className={items.length > 1 ? 'ui-sections' : 'ui-sections ui-sections--plain'}>
-    {items.length > 1 && <aside className="ui-sections__rail"><FixedLayer>
-      <SideNav label={label} value={current} onSelect={jump} items={items.map(item => ({ value: item.id, label: item.label, href: `${route}?section=${encodeURIComponent(item.id)}` }))} />
+  const route = location.hash.startsWith('#/') ? location.hash.split('?')[0] : location.pathname || '/';
+  const rail = items.length > 1;
+  const links = items.map(item => ({ value: item.id, label: item.label, href: `${route}?section=${encodeURIComponent(item.id)}` }));
+  return <div className={cx('ui-sections', !rail && 'ui-sections--plain', isDocument && 'ui-sections--document')}>
+    {rail && !isDocument && <aside className="ui-sections__rail"><FixedLayer>
+      {title && <p className="ui-sections__title" aria-hidden="true">{title}</p>}
+      <SideNav label={label} value={current} onSelect={jump} items={links} />
     </FixedLayer></aside>}
     <div ref={body} className="ui-sections__body">{children}</div>
+    {rail && isDocument && <aside className="ui-sections__rail"><FixedLayer>
+      <OnThisPage label={label} title={title} value={current} onSelect={jump} items={links} />
+    </FixedLayer></aside>}
   </div>;
 }

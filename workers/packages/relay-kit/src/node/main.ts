@@ -9,14 +9,15 @@
  *     gray-assistant policy bundle --module <module.wasm> --templates <templates.json> --version <n>
  *                              --relay-id <id> --key <key> --out <bundle.json>
  *     gray-assistant credentials seal --report <verified-report.json> [--report <...>] [--reports <list>]
- *                                 --accounts <accounts.json> [--version <n>] --relay-id <id>
- *                                 --key <key> --out <envelope.json|dir>
+ *                                 [--config <gray-assistant.jsonc>] --accounts <accounts.json> [--version <n>]
+ *                                 [--relay-id <id>] [--key <key>] --out <envelope.json|dir>
  *     gray-assistant credentials push-token --report <verified-report.json> [--report <...>] [--reports <list>]
- *                                        --account <id> --token-file <file> --type <api_key|oauth_access_token>
- *                                        [--version <n>] --relay-id <id> --key <key> [--out <file|dir>]
+ *                                        [--config <gray-assistant.jsonc>] --account <id> --token-file <file>
+ *                                        --type <api_key|oauth_access_token> [--version <n>] [--relay-id <id>]
+ *                                        [--key <key>] [--out <file|dir>]
  *     gray-assistant credentials revoke --report <verified-report.json> [--report <...>] [--reports <list>]
- *                                   (--account <id> | --relay) [--version <n>] --relay-id <id> --key <key>
- *                                   --out <envelope.json|dir>
+ *                                   [--config <gray-assistant.jsonc>] (--account <id> | --relay) [--version <n>]
+ *                                   [--relay-id <id>] [--key <key>] --out <envelope.json|dir>
  *     gray-assistant upload <lane origin> <file> [--report <verified-report.json>]
  *     gray-assistant scheduler --config <scheduler.json>
  *     gray-assistant init --dir <dir> [--relay-id <id>] [--scheduler-url <url>] [--lane-origin <url>]
@@ -50,6 +51,7 @@
  *     gray-assistant releases accept <id> [--config <gray-assistant.jsonc>] [--no-wait] [--timeout <s>]
  *     gray-assistant releases reject|unreject <hash> [--config <gray-assistant.jsonc>]
  *     gray-assistant stack rollout <image> | rollback | restart [--config <gray-assistant.jsonc>] [--no-wait] [--timeout <s>]
+ *     gray-assistant stack images [list | confirm <digest-from-your-registry-or-ci>] [--config <gray-assistant.jsonc>]
  *     gray-assistant stack status [--config <gray-assistant.jsonc>]
  *     gray-assistant debug get <request id> [--out <file>] [--config <gray-assistant.jsonc>]
  *     gray-assistant login <account> [--vendor <anthropic|chatgpt_codex> [--proxy <url|id>]] [--config <gray-assistant.jsonc>]
@@ -70,14 +72,15 @@
  * ./gray-assistant.jsonc (`defaultConfigPath`).
  *
  * Exit codes: 0 success, 1 a refusal (a failed verification, a policy the TEE would refuse, a lane
- * that answered an error), 2 usage or I/O. Secret values are never printed: the key's seed, account
+ * that answered an error), 2 usage or I/O, 3 chain broadcast unconfirmed on both RPCs, 4 chain
+ * head agreed before finality, 130 interrupted before broadcast. Secret values are never printed: the key's seed, account
  * credentials and tokens stay in the process (the only binary a command prints is a ciphertext
  * envelope, which is not a secret); tests scan every stdout/stderr line for them.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { isIP } from "node:net";
-import { join } from "node:path";
-import { get, isObject, parsePlain, parseStrict, toJsonString, type JsonObject } from "@gray/json";
+import { dirname, join, resolve } from "node:path";
+import { get, isObject, parsePlain, parseStrict, toJsonString, type Json, type JsonObject } from "@gray/json";
 import { bytesToLowerHex, lowerHexBytes } from "@gray/attest";
 import {
   RelayConnectorError,
@@ -109,6 +112,7 @@ import { classifyUpload } from "../upload.ts";
 import {
   normalizeHttpsOrigin,
   verifiedReportValue,
+  verifySealedReportBinding,
   type CheckedVerifiedReport,
 } from "../verified-report.ts";
 import { attestLane, loadQuoteVerifier, loadReleaseList } from "./attest.ts";
@@ -149,9 +153,19 @@ export interface CliIo {
   readonly grayPost?: import("./stack.ts").StackPost;
   /** Standard input, whole (`proxies add`, `accounts add`: one a line); null when nothing is piped in. The tests pass a text. */
   readonly stdin?: () => string | null;
-  /** Ends a command that runs until it is stopped (`ui`); the CLI stops on SIGINT and SIGTERM, the tests resolve this. */
+  /** Ends a command that runs until it is stopped (`ui`, chain finality wait); the CLI stops on SIGINT and SIGTERM, the tests resolve this. */
   readonly stopped?: Promise<void>;
+  /** Optional chain confirmation/finality polling interval overrides (for tests). */
+  readonly chainTimings?: {
+    readonly headConfirmTimeoutMs?: number;
+    readonly headPollIntervalMs?: number;
+    readonly finalityPollIntervalMs?: number;
+    readonly finalityProgressIntervalMs?: number;
+    readonly finalityTimeoutMs?: number;
+  };
 }
+
+const DEFAULT_SLEEP = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 function defaultIo(): CliIo {
   return {
@@ -159,7 +173,7 @@ function defaultIo(): CliIo {
     stderr: (line) => process.stderr.write(line),
     now: () => Date.now(),
     random: (length) => randomBytes(length),
-    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    sleep: DEFAULT_SLEEP,
     env: process.env,
   };
 }
@@ -183,6 +197,7 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   "json",
   "force",
   "no-wait",
+  "no-wait-finality",
   "relay",
   "allow-unpinned",
   "accept-unpinned",
@@ -257,25 +272,29 @@ function usage(): string {
     "                              --version <n> --relay-id <id> --key <relay-key.json> --out <bundle.json>",
     "                              [--interpreter <wasm>] [--force]",
     "       gray-assistant credentials seal --report <verified-report.json> [--report <...>] [--reports <list.json>]",
-    "                                 --accounts <accounts.json> [--version <n>] --relay-id <id> --key <relay-key.json>",
-    "                                 --out <envelope.json|dir> [--issued-at <unix>] [--expires-at <unix>]",
-    "                                 [--lifetime <seconds>] [--now <unix>] [--max-report-age <seconds>]",
-    "                                 [--accept-unpinned] [--force]",
+    "                                 [--config <gray-assistant.jsonc>] --accounts <accounts.json> [--version <n>]",
+    "                                 [--relay-id <id>] [--key <relay-key.json>] --out <envelope.json|dir>",
+    "                                 [--issued-at <unix>] [--expires-at <unix>] [--lifetime <seconds>]",
+    "                                 [--now <unix>] [--max-report-age <seconds>] [--accept-unpinned] [--force]",
+    "                                 (offline: verifies report contract/image bindings; with --config: also checks chain and allowed images online)",
     "       gray-assistant credentials push-token --report <verified-report.json> [--report <...>] [--reports <list.json>]",
-    "                                        --account <id> --token-file <file> --type <api_key|oauth_access_token>",
-    "                                        [--version <n>] --relay-id <id> --key <relay-key.json>",
-    "                                        [--vendor <vendor>] [--expires-at <unix>] [--out <envelope.json|dir>]",
-    "                                        [--now <unix>] [--max-report-age <seconds>] [--accept-unpinned] [--force]",
+    "                                        [--config <gray-assistant.jsonc>] --account <id> --token-file <file>",
+    "                                        --type <api_key|oauth_access_token> [--version <n>] [--relay-id <id>]",
+    "                                        [--key <relay-key.json>] [--vendor <vendor>] [--expires-at <unix>]",
+    "                                        [--out <envelope.json|dir>] [--now <unix>] [--max-report-age <seconds>]",
+    "                                        [--accept-unpinned] [--force]",
     "       gray-assistant credentials revoke --report <verified-report.json> [--report <...>] [--reports <list.json>]",
-    "                                   (--account <id> | --relay) [--version <n>] --relay-id <id> --key <relay-key.json>",
-    "                                   --out <envelope.json|dir> [--now <unix>] [--max-report-age <seconds>]",
-    "                                   [--accept-unpinned] [--force]",
+    "                                   [--config <gray-assistant.jsonc>] (--account <id> | --relay) [--version <n>]",
+    "                                   [--relay-id <id>] [--key <relay-key.json>] --out <envelope.json|dir>",
+    "                                   [--now <unix>] [--max-report-age <seconds>] [--accept-unpinned] [--force]",
+    "                                   (always offline; never blocked by a paused contract or unreachable RPC)",
     "       gray-assistant upload <lane origin> <file> [--report <verified-report.json>] [--reports <list.json>]",
     "                                  [--accept-unpinned] [--ca <pem>] [--max-report-age <seconds>]",
     "       gray-assistant scheduler --config <scheduler.json>",
     "       gray-assistant init --pair <code> --gray <api origin> --dir <dir> [--key <relay-key.json>] [--force]   (the code from the Integration page)",
     "                        [--release-delay <hours>]   (how long a Gray release waits for your veto, 0 to 168, default 24)",
     "                        [--registry-user <user> [--registry-expires-at <YYYY-MM-DDTHH:MM:SSZ>]] [--image <image@sha256:...>]   (the pull token's user, and its expiry when it has one; the image compose.yaml runs)",
+    "                        [--relay-image <registry/repo@sha256:...>]   (your relay image digest from your own registry or CI; only written to gray-assistant.jsonc when it matches Gray's pairing answer)",
     "                        [--rpc <url> --rpc <url>]   (two RPC endpoints of your own; default on Base: the public ones built in, never Gray's)",
     "                        [--release-public-key <64 hex> [--release-freshness-public-key <64 hex>]]   (a test Gray on loopback only; Gray's own release keys are built in)",
     "       gray-assistant accounts [--config <config>]   (each account's panel id beside its source id)",
@@ -314,21 +333,25 @@ function usage(): string {
     "       gray-assistant releases list [--from-block <n>] [--config <config>]   (each release proposed on your contract)",
     "       gray-assistant releases check <hash> [--kind compose|os_image] [--config <config>]   (its state on the contract, read from both RPCs, and its compose or OS image texts from Gray's signed list, checked here)",
     "       gray-assistant releases approve|reject <hash> [--kind compose|os_image] [--deadline <unix>] [--nonce <n>]",
-    "                                          [--submit --rpc <url> | --print] [--force] [--config <config>]   (the guardian's signed approval or veto;",
+    "                                          [--submit --rpc <url> | --print] [--no-wait-finality] [--force] [--config <config>]   (the guardian's signed approval or veto;",
     "                                          Gray's relayer sends it by default, --submit from the guardian key, --print only signs;",
     "                                          approve only a hash Gray's signed list or this kit's upgrades name, unless --unlisted;",
     "                                          --force skips min_kit/min_standard prerequisite checks)",
-    "       gray-assistant releases delay <hours> [--force] [--deadline <unix>] [--nonce <n>] [--submit --rpc <url> | --print] [--config <config>]",
+    "       gray-assistant releases delay <hours> [--force] [--deadline <unix>] [--nonce <n>] [--submit --rpc <url> | --print] [--no-wait-finality] [--config <config>]",
     "                                          (your release delay, 0 to 168 h, signed by the guardian and sent as approve is; --force when",
     "                                          lengthening it would stop a release that is effective by time alone)",
-    "       gray-assistant keys set-guardian|set-recovery <address> --key <recovery-key.json> [--deadline <unix>] [--nonce <n>]",
-    "                                          [--submit --rpc <url> | --print] [--config <config>]   (the recovery key replaces a key)",
-    "       gray-assistant pause|unpause [--deadline <unix>] [--nonce <n>] [--submit --rpc <url> | --print] [--config <config>]",
-    "                                    (the contract's off switch, signed by the guardian)",
+    "       gray-assistant keys set-guardian <address> --yes-set-guardian <address> --key <recovery-key.json> [--deadline <unix>] [--nonce <n>]",
+    "                                          [--submit --rpc <url> | --print] [--no-wait-finality] [--config <config>]   (the recovery key replaces the guardian)",
+    "       gray-assistant keys set-recovery <address> --key <recovery-key.json> [--deadline <unix>] [--nonce <n>]",
+    "                                          [--submit --rpc <url> | --print] [--no-wait-finality] [--config <config>]   (the recovery key replaces itself)",
+    "       gray-assistant pause|unpause [--yes-unpause <contract>] [--deadline <unix>] [--nonce <n>] [--submit --rpc <url> | --print] [--no-wait-finality] [--config <config>]",
+    "                                    (the contract's off switch, signed by the guardian; pause is one-step and idempotent; unpause requires --yes-unpause <contract>)",
     "       gray-assistant stack rollout <image> [--standard <major.minor>] [--conformance-report <file>] [--config <config>] [--no-wait] [--timeout <seconds>]   (one of stack.relay_images)",
     "       gray-assistant stack rollback|restart [--config <config>] [--no-wait] [--timeout <seconds>]",
     "                                    (rollout and rollback seal a new designation, then restart the VM;",
     "                                     restart waits for the new boot's own attestation)",
+    "       gray-assistant stack images [list | confirm <digest-from-your-registry-or-ci>] [--config <config>]",
+    "                                    (list configured stack images and confirmation state, or confirm a digest obtained from your own registry or CI in writable control.json)",
     "       gray-assistant stack status [--config <config>]",
     "       gray-assistant debug get <request id> [--out <file>] [--config <config>]   (a request's record the customer authorized; the VM holds it 24 h)",
     "       gray-assistant login <account> [--vendor <anthropic|chatgpt_codex> [--proxy <url|id>]] [--config <config>]",
@@ -352,7 +375,7 @@ function usage(): string {
     "",
     "credentials seal|push-token|revoke without --version use the clock in Unix ms as the version and print it",
     "--config defaults to $GRAY_ASSISTANT_CONFIG, else /etc/gray-assistant/gray-assistant.jsonc when it exists, else ./gray-assistant.jsonc",
-    "exit codes: 0 ok, 1 refused or failed, 2 usage/IO",
+    "exit codes: 0 ok, 1 refused or failed, 2 usage/IO, 3 chain unconfirmed, 4 head agreed (not finalized), 130 interrupted",
     "",
   ].join("\n");
 }
@@ -480,7 +503,7 @@ async function upgradeCommand(args: ParsedArgs, io: CliIo): Promise<number> {
   io.stdout(`gray-assistant upgrade: deployment ${result.relayId}, ${result.found} in ${result.directory}, to kit ${RELAY_KIT_VERSION}\n`);
   for (const file of result.written) io.stdout(`wrote ${file}\n`);
   for (const file of result.backups) io.stdout(`kept the previous file as ${file}\n`);
-  for (const member of result.members) io.stdout(`renamed the old path in ${member}\n`);
+  for (const member of result.members) io.stdout(`updated ${member}\n`);
   for (const note of result.notes) io.stdout(`note: ${note}\n`);
   if (result.written.length === 0) io.stdout("nothing to change: the kit is already this version's\n");
   // Nothing runs on the host, so the next step is a check; the next `deliver` or `accounts push` reports the new version to Gray.
@@ -759,20 +782,197 @@ async function credentials(args: ParsedArgs, io: CliIo): Promise<number> {
   throw new RelayKitError("usage", "credentials needs the `seal`, `push-token` or `revoke` subcommand");
 }
 
+const SEAL_REPORT_USAGE =
+  "missing --report: pass --report <verified-report.json> (or --reports <list>) to seal offline from the report's verified contract and image bindings, or add --config <gray-assistant.jsonc> to also verify the contract and release state online";
+
+interface CredentialConfigHints {
+  readonly relayId: string | null;
+  readonly keyPath: string | null;
+  readonly hasLaneSection: boolean;
+}
+
+/**
+ * Read only the local identity/key hints from `--config` (without loading `chain` or making any RPC calls).
+ * `credentials revoke` uses only this so revocations remain available offline and while the contract is paused.
+ */
+async function readCredentialConfigHints(configPath: string): Promise<CredentialConfigHints> {
+  if (!existsSync(configPath)) {
+    throw new RelayKitError("io", `no config at ${configPath}: pass --config <file>`);
+  }
+  const { parseJsoncText } = await import("./config-file.ts");
+  const raw = parseJsoncText(readFileText(configPath, "config", 1024 * 1024), "config") as Json;
+  if (!isObject(raw)) throw new RelayKitError("usage", "invalid config: not an object");
+  const relayMember = get(raw, "relay_id");
+  const relayId = typeof relayMember === "string" && relayMember.length > 0 ? relayMember : null;
+  const keyMember = get(raw, "key");
+  const keyPath = typeof keyMember === "string" && keyMember.length > 0 ? resolve(dirname(resolve(configPath)), keyMember) : null;
+  return { relayId, keyPath, hasLaneSection: get(raw, "lane") !== undefined };
+}
+
+interface SealAuthorizationInput {
+  readonly sub: "seal" | "push-token";
+  readonly args: ParsedArgs;
+  readonly io: CliIo;
+  readonly nowSecs: bigint;
+  readonly maxAge: bigint;
+  readonly accountsRelayId?: string;
+}
+
+interface AuthorizedSealContext {
+  readonly key: RelayKeyFile;
+  readonly relayId: string;
+  readonly reports: readonly CheckedVerifiedReport[];
+}
+
+/**
+ * Resolve and verify the reports, contract binding and image binding for `credentials seal` and
+ * `credentials push-token`:
+ * - Offline (no `--config`): makes zero network calls; strictly verifies the contract (`app-id`,
+ *   `key-provider`), OS image, tunnel origin and (for relay-stack VMs) Ed25519-signed relay image
+ *   binding already recorded in each verified report.
+ * - Online (`--config <gray-assistant.jsonc>`): additionally verifies config trust, binds each
+ *   report's measured `app-id` to `chain.contract`, enforces KMS CA and `stack.relay_images` +
+ *   phase-2 designation when configured, and queries both RPC endpoints to confirm the contract is
+ *   not paused and every report's compose + OS image hash is effective at both latest and finalized
+ *   blocks.
+ */
+async function authorizeCredentialsSealReports(input: SealAuthorizationInput): Promise<AuthorizedSealContext> {
+  const { args, io, nowSecs, maxAge, sub, accountsRelayId } = input;
+  const hasReport = args.flags.has("report") || args.flags.has("reports");
+  if (!hasReport) throw new RelayKitError("usage", SEAL_REPORT_USAGE);
+
+  const configPath = args.flags.get("config");
+  const acceptUnpinned = args.flags.has("accept-unpinned");
+  if (configPath !== undefined && acceptUnpinned) {
+    throw new RelayKitError("usage", "--accept-unpinned cannot be used with --config: online contract checks require pinned compose and OS image hashes");
+  }
+
+  let configRelayId: string | null = null;
+  let configKeyPath: string | null = null;
+  let loadedConfig: import("./config-file.ts").LoadedRelayConfig | null = null;
+  let chainContext: import("./chain.ts").ChainContext | null = null;
+
+  if (configPath !== undefined) {
+    const hints = await readCredentialConfigHints(configPath);
+    const { readChainContext } = await import("./chain.ts");
+    chainContext = readChainContext(configPath, io.kitMount);
+    if (chainContext === null) {
+      throw new RelayKitError(
+        "usage",
+        "this config has no chain member (chain_id, rpc, proposer, guardian, contract): pass a phase-2 config with --config <gray-assistant.jsonc> to check the contract online, or omit --config to seal offline from --report <verified-report.json>",
+      );
+    }
+    const { contextTrust } = await import("./release-content.ts");
+    const trust = contextTrust(chainContext);
+    for (const warning of trust.warnings) io.stderr(`warning: ${warning}\n`);
+    if (trust.errors.length > 0) {
+      throw new RelayKitError("chain_refused", trust.errors.join("; "));
+    }
+    if (hints.hasLaneSection) {
+      const { loadRelayConfigFile } = await import("./config-file.ts");
+      loadedConfig = loadRelayConfigFile(configPath);
+      configRelayId = loadedConfig.daemon.relayId;
+      configKeyPath = loadedConfig.daemon.keyPath;
+    } else {
+      configRelayId = hints.relayId;
+      configKeyPath = hints.keyPath;
+    }
+  }
+
+  const keyPath = args.flags.get("key") ?? configKeyPath;
+  if (keyPath === null) throw new RelayKitError("usage", "missing --key");
+  const flagRelayId = args.flags.get("relay-id");
+  const relayId = flagRelayId ?? accountsRelayId ?? configRelayId;
+  if (relayId === null) throw new RelayKitError("usage", "missing --relay-id");
+  if (accountsRelayId !== undefined && relayId !== accountsRelayId) {
+    throw new RelayKitError("invalid_accounts", "the accounts file names another relay_id");
+  }
+  if (configRelayId !== null && relayId !== configRelayId) {
+    throw new RelayKitError("usage", `relay_id ${relayId} does not match config relay_id ${configRelayId}`);
+  }
+
+  const key = await loadKey(keyPath);
+  const relayPublicKeyHex = bytesToLowerHex(key.publicKey);
+  const reports = loadReportFiles(args, nowSecs, maxAge, { acceptUnpinned });
+
+  if (chainContext === null) {
+    for (const report of reports) {
+      await verifySealedReportBinding(report, { relayId, relayPublicKeyHex });
+    }
+    return { key, relayId, reports };
+  }
+
+  const { builtInKmsCaPubkey } = await import("../chain/trust.ts");
+  const builtInKms = builtInKmsCaPubkey(chainContext.chain.chainId, chainContext.chain.dstackKms);
+  const stack = loadedConfig?.daemon.stack ?? null;
+  const pairs = new Map<string, readonly [string, string]>();
+
+  for (const report of reports) {
+    const expectedKmsCaPubkey = builtInKms ?? loadedConfig?.daemon.lane.instances.get(report.file.origin)?.kmsCaPubkey;
+    const binding = await verifySealedReportBinding(report, {
+      relayId,
+      relayPublicKeyHex,
+      expectedContract: chainContext.chain.contract,
+      ...(expectedKmsCaPubkey === undefined ? {} : { expectedKmsCaPubkey }),
+      requireStackBoot: stack !== null,
+      requirePhase2Designation: stack !== null,
+      ...(stack === null ? {} : { allowedImages: stack.relayImages }),
+    });
+    if (binding.composeHash === null || binding.osImageHash === null) {
+      throw new RelayKitError("report_unpinned", "online contract verification requires pinned compose_hash and os_image_hash in the verified report");
+    }
+    pairs.set(`${binding.composeHash}:${binding.osImageHash}`, [binding.composeHash, binding.osImageHash]);
+  }
+
+  const { chainChecksFor } = await import("./chain.ts");
+  for (const [composeHash, osImageHash] of pairs.values()) {
+    let check;
+    try {
+      check = (await chainChecksFor(chainContext, `0x${composeHash}`, `0x${osImageHash}`, { nowMs: io.now() })).result;
+    } catch (error) {
+      if (error instanceof RelayKitError) throw error;
+      throw new RelayKitError("chain_unreachable", "your contract could not be read");
+    }
+    if (!check.ok) {
+      for (const item of check.checks.filter((entry) => !entry.ok)) {
+        io.stderr(`gray-assistant credentials ${sub}: chain ${item.name}: ${item.detail}\n`);
+      }
+      const code =
+        check.reason === "disagree"
+          ? "chain_disagreement"
+          : check.reason === "stale"
+            ? "chain_stale"
+            : check.reason === "unreachable"
+              ? "chain_unreachable"
+              : "chain_refused";
+      throw new RelayKitError(code, `your contract does not allow this VM (${check.detail})`);
+    }
+  }
+
+  return { key, relayId, reports };
+}
+
 async function sealCredentials(args: ParsedArgs, io: CliIo): Promise<number> {
-  assertFlags(args, ["report", "reports", "accounts", "version", "relay-id", "key", "out", "issued-at", "expires-at", "lifetime", "now", "max-report-age", "accept-unpinned", "force"]);
+  assertFlags(args, ["report", "reports", "config", "accounts", "version", "relay-id", "key", "out", "issued-at", "expires-at", "lifetime", "now", "max-report-age", "accept-unpinned", "force"]);
   assertPositionals(args, 2);
+  if (!args.flags.has("report") && !args.flags.has("reports")) {
+    throw new RelayKitError("usage", SEAL_REPORT_USAGE);
+  }
   const nowSecs = nowSecsFrom(args, io);
   const maxAge = maxReportAgeFrom(args);
-  const key = await loadKey(requiredFlag(args, "key"));
-  const reports = loadReportFiles(args, nowSecs, maxAge, { acceptUnpinned: args.flags.has("accept-unpinned") });
   const accountsPath = requiredFlag(args, "accounts");
   // The accounts file holds the pool's credentials, so it follows the private-file rule (K4-3), the
   // same one the daemon's `file` source applies: a symlink or a group/other-readable file is refused.
   const accountsText = readPrivateFile(accountsPath, "accounts file", MAX_ACCOUNTS_BYTES);
   const accounts = parseJsonOr(accountsText, "invalid_accounts", () => parseAccountsValue(parseStrict(accountsText)));
-  const relayId = args.flags.get("relay-id") ?? accounts.relayId;
-  if (relayId !== accounts.relayId) throw new RelayKitError("invalid_accounts", "the accounts file names another relay_id");
+  const { key, relayId, reports } = await authorizeCredentialsSealReports({
+    sub: "seal",
+    args,
+    io,
+    nowSecs,
+    maxAge,
+    accountsRelayId: accounts.relayId,
+  });
   const { version, chosen } = credentialVersionFrom(args, io, "a credential bundle's version starts at 1");
   const issuedAt = args.flags.has("issued-at") ? parseU64(args.flags.get("issued-at") as string, "--issued-at") : (accounts.issuedAt ?? nowSecs);
   const lifetime = args.flags.has("lifetime") ? parsePositiveInt(args.flags.get("lifetime") as string, "--lifetime") : 3600n;
@@ -798,13 +998,17 @@ async function sealCredentials(args: ParsedArgs, io: CliIo): Promise<number> {
 }
 
 async function pushToken(args: ParsedArgs, io: CliIo): Promise<number> {
-  assertFlags(args, ["report", "reports", "account", "token-file", "type", "vendor", "version", "relay-id", "key", "expires-at", "out", "now", "max-report-age", "accept-unpinned", "force"]);
+  assertFlags(args, ["report", "reports", "config", "account", "token-file", "type", "vendor", "version", "relay-id", "key", "expires-at", "out", "now", "max-report-age", "accept-unpinned", "force"]);
   assertPositionals(args, 2);
   const nowSecs = nowSecsFrom(args, io);
   const maxAge = maxReportAgeFrom(args);
-  const key = await loadKey(requiredFlag(args, "key"));
-  const reports = loadReportFiles(args, nowSecs, maxAge, { acceptUnpinned: args.flags.has("accept-unpinned") });
-  const relayId = requiredFlag(args, "relay-id");
+  const { key, relayId, reports } = await authorizeCredentialsSealReports({
+    sub: "push-token",
+    args,
+    io,
+    nowSecs,
+    maxAge,
+  });
   const accountId = requiredFlag(args, "account");
   const tokenPath = requiredFlag(args, "token-file");
   const type = requiredFlag(args, "type");
@@ -842,15 +1046,28 @@ async function pushToken(args: ParsedArgs, io: CliIo): Promise<number> {
 }
 
 async function revokeCredentials(args: ParsedArgs, io: CliIo): Promise<number> {
-  assertFlags(args, ["report", "reports", "account", "relay", "version", "relay-id", "key", "out", "now", "max-report-age", "accept-unpinned", "force"]);
+  assertFlags(args, ["report", "reports", "config", "account", "relay", "version", "relay-id", "key", "out", "now", "max-report-age", "accept-unpinned", "force"]);
   assertPositionals(args, 2);
   if (args.flags.has("relay") === args.flags.has("account")) {
     throw new RelayKitError("usage", "credentials revoke needs exactly one of --account <id> or --relay");
   }
+  if (!args.flags.has("report") && !args.flags.has("reports")) {
+    throw new RelayKitError("usage", "missing --report: pass --report <verified-report.json> (or --reports <list>); credentials revoke runs offline and does not query the chain");
+  }
   const nowSecs = nowSecsFrom(args, io);
-  const key = await loadKey(requiredFlag(args, "key"));
+  const configPath = args.flags.get("config");
+  const hints = configPath === undefined ? null : await readCredentialConfigHints(configPath);
+  const keyPath = args.flags.get("key") ?? hints?.keyPath ?? null;
+  if (keyPath === null) throw new RelayKitError("usage", "missing --key");
+  const flagRelayId = args.flags.get("relay-id");
+  const relayId = flagRelayId ?? hints?.relayId ?? null;
+  if (relayId === null) throw new RelayKitError("usage", "missing --relay-id");
+  if (flagRelayId !== undefined && hints?.relayId !== undefined && hints.relayId !== null && flagRelayId !== hints.relayId) {
+    throw new RelayKitError("usage", `relay_id ${flagRelayId} does not match config relay_id ${hints.relayId}`);
+  }
+  const key = await loadKey(keyPath);
+  // Revocation is always offline and never gated by contract pause, RPC availability, or image allowlists.
   const reports = loadReportFiles(args, nowSecs, maxReportAgeFrom(args), { acceptUnpinned: args.flags.has("accept-unpinned") });
-  const relayId = requiredFlag(args, "relay-id");
   const { version, chosen } = credentialVersionFrom(args, io, "a revocation's version starts at 1");
   const revocation: CredentialRevoke = args.flags.has("relay")
     ? { relay_id: relayId, version, revoke: "relay" }
@@ -967,7 +1184,7 @@ function hostKitDir(value: string | undefined): string | null {
 
 /** `init --pair` (S57): pair a key with the relay's code on Gray's page and write the kit from Gray's answer. */
 async function initPairCommand(args: ParsedArgs, io: CliIo): Promise<number> {
-  assertFlags(args, ["pair", "gray", "dir", "key", "force", "registry-user", "registry-expires-at", "image", "release-delay", "release-public-key", "release-freshness-public-key", "rpc"]);
+  assertFlags(args, ["pair", "gray", "dir", "key", "force", "registry-user", "registry-expires-at", "image", "relay-image", "release-delay", "release-public-key", "release-freshness-public-key", "rpc"]);
   assertPositionals(args, 1);
   if (args.flags.has("release-freshness-public-key") && !args.flags.has("release-public-key")) {
     throw new RelayKitError("usage", "--release-freshness-public-key goes with --release-public-key (a test Gray's release keys)");
@@ -990,6 +1207,8 @@ async function initPairCommand(args: ParsedArgs, io: CliIo): Promise<number> {
     ...(args.flags.has("release-delay") ? { releaseDelayHours: args.flags.get("release-delay") as string } : {}),
     // `--image` pins compose.yaml to a digest (the published image knows only its own tag), as `upgrade --image` does.
     ...(composeImageOf(args, io) === null ? {} : { composeImage: composeImageOf(args, io) as string }),
+    // P0-16: `--relay-image` is the operator's own relay image digest; init --pair only writes image/registry when matched.
+    ...(args.flags.has("relay-image") ? { relayImage: args.flags.get("relay-image") as string } : {}),
   });
   if (!result.ok) {
     io.stderr(`gray-assistant init: ${result.text}\n`);
@@ -1038,7 +1257,14 @@ async function initPairCommand(args: ParsedArgs, io: CliIo): Promise<number> {
     left.push(`put the registry's read-only pull token in ${shown(join(result.directory, "registry-password"))} (0600, owned by 10001)`);
   }
   if (result.placeholders.includes("stack.registry.username")) left.push("set stack.registry.username to its user and stack.registry.expires_at to its expiry (YYYY-MM-DDTHH:MM:SSZ), if it has one");
-  if (!result.image) left.push("set stack.relay_images to your image, pinned by digest (<registry>/<repository>@sha256:<64 hex>)");
+  if (result.placeholders.includes("stack.registry.host")) left.push("set stack.registry.host to your image registry host");
+  if (!result.image) {
+    left.push(
+      "set stack.relay_images to your image, pinned by digest (<registry>/<repository>@sha256:<64 hex>), then confirm it with `gray-assistant stack images confirm <digest-from-your-registry-or-ci>` (obtain the digest from your own registry or CI)",
+    );
+  } else {
+    left.push("confirm your image digest in writable control.json: docker compose run --rm --no-deps agent stack images confirm <digest-from-your-registry-or-ci> (obtain the digest from your own registry or CI)");
+  }
   left.forEach((line, index) => io.stdout(`${index === 0 ? "next: " : "      "}${line}\n`));
   // What the kit took from Gray with no value of its own to hold it to (a test chain, RPC endpoints it does not know).
   for (const warning of result.warnings) io.stdout(`warning: ${warning}\n`);
@@ -1387,7 +1613,7 @@ function testFailureText(t: import("./account-test.ts").AccountTest): string {
  * `accounts test <account> [--model <id>] [--no-wait] [--timeout <s>]` and `accounts test <account> --test <id>`
  * (`./account-test.ts`): what the panel's Test does, signed with the relay key. Gray queues the test and its VM makes the
  * call; the command waits for the answer (or with --no-wait prints the test's id, which --test reads later). A pass ends
- * the tested model's rests, so an account held on one model is lifted by a test of that model (Roteo, 2026-11-19).
+ * the tested model's rests, so an account held on one model is lifted by a test of that model.
  */
 async function accountsTestCommand(args: ParsedArgs, io: CliIo): Promise<number> {
   const command = "accounts test";
@@ -1918,11 +2144,12 @@ async function uiPasskeysCommand(args: ParsedArgs, io: CliIo): Promise<number> {
 // stack
 // ---------------------------------------------------------------------------------------------
 
-/** S53: the relay's own image rollout, rollback and restart, and where its stack app stands. */
+/** S53 / P0-16: the relay's own image rollout, rollback, restart, explicit image confirmation, and where its stack app stands. */
 async function stackCommand(args: ParsedArgs, io: CliIo): Promise<number> {
   const verb = args.positionals[1];
+  if (verb === "images") return stackImagesCommand(args, io);
   if (verb !== "rollout" && verb !== "rollback" && verb !== "restart" && verb !== "status") {
-    throw new RelayKitError("usage", "stack needs the `rollout <image>`, `rollback`, `restart` or `status` subcommand");
+    throw new RelayKitError("usage", "stack needs the `rollout <image>`, `rollback`, `restart`, `images [list | confirm <image>]` or `status` subcommand");
   }
   assertFlags(
     args,
@@ -1939,6 +2166,31 @@ async function stackCommand(args: ParsedArgs, io: CliIo): Promise<number> {
   const { loadRelayConfigFile } = await import("./config-file.ts");
   const { stackStatus } = await import("./stack.ts");
   return stackStatus({ config: loadRelayConfigFile(configPathOf(args)), seed: new Uint8Array(32), io, wait: false });
+}
+
+/**
+ * P0-16: `gray-assistant stack images [list | confirm <registry/repo@sha256:...>]`.
+ * Non-interactive, no `--yes`, writes only to writable `control.json` beside `state_file`.
+ */
+async function stackImagesCommand(args: ParsedArgs, io: CliIo): Promise<number> {
+  assertFlags(args, ["config"]);
+  const action = args.positionals[2];
+  const { loadRelayConfigFile } = await import("./config-file.ts");
+  const { IMAGE_CONFIRM_COMMAND, stackImagesConfirm, stackImagesList } = await import("./stack-images.ts");
+  if (action === undefined || action === "list") {
+    assertPositionals(args, action === undefined ? 2 : 3);
+    return stackImagesList({ config: loadRelayConfigFile(configPathOf(args)), io });
+  }
+  if (action === "confirm") {
+    if (args.positionals.length !== 4) {
+      throw new RelayKitError(
+        "usage",
+        `stack images confirm takes one pinned image digest obtained from your own registry or CI: ${IMAGE_CONFIRM_COMMAND}`,
+      );
+    }
+    return stackImagesConfirm({ config: loadRelayConfigFile(configPathOf(args)), image: args.positionals[3] as string, io });
+  }
+  throw new RelayKitError("usage", `stack images takes \`list\` or \`confirm <digest-from-your-registry-or-ci>\`: ${IMAGE_CONFIRM_COMMAND}`);
 }
 
 /**
@@ -2326,7 +2578,44 @@ function submitOf(args: ParsedArgs): { readonly rpc: string } | null {
 /** `--print`: sign only, send nothing (neither Gray's relayer nor `--submit`). */
 function printOf(args: ParsedArgs): boolean {
   if (args.flags.has("print") && args.flags.has("submit")) throw new RelayKitError("usage", "--print signs only; --submit sends it: give one");
+  if (args.flags.has("print") && args.flags.has("no-wait-finality")) throw new RelayKitError("usage", "--print signs only; --no-wait-finality applies only when sending");
   return args.flags.has("print");
+}
+
+function waitFinalityOf(args: ParsedArgs): boolean {
+  return !args.flags.has("no-wait-finality");
+}
+
+async function withInterruptSignal<T>(io: CliIo, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const stop = (): void => {
+    if (!controller.signal.aborted) controller.abort();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  if (io.stopped !== undefined) {
+    void io.stopped.then(stop);
+    // Drain one microtask so an already-resolved `io.stopped` aborts before any RPC or signing runs.
+    await Promise.resolve();
+  }
+  try {
+    return await fn(controller.signal);
+  } finally {
+    process.removeListener("SIGINT", stop);
+    process.removeListener("SIGTERM", stop);
+  }
+}
+
+function chainCommandOptions(io: CliIo, signal: AbortSignal) {
+  return {
+    nowMs: io.now(),
+    now: io.now,
+    ...(io.sleep === DEFAULT_SLEEP ? {} : { sleep: io.sleep }),
+    ...(io.grayPost === undefined ? {} : { post: io.grayPost }),
+    signal,
+    onProgress: io.stderr,
+    ...io.chainTimings,
+  };
 }
 
 async function chainReleasesCommand(args: ParsedArgs, io: CliIo, verb: "list" | "check" | "approve" | "reject", context: ChainContextValue): Promise<number> {
@@ -2399,7 +2688,7 @@ async function chainReleasesCommand(args: ParsedArgs, io: CliIo, verb: "list" | 
     });
     return content === null || content.ok ? 0 : 1;
   }
-  assertFlags(args, ["config", "kind", "deadline", "nonce", "submit", "rpc", "print", "unlisted", "force"]);
+  assertFlags(args, ["config", "kind", "deadline", "nonce", "submit", "rpc", "print", "no-wait-finality", "unlisted", "force"]);
   assertPositionals(args, 3);
   if (verb === "reject" && args.flags.has("unlisted")) throw new RelayKitError("usage", "--unlisted goes with approve: a veto needs no list");
   if (verb === "reject" && args.flags.has("force")) throw new RelayKitError("usage", "--force goes with approve: a veto checks no prerequisite");
@@ -2417,32 +2706,47 @@ async function chainReleasesCommand(args: ParsedArgs, io: CliIo, verb: "list" | 
       return 1;
     }
   }
-  return guardianActionOutput(io, verb === "approve" ? "approve" : "veto", context, await chain.chainGuardianAction(context, {
-    action: verb === "approve" ? "approve" : "veto",
-    hash: args.positionals[2] as string,
-    ...(args.flags.has("kind") ? { kind: args.flags.get("kind") as string } : {}),
-    ...(args.flags.has("deadline") ? { deadline: args.flags.get("deadline") as string } : {}),
-    ...(args.flags.has("nonce") ? { nonce: args.flags.get("nonce") as string } : {}),
-    submit: submitOf(args),
-    print: printOf(args),
-  }, { nowMs: io.now() }));
+  const outcome = await withInterruptSignal(io, (signal) =>
+    chain.chainGuardianAction(
+      context,
+      {
+        action: verb === "approve" ? "approve" : "veto",
+        hash: args.positionals[2] as string,
+        ...(args.flags.has("kind") ? { kind: args.flags.get("kind") as string } : {}),
+        ...(args.flags.has("deadline") ? { deadline: args.flags.get("deadline") as string } : {}),
+        ...(args.flags.has("nonce") ? { nonce: args.flags.get("nonce") as string } : {}),
+        submit: submitOf(args),
+        print: printOf(args),
+        waitFinality: waitFinalityOf(args),
+      },
+      chainCommandOptions(io, signal),
+    ),
+  );
+  return guardianActionOutput(io, verb === "approve" ? "approve" : "veto", context, outcome);
 }
 
 /** `releases delay <hours>` (phase 2, 13.13): the relay's release delay on its contract, signed by the guardian. */
 async function releasesDelayCommand(args: ParsedArgs, io: CliIo, context: ChainContextValue): Promise<number> {
-  assertFlags(args, ["config", "deadline", "nonce", "submit", "rpc", "print", "force"]);
+  assertFlags(args, ["config", "deadline", "nonce", "submit", "rpc", "print", "no-wait-finality", "force"]);
   assertPositionals(args, 3);
   const { releaseDelayFlag } = await import("./init.ts");
   const seconds = releaseDelayFlag(args.positionals[2] as string, "releases delay");
   const chain = await import("./chain.ts");
-  const result = await chain.chainSetDelay(context, {
-    seconds,
-    ...(args.flags.has("deadline") ? { deadline: args.flags.get("deadline") as string } : {}),
-    ...(args.flags.has("nonce") ? { nonce: args.flags.get("nonce") as string } : {}),
-    submit: submitOf(args),
-    print: printOf(args),
-    confirmed: args.flags.has("force"),
-  }, { nowMs: io.now() });
+  const result = await withInterruptSignal(io, (signal) =>
+    chain.chainSetDelay(
+      context,
+      {
+        seconds,
+        ...(args.flags.has("deadline") ? { deadline: args.flags.get("deadline") as string } : {}),
+        ...(args.flags.has("nonce") ? { nonce: args.flags.get("nonce") as string } : {}),
+        submit: submitOf(args),
+        print: printOf(args),
+        waitFinality: waitFinalityOf(args),
+        confirmed: args.flags.has("force"),
+      },
+      chainCommandOptions(io, signal),
+    ),
+  );
   const hours = (s: bigint): string => `${Number(s) / 3600} h`;
   if (result.stopped === null) io.stdout(`note: the releases effective by time alone could not be listed (no chain.from_block: set it to the contract's deployment block with gray-assistant config set chain.from_block <n> --json); lengthening the delay makes any of them wait again\n`);
   for (const state of result.stopped ?? []) {
@@ -2456,73 +2760,145 @@ async function releasesDelayCommand(args: ParsedArgs, io: CliIo, context: ChainC
   return guardianActionOutput(io, "set_delay", context, result.outcome);
 }
 
-/** `keys set-guardian|set-recovery <address> --key <recovery-key.json>` (phase 2): the recovery key replaces a key. */
+/** `keys set-guardian <address> --yes-set-guardian <address> | set-recovery <address>` (phase 2): the recovery key replaces a key. */
 async function keysCommand(args: ParsedArgs, io: CliIo): Promise<number> {
   const verb = args.positionals[1];
-  if (verb !== "set-guardian" && verb !== "set-recovery") throw new RelayKitError("usage", "keys takes set-guardian <address> or set-recovery <address>, with --key <recovery-key.json>");
-  assertFlags(args, ["config", "key", "deadline", "nonce", "submit", "rpc", "print"]);
+  if (verb !== "set-guardian" && verb !== "set-recovery") {
+    throw new RelayKitError("usage", "keys takes set-guardian <address> --yes-set-guardian <address> or set-recovery <address>, with --key <recovery-key.json>");
+  }
+  assertFlags(
+    args,
+    verb === "set-guardian"
+      ? ["config", "key", "deadline", "nonce", "submit", "rpc", "print", "no-wait-finality", "yes-set-guardian"]
+      : ["config", "key", "deadline", "nonce", "submit", "rpc", "print", "no-wait-finality"],
+  );
   assertPositionals(args, 3);
   const context = await requireChainContext(args, `keys ${verb}`, io);
   const chain = await import("./chain.ts");
   const which = verb === "set-guardian" ? "guardian" : "recovery";
-  const outcome = await chain.chainSetKey(context, {
-    which,
-    address: args.positionals[2] as string,
-    keyPath: requiredFlag(args, "key"),
-    ...(args.flags.has("deadline") ? { deadline: args.flags.get("deadline") as string } : {}),
-    ...(args.flags.has("nonce") ? { nonce: args.flags.get("nonce") as string } : {}),
-    submit: submitOf(args),
-    print: printOf(args),
-  }, { nowMs: io.now() });
-  const code = guardianActionOutput(io, which === "guardian" ? "set_guardian" : "set_recovery", context, outcome);
-  if (outcome.transaction?.block != null) {
-    io.stdout(
-      which === "guardian"
-        ? `chain.guardian is now ${outcome.json["new_address"]}: put its key file at chain.guardian_key (${chain.guardianKeyPlace(context)}) before the next approve, veto or deliver\n`
-        : "keep the new recovery key's file offline, as the old one; the old key changes nothing any more\n",
-    );
+  const targetAddress = args.positionals[2] as string;
+  if (which === "guardian") {
+    chain.requireTypedAddressConfirmation(args.flags.get("yes-set-guardian"), targetAddress, "--yes-set-guardian", "keys set-guardian", "new guardian address");
   }
-  return code;
+  const outcome = await withInterruptSignal(io, (signal) =>
+    chain.chainSetKey(
+      context,
+      {
+        which,
+        address: targetAddress,
+        keyPath: requiredFlag(args, "key"),
+        ...(args.flags.has("deadline") ? { deadline: args.flags.get("deadline") as string } : {}),
+        ...(args.flags.has("nonce") ? { nonce: args.flags.get("nonce") as string } : {}),
+        submit: submitOf(args),
+        print: printOf(args),
+        waitFinality: waitFinalityOf(args),
+      },
+      chainCommandOptions(io, signal),
+    ),
+  );
+  const extraLines: string[] = [];
+  if (which === "guardian") {
+    if (outcome.configWritten && outcome.json !== null && (outcome.state === "head_agreed_not_finalized" || outcome.state === "finalized")) {
+      extraLines.push(`chain.guardian is now ${outcome.json["new_address"]}: put its key file at chain.guardian_key (${chain.guardianKeyPlace(context)}) before the next approve, veto, pause or deliver\n`);
+    }
+  } else if (outcome.state === "finalized") {
+    extraLines.push("keep the new recovery key's file offline, as the old one; the old key changes nothing any more\n");
+  }
+  return guardianActionOutput(io, which === "guardian" ? "set_guardian" : "set_recovery", context, outcome, extraLines);
 }
 
 async function chainSwitchCommand(args: ParsedArgs, io: CliIo, action: "pause" | "unpause", context: ChainContextValue): Promise<number> {
-  assertFlags(args, ["config", "deadline", "nonce", "submit", "rpc", "print"]);
+  assertFlags(
+    args,
+    action === "unpause"
+      ? ["config", "deadline", "nonce", "submit", "rpc", "print", "no-wait-finality", "yes-unpause"]
+      : ["config", "deadline", "nonce", "submit", "rpc", "print", "no-wait-finality"],
+  );
   assertPositionals(args, 1);
   const chain = await import("./chain.ts");
-  return guardianActionOutput(io, action, context, await chain.chainGuardianAction(context, {
-    action,
-    ...(args.flags.has("deadline") ? { deadline: args.flags.get("deadline") as string } : {}),
-    ...(args.flags.has("nonce") ? { nonce: args.flags.get("nonce") as string } : {}),
-    submit: submitOf(args),
-    print: printOf(args),
-  }, { nowMs: io.now() }));
+  if (action === "unpause") {
+    chain.requireTypedAddressConfirmation(args.flags.get("yes-unpause"), context.chain.contract, "--yes-unpause", "unpause", "chain.contract");
+  }
+  const outcome = await withInterruptSignal(io, (signal) =>
+    chain.chainGuardianAction(
+      context,
+      {
+        action,
+        ...(args.flags.has("deadline") ? { deadline: args.flags.get("deadline") as string } : {}),
+        ...(args.flags.has("nonce") ? { nonce: args.flags.get("nonce") as string } : {}),
+        submit: submitOf(args),
+        print: printOf(args),
+        waitFinality: waitFinalityOf(args),
+      },
+      chainCommandOptions(io, signal),
+    ),
+  );
+  return guardianActionOutput(io, action, context, outcome);
 }
 
 const ACTION_COMMAND = { approve: "releases approve", veto: "releases reject", pause: "pause", unpause: "unpause", set_delay: "releases delay", set_guardian: "keys set-guardian", set_recovery: "keys set-recovery" } as const;
 const ACTION_WORDS = { approve: "the guardian's approval", veto: "the guardian's veto", pause: "the guardian's pause", unpause: "the guardian's unpause", set_delay: "the guardian's new release delay", set_guardian: "the recovery key's new guardian", set_recovery: "the recovery key's new recovery address" } as const;
 const ACTION_STATE = { approve: "the release", veto: "the release", pause: "the off switch", unpause: "the off switch", set_delay: "the delay", set_guardian: "the keys", set_recovery: "the keys" } as const;
 
-function guardianActionOutput(io: CliIo, action: keyof typeof ACTION_COMMAND, context: ChainContextValue, outcome: Awaited<ReturnType<(typeof import("./chain.ts"))["chainGuardianAction"]>>): number {
+function guardianActionOutput(
+  io: CliIo,
+  action: keyof typeof ACTION_COMMAND,
+  context: ChainContextValue,
+  outcome: Awaited<ReturnType<(typeof import("./chain.ts"))["chainGuardianAction"]>>,
+  extraLines: readonly string[] = [],
+): number {
   const name = `gray-assistant ${ACTION_COMMAND[action]}`;
-  io.stdout(
-    `${name}: signed ${ACTION_WORDS[action]} for ${context.chain.contract} (version ${outcome.json["version"]}, nonce ${outcome.json["nonce"]}, valid until ${new Date(Number(outcome.json["deadline"]) * 1000).toISOString()})\n`,
-  );
+  const etaText = outcome.finalityEtaSeconds === null ? "unknown" : `${outcome.finalityEtaSeconds}s`;
+  if (outcome.signed && outcome.json !== null) {
+    io.stdout(
+      `${name}: signed ${ACTION_WORDS[action]} for ${context.chain.contract} (version ${outcome.json["version"]}, nonce ${outcome.json["nonce"]}, valid until ${new Date(Number(outcome.json["deadline"]) * 1000).toISOString()})\n`,
+    );
+  } else if (outcome.state === "finalized") {
+    io.stdout(`${name}: ${context.chain.contract} is paused and finalized (finalized block ${outcome.finalizedBlock}, head block ${outcome.block})\n`);
+  } else if (outcome.state === "head_agreed_not_finalized") {
+    io.stdout(`${name}: ${context.chain.contract} is paused at head block ${outcome.block}, awaiting finality (finalized block ${outcome.finalizedBlock ?? "unknown"}, finality ETA ${etaText})\n`);
+  } else {
+    io.stdout(`${name}: ${context.chain.contract} pause state unconfirmed at head (chain_unconfirmed)\n`);
+  }
   if (outcome.note !== null) io.stdout(`note: ${outcome.note}\n`);
   const by = outcome.via === "relayer" ? " through Gray's relayer" : "";
-  if (outcome.transaction === null) {
+  if (outcome.state === "signed") {
     io.stdout("not sent (--print): send it without --print (Gray's relayer), or yourself with --submit --rpc <url> from the signing key (it pays the gas)\n");
-    io.stdout(`      it decides version ${outcome.json["version"]} of ${ACTION_STATE[action]}: any later decision on it, by you or your recovery key, makes this signature void (the contract answers SupersededSignature)\n`);
+    if (outcome.json !== null) {
+      const deadlineIso = new Date(Number(outcome.json["deadline"]) * 1000).toISOString();
+      io.stdout(
+        `      the signed authorization stays valid until ${deadlineIso} (unix ${outcome.json["deadline"]}); it decides version ${outcome.json["version"]} of ${ACTION_STATE[action]}: any later decision on it, by you or your recovery key, makes this signature void (the contract answers SupersededSignature)\n`,
+      );
+    }
+  } else if (outcome.transaction !== null) {
+    if (outcome.state === "finalized") {
+      io.stdout(`sent${by}: transaction ${outcome.transaction.hash}, confirmed on both RPCs at head block ${outcome.block} and finalized block ${outcome.finalizedBlock}\n`);
+    } else if (outcome.state === "head_agreed_not_finalized") {
+      io.stdout(`sent${by}: transaction ${outcome.transaction.hash}, head agreed on both RPCs at block ${outcome.block}, not yet finalized (finalized block ${outcome.finalizedBlock ?? "unknown"}, finality ETA ${etaText})\n`);
+    } else {
+      io.stdout(`sent${by}: transaction ${outcome.transaction.hash}, not yet confirmed on both RPC endpoints (chain_unconfirmed)\n`);
+    }
+  } else if (outcome.signed && outcome.state === "unconfirmed") {
+    io.stdout(`broadcast attempted${by}, not confirmed on both RPC endpoints (chain_unconfirmed)\n`);
   }
-  else if (outcome.transaction.block === null) io.stdout(`sent${by}: transaction ${outcome.transaction.hash}, not mined within the wait; look it up on the chain's explorer\n`);
-  else io.stdout(`sent${by}: transaction ${outcome.transaction.hash}, mined in block ${outcome.transaction.block}\n`);
+  for (const line of extraLines) io.stdout(line);
   printPlainJson(io, {
     command: name.slice("gray-assistant ".length),
-    signed: true,
+    signed: outcome.signed,
     via: outcome.via,
-    message: outcome.json,
+    // Only include the signed EIP-712 payload / raw calldata in stdout JSON when `--print` was explicitly passed.
+    message: outcome.state === "signed" ? outcome.json : null,
     transaction: outcome.transaction === null ? null : outcome.transaction.hash,
-    block: outcome.transaction?.block === null || outcome.transaction === null ? null : outcome.transaction.block.toString(),
+    state: outcome.state,
+    block: outcome.block === null ? null : outcome.block.toString(),
+    finalized_block: outcome.finalizedBlock === null ? null : outcome.finalizedBlock.toString(),
+    finality_eta_seconds: outcome.finalityEtaSeconds,
+    ...(outcome.errorCode === null ? {} : { code: outcome.errorCode }),
+    ...(outcome.configSetCommand === null ? {} : { config_set_command: outcome.configSetCommand }),
+    ...(outcome.signedAuthorizationFile === null ? {} : { signed_authorization_file: outcome.signedAuthorizationFile }),
   });
+  if (outcome.errorCode === "chain_unconfirmed") return 3;
+  if (outcome.errorCode === "chain_head_agreed_not_finalized") return 4;
   return 0;
 }
 

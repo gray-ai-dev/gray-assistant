@@ -55,6 +55,7 @@ import {
   initCaddySnippet,
   initConfigText,
   initNginxSnippet,
+  isRelayImagePlaceholder,
   PAIRED_COMPOSE_FILE,
   pairedComposeText,
   pairedConfigText,
@@ -277,6 +278,12 @@ export interface PairWorkspaceOptions {
   /** The published image `init` runs from (`$GRAY_ASSISTANT_IMAGE`): then the kit gets a compose file that runs it. */
   readonly composeImage?: string;
   /**
+   * P0-16: the operator's own relay image digest (`--relay-image <registry/repo@sha256:...>`). `init --pair` never
+   * blindly writes `answer.image`/`answer.registry` from Gray's pairing response; it writes them only when they match
+   * this explicit operator-supplied value, otherwise writing placeholders + TODO.
+   */
+  readonly relayImage?: string;
+  /**
    * Phase 2: the relay's release delay in hours (`--release-delay`, 0 to 168; default 24, 13.13), which the contract is
    * initialised with: how long a Gray release waits for the relay's veto before it takes effect without its approval.
    */
@@ -455,6 +462,16 @@ function pairRegistryLogin(user: string | undefined, expiresAt: string | undefin
   return { username: user, expiresAt };
 }
 
+/** `--relay-image`, checked before any network so a wrong value does not spend the pairing code (P0-16). */
+function pairRelayImage(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  const trimmed = value.trim();
+  if (!isStackRelayImage(trimmed) || isRelayImagePlaceholder(trimmed)) {
+    throw new RelayKitError("usage", "--relay-image must be your image, pinned by digest (<registry>/<repository>@sha256:<64 lower-case hex>)");
+  }
+  return trimmed;
+}
+
 /**
  * `init --pair`: make the relay key (or read `--key`), pair its public half with Gray's code, and write the kit from
  * the answer (S57). Nothing is written unless Gray pairs the key, but a phase-2 pairing's new guardian key, kept before
@@ -473,6 +490,7 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
   const keySource = options.keyPath === undefined ? null : resolve(options.keyPath);
   const copyKey = keySource !== resolve(keyPath);
   const composeImage = options.composeImage === undefined || options.composeImage.trim() === "" ? null : options.composeImage.trim();
+  const expectedRelayImage = pairRelayImage(options.relayImage);
   const composePath = join(directory, PAIRED_COMPOSE_FILE);
   const registryLogin = pairRegistryLogin(options.registryUser, options.registryExpiresAt, options.nowMs ?? Date.now());
   const releaseDelaySeconds = releaseDelayFlag(options.releaseDelayHours ?? String(DEFAULT_RELEASE_DELAY_HOURS), "--release-delay");
@@ -560,8 +578,14 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
   }
 
   const placeholders: string[] = [];
-  const image = answer.image !== null && isStackRelayImage(answer.image) ? answer.image : null;
-  const registryHost = answer.registry !== null && REGISTRY_HOST.test(answer.registry) ? answer.registry : image === null ? null : relayImageRegistry(image);
+  // P0-16: never blindly copy image/registry from Gray's pairing answer. Only write them into gray-assistant.jsonc
+  // when they match an explicit `--relay-image` flag passed by the operator; otherwise write placeholders + TODO.
+  const answerImage = answer.image !== null && isStackRelayImage(answer.image) ? answer.image : null;
+  const answerRegistry = answer.registry !== null && REGISTRY_HOST.test(answer.registry) ? answer.registry : null;
+  const expectedRegistry = expectedRelayImage === null ? null : relayImageRegistry(expectedRelayImage);
+  const imageMatches = expectedRelayImage !== null && answerImage === expectedRelayImage && expectedRegistry !== null && (answerRegistry === null || answerRegistry === expectedRegistry);
+  const image = imageMatches ? expectedRelayImage : null;
+  const registryHost = imageMatches ? expectedRegistry : null;
   if (registryHost === null) placeholders.push("stack.registry.host");
   if (image === null) placeholders.push("stack.relay_images");
   if (registryLogin === null) placeholders.push("stack.registry.username");
@@ -574,6 +598,13 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
   // The list and keys the guardian checked the release with, not what the answer names again: they must agree.
   const release = phase2.release;
   const warnings = [...phase2.warnings];
+  if (expectedRelayImage !== null && !imageMatches) {
+    warnings.push(
+      answerImage === null
+        ? "Gray's pairing answer named no image matching --relay-image; wrote placeholders for stack.relay_images and stack.registry.host so you can set and confirm them explicitly"
+        : "Gray's pairing answer named a different image or registry than --relay-image; wrote placeholders for stack.relay_images and stack.registry.host instead of trusting the pairing answer",
+    );
+  }
   if (answer.release !== null && (answer.release.list !== release.list || answer.release.public_key !== release.publicKey)) {
     warnings.push(`Gray's pairing answer names another release list or key than its chain terms did; the config keeps the ones the guardian checked (${release.list})`);
   }

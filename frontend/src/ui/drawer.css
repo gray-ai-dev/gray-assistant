@@ -13,11 +13,14 @@
 .ui-drawer__handle { width: 40px; height: 4px; margin: 0 auto var(--space-2); border-radius: 999px; background: var(--control-border); }
 .ui-drawer__content { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; max-width: 34rem; margin: 0 auto; }
 .ui-drawer__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-height-sm); }
-.ui-drawer__title { margin: 0; font-size: var(--text-subsection); font-weight: var(--weight-heading); line-height: var(--leading-snug); }
+.ui-drawer__title { margin: 0; font-size: var(--text-overlay-title); font-weight: var(--weight-heading); line-height: var(--leading-overlay-title); letter-spacing: var(--tracking-overlay-title); }
 .ui-drawer__heading { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
 .ui-drawer__header-content { display: flex; flex: 1 1 auto; min-width: 0; }
 .ui-drawer__description { margin: 0; color: var(--muted); font-size: var(--text-support); line-height: var(--leading-ui); }
 .ui-drawer__actions { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+/* With a description under the title the close button stays beside the title's line, not halfway down the block. */
+.ui-drawer--end .ui-drawer__header:has(.ui-drawer__description) { align-items: flex-start; }
+.ui-drawer--end .ui-drawer__header:has(.ui-drawer__description) > .ui-drawer__actions { margin-block: calc((var(--leading-overlay-title) * var(--text-overlay-title) - var(--control-height-sm)) / 2); }
 
 /* The side sheets (`side="start"` and `side="end"`), as Base UI's side drawer example: each follows the swipe through
    --drawer-swipe-movement-x and bleeds 3rem past its edge (none on iOS, whose viewport pads it instead). Their
@@ -32,13 +35,26 @@
 .ui-drawer--end { --drawer-width: 40rem; display: flex; width: calc(var(--drawer-width) + var(--bleed)); max-width: calc(100vw - 3rem + var(--bleed)); height: 100%; max-height: none; margin: 0 calc(-1 * var(--bleed)) 0 0; padding: 0 var(--bleed) 0 0; border-top: 0; border-left: 1px solid var(--border); border-radius: var(--radius-section) 0 0 var(--radius-section); box-shadow: var(--shadow-drawer); overflow: hidden; transform: translateX(var(--drawer-swipe-movement-x)); }
 .ui-drawer--end:is([data-starting-style], [data-ending-style]) { transform: translateX(calc(100% - var(--bleed) + var(--viewport-padding) + 2px)); }
 .ui-drawer--end .ui-drawer__content { flex: 1 1 auto; gap: 0; max-width: none; height: 100%; min-height: 0; margin: 0; }
-.ui-drawer--end .ui-drawer__header { flex: none; align-items: flex-start; padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--border); }
-.ui-drawer__body { flex: 1 1 auto; min-height: 0; padding: var(--space-5); overflow-y: auto; overscroll-behavior: contain; }
-.ui-drawer__footer { flex: none; padding: var(--space-3) var(--space-5) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--surface-elevated); }
+.ui-drawer--end .ui-drawer__header { flex: none; align-items: center; padding: var(--space-4) var(--space-4) var(--space-3) var(--space-6); border-bottom: 1px solid var(--border); }
+.ui-drawer__body { flex: 1 1 auto; min-height: 0; padding: var(--space-5) var(--space-6); overflow-y: auto; overscroll-behavior: contain; }
+/* a sheet whose sections are panels: its body on the canvas, each panel a card on it, as on a page */
+.ui-drawer--canvas .ui-drawer__body { background: var(--bg); }
+.ui-drawer__footer { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)) var(--space-6); border-top: 1px solid var(--border); background: var(--surface-elevated); }
 @supports (-webkit-touch-callout: none) {
   .ui-drawer-viewport--start, .ui-drawer-viewport--end { --viewport-padding: 0.625rem; }
   .ui-drawer--start, .ui-drawer--end { --bleed: 0px; border: 1px solid var(--border); border-radius: var(--radius-section); }
 }
-@media (max-width: 600px) { .ui-drawer--end { max-width: calc(100vw + var(--bleed)); } }
+/* From a tablet up, an end sheet floats 12px clear of the window's edges with all four corners rounded; on a phone it
+   takes the whole width. */
+@media (min-width: 601px) {
+  .ui-drawer-viewport--end { --viewport-padding: 0.75rem; }
+  .ui-drawer--end { --bleed: 0px; border: 1px solid var(--border); border-radius: var(--radius-panel); }
+}
+@media (max-width: 600px) {
+  .ui-drawer--end { max-width: calc(100vw + var(--bleed)); }
+  .ui-drawer--end .ui-drawer__header { padding-left: var(--space-5); }
+  .ui-drawer--end .ui-drawer__body { padding-inline: var(--space-5); }
+  .ui-drawer__footer { padding-left: var(--space-5); }
+}
 @media (prefers-reduced-motion: reduce) { .ui-drawer, .ui-drawer-backdrop { transition-duration: 0ms; } }
 }

@@ -32,6 +32,14 @@ export type RefusalAction =
   | "relay_unknown"
   | "terminal";
 
+/** Maximum consecutive transient policy-floor disk retries before escalating to terminal + operator alert. */
+export const POLICY_FLOOR_RETRY_LIMIT = 5;
+
+/** Whether a policy refusal code represents a transient policy-floor disk/IPC error (bounded retry + alert). */
+export function isTransientPolicyFloorRefusal(code: string): boolean {
+  return code === "policy_floor_read_failed" || code === "policy_floor_write_failed" || code === "policy_floor_unavailable";
+}
+
 /** One row. `transient` is true only when a retry can succeed with no operator action. */
 export interface RefusalRow {
   readonly route: RefusalRoute;
@@ -94,6 +102,10 @@ export const REFUSAL_TABLE: readonly RefusalRow[] = Object.freeze([
   { route: "policy", kind: "policy", code: "unknown_relay", action: "relay_unknown", transient: true, message: "the lane does not list this deployment (so far)" },
   { route: "policy", kind: "policy", code: "version_replay", action: "installed", transient: true, message: "this policy version is already installed" },
   { route: "policy", kind: "policy", code: "version_rollback", action: "second_writer", transient: false, message: "the lane has a newer policy version than this bundle" },
+  { route: "policy", kind: "policy", code: "policy_floor_invalid", action: "terminal", transient: false, message: "the lane's persisted policy.v1.seen is corrupt; provision a fresh CVM with an empty volume" },
+  { route: "policy", kind: "policy", code: "policy_floor_read_failed", action: "retry", transient: true, message: "the lane could not read its persisted minimum policy version" },
+  { route: "policy", kind: "policy", code: "policy_floor_write_failed", action: "retry", transient: true, message: "the lane could not persist its minimum policy version" },
+  { route: "policy", kind: "policy", code: "policy_floor_unavailable", action: "retry", transient: true, message: "the lane's persisted policy floor disk is unavailable" },
   { route: "policy", kind: "policy", code: "bundle_expired", action: "terminal", transient: false, message: "the policy bundle's freshness window expired; re-sign and replace it" },
   { route: "policy", kind: "policy", code: "bundle_not_yet_valid", action: "retry", transient: true, message: "the policy bundle's issued_at is ahead of the lane clock" },
   { route: "policy", kind: "policy", code: "relay_key_invalid", action: "terminal", transient: false, message: "the lane's registry holds an unusable deployment key" },
@@ -173,6 +185,14 @@ export function decideRefusal(context: RefusalContext): RefusalDecision {
     if (context.route === "policy") return { action: "second_writer", transient: false, message: row.message, row };
     if (!context.ledgerIntact) return { action: "version_probe", transient: true, message: row.message, row };
     return { action: "second_writer", transient: false, message: "a rollback with an intact state file suggests a second writer", row };
+  }
+  if (context.route === "policy" && isTransientPolicyFloorRefusal(context.code) && context.attempt > POLICY_FLOOR_RETRY_LIMIT) {
+    return {
+      action: "terminal",
+      transient: false,
+      message: `${row.message} after ${POLICY_FLOOR_RETRY_LIMIT} retries`,
+      row,
+    };
   }
   // R06: a code the table does not know is transient only when the HTTP status itself says the
   // lane (or a proxy in front of it) was briefly unavailable. An unknown 4xx stays terminal.

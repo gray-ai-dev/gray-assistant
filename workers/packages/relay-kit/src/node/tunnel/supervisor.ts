@@ -82,10 +82,25 @@ function watched(child: ChildProcess): ChildProcess {
   return child;
 }
 
+export interface TunnelTimers {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+  setInterval(fn: () => void, ms: number): unknown;
+  clearInterval(handle: unknown): void;
+}
+
+const SYSTEM_TIMERS: TunnelTimers = {
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+};
+
 export interface TunnelSeams {
   readonly spawn?: (command: string, args: readonly string[], env: NodeJS.ProcessEnv) => ChildProcess;
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   readonly probeCertificate?: (config: TunnelConfig) => Promise<{ readonly spkiSha256: string; readonly notAfterMs: number; readonly issuer: string } | null>;
+  readonly timers?: TunnelTimers;
 }
 
 export interface RunningTunnel {
@@ -144,19 +159,21 @@ class Child {
   private process: ChildProcess | null = null;
   private restartDelayMs = RESTART_MIN_MS;
   private startedMs = 0;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private timer: unknown = null;
   private stopping = false;
   restarts = 0;
   readonly name: string;
   private readonly start: () => Promise<ChildProcess>;
   private readonly log: (event: DaemonLogEvent) => void;
   private readonly nowMs: () => number;
+  private readonly timers: TunnelTimers;
 
-  constructor(name: string, start: () => Promise<ChildProcess>, log: (event: DaemonLogEvent) => void, nowMs: () => number) {
+  constructor(name: string, start: () => Promise<ChildProcess>, log: (event: DaemonLogEvent) => void, nowMs: () => number, timers: TunnelTimers) {
     this.name = name;
     this.start = start;
     this.log = log;
     this.nowMs = nowMs;
+    this.timers = timers;
   }
 
   get running(): boolean {
@@ -204,7 +221,7 @@ class Child {
     const delay = this.restartDelayMs;
     this.restartDelayMs = Math.min(RESTART_MAX_MS, this.restartDelayMs * 2);
     this.restarts += 1;
-    this.timer = setTimeout(() => {
+    this.timer = this.timers.setTimeout(() => {
       this.timer = null;
       void this.launch();
     }, delay);
@@ -215,9 +232,9 @@ class Child {
     const child = this.process;
     if (child === null) return;
     await new Promise<void>((resolve) => {
-      const force = setTimeout(() => child.kill("SIGKILL"), 5000);
+      const force = this.timers.setTimeout(() => child.kill("SIGKILL"), 5000);
       child.once("exit", () => {
-        clearTimeout(force);
+        this.timers.clearTimeout(force);
         resolve();
       });
       child.kill("SIGTERM");
@@ -230,7 +247,7 @@ class Child {
 
   async stop(): Promise<void> {
     this.stopping = true;
-    if (this.timer !== null) clearTimeout(this.timer);
+    if (this.timer !== null) this.timers.clearTimeout(this.timer);
     this.timer = null;
     await this.kill();
   }
@@ -279,6 +296,7 @@ export async function startTunnel(options: {
   const spawn: typeof spawnChild = (command, args, env) => watched(spawnChild(command, args, env));
   const fetchAdmin = options.seams?.fetch ?? ((url, init) => fetch(url, init));
   const probe = options.seams?.probeCertificate ?? probeServedCertificate;
+  const timers = options.seams?.timers ?? SYSTEM_TIMERS;
   const adminPassword = randomBytes(24).toString("hex");
   // The children get no environment of the agent's: a path, and for Caddy where its own files go.
   const baseEnv = { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin" };
@@ -300,6 +318,7 @@ export async function startTunnel(options: {
     },
     options.log,
     options.nowMs,
+    timers,
   );
   const client = new Child(
     "frpc",
@@ -314,6 +333,7 @@ export async function startTunnel(options: {
     },
     options.log,
     options.nowMs,
+    timers,
   );
 
   const setState = (next: TunnelState): void => {
@@ -376,10 +396,10 @@ export async function startTunnel(options: {
 
   await terminator.launch();
   await client.launch();
-  const statusTimer = setInterval(() => void poll(), TUNNEL_STATUS_POLL_MS);
-  const certificateTimer = setInterval(() => void checkCertificate(), CERTIFICATE_POLL_MS);
+  const statusTimer = timers.setInterval(() => void poll(), TUNNEL_STATUS_POLL_MS);
+  const certificateTimer = timers.setInterval(() => void checkCertificate(), CERTIFICATE_POLL_MS);
   // The first certificate arrives seconds after the first connection; read it early, then on the timer.
-  const firstCheck = setTimeout(() => void checkCertificate(), 5000);
+  const firstCheck = timers.setTimeout(() => void checkCertificate(), 5000);
 
   return {
     paths,
@@ -397,9 +417,9 @@ export async function startTunnel(options: {
     checkCertificate,
     poll,
     async stop() {
-      clearInterval(statusTimer);
-      clearInterval(certificateTimer);
-      clearTimeout(firstCheck);
+      timers.clearInterval(statusTimer);
+      timers.clearInterval(certificateTimer);
+      timers.clearTimeout(firstCheck);
       await Promise.all([client.stop(), terminator.stop()]);
       setState("down");
     },

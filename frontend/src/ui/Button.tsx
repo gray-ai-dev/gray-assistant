@@ -9,6 +9,8 @@ export type ButtonSize = 'sm' | 'md' | 'display';
 type Look = {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** Quiet ink at rest (steps up to primary ink on hover and focus), e.g. an inline fold toggle. */
+  tone?: 'muted';
   /** Icon before the label. */
   icon?: ReactNode;
   /** Icon after the label, e.g. an arrow on a navigation action. */
@@ -22,8 +24,8 @@ type Look = {
   wrap?: boolean;
 };
 
-export function buttonClass({ variant = 'secondary', size = 'md', block, inline, wrap, iconOnly }: Look & { iconOnly?: boolean }, className?: string) {
-  return cx('ui-button', `ui-button--${variant}`, size !== 'md' && `ui-button--${size}`, block && 'ui-button--block', inline && 'ui-button--inline', wrap && 'ui-button--wrap', iconOnly && 'ui-button--icon', className);
+export function buttonClass({ variant = 'secondary', size = 'md', tone, block, inline, wrap, iconOnly }: Look & { iconOnly?: boolean }, className?: string) {
+  return cx('ui-button', `ui-button--${variant}`, size !== 'md' && `ui-button--${size}`, tone === 'muted' && 'ui-button--muted', block && 'ui-button--block', inline && 'ui-button--inline', wrap && 'ui-button--wrap', iconOnly && 'ui-button--icon', className);
 }
 
 export type ButtonProps = Look & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color'> & {
@@ -34,9 +36,9 @@ export type ButtonProps = Look & Omit<ButtonHTMLAttributes<HTMLButtonElement>, '
 };
 
 /** The one button. `type` defaults to "button"; pass `type="submit"` in forms. */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant, size, icon, iconEnd, block, inline, wrap, loading, className, children, disabled, title, type = 'button', ...rest }, ref) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant, size, tone, icon, iconEnd, block, inline, wrap, loading, className, children, disabled, title, type = 'button', ...rest }, ref) {
   return <Tooltip content={title} describes>
-    <BaseButton ref={ref} type={type} className={buttonClass({ variant, size, block, inline, wrap }, className)} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
+    <BaseButton ref={ref} type={type} className={buttonClass({ variant, size, tone, block, inline, wrap }, className)} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
       {loading ? <span className="ui-spinner" aria-hidden="true" /> : icon}{children}{iconEnd}
     </BaseButton>
   </Tooltip>;
@@ -45,9 +47,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 export type LinkButtonProps = Look & AnchorHTMLAttributes<HTMLAnchorElement> & { href: string };
 
 /** A link that looks like a button, for navigation actions. */
-export const LinkButton = forwardRef<HTMLAnchorElement, LinkButtonProps>(function LinkButton({ variant, size, icon, iconEnd, block, inline, wrap, className, children, title, ...rest }, ref) {
+export const LinkButton = forwardRef<HTMLAnchorElement, LinkButtonProps>(function LinkButton({ variant, size, tone, icon, iconEnd, block, inline, wrap, className, children, title, ...rest }, ref) {
   return <Tooltip content={title} describes>
-    <a ref={ref} className={buttonClass({ variant, size, block, inline, wrap }, className)} {...rest}>{icon}{children}{iconEnd}</a>
+    <a ref={ref} className={buttonClass({ variant, size, tone, block, inline, wrap }, className)} {...rest}>{icon}{children}{iconEnd}</a>
   </Tooltip>;
 });
 

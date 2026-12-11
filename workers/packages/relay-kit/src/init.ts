@@ -394,7 +394,11 @@ ${phase1Only}
   "stack": {
     // The lane's values come from Gray once the VM is deployed.
     "instance": "gray",
-    // Your image, pinned by digest: the only one the VM is told to run.
+    ${isRelayImagePlaceholder(options.relayImage)
+      ? `// TODO: init --pair never copies your image or registry from Gray's pairing answer without --relay-image.
+    // Set stack.relay_images and stack.registry.host to the digest from your own registry or CI, then confirm it:
+    //   docker compose run --rm --no-deps agent stack images confirm <digest-from-your-registry-or-ci>`
+      : "// Your image, pinned by digest: the only one the VM is told to run."}
     "relay_images": [${j(options.relayImage)}],
     // The read-only pull token the VM gets once its quote checks out: ${
       options.registryLogin === null

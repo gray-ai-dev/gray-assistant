@@ -9,18 +9,17 @@
 .ui-menu:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
 .ui-menu[data-ending-style] { transition-duration: 100ms; }
 @media (prefers-reduced-motion: reduce) { .ui-menu:is([data-starting-style], [data-ending-style]) { transform: none; } }
-.ui-menu__item { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: var(--radius); cursor: default; outline: none; user-select: none; white-space: nowrap; transition: background-color 120ms ease-out; }
+.ui-menu__item { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border-radius: var(--radius); cursor: default; outline: none; user-select: none; white-space: nowrap; transition: background-color 120ms ease-out; }
 /* Highlighted menu item: distinct surface fill plus >= 3:1 control-border ring (WCAG 1.4.11 / 2.4.7). */
 .ui-menu__item[data-highlighted] { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--control-border); }
 .ui-menu__item[data-disabled] { color: var(--muted); opacity: .6; cursor: not-allowed; }
 .ui-menu__item--danger { color: var(--red); }
-.ui-menu__icon { display: flex; flex-shrink: 0; color: var(--muted); }
-.ui-menu__item--danger .ui-menu__icon { color: inherit; }
+/* An item's icon takes the item's ink (red on a danger item, muted when disabled). */
+.ui-menu__icon { display: flex; flex-shrink: 0; color: inherit; }
 .ui-menu__item--link { color: var(--text); text-decoration: none; }
 .ui-menu__label { padding: 6px 10px 2px; color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-ui); white-space: nowrap; }
-.ui-menu__separator { height: 1px; margin: 4px 0; background: var(--border); }
+.ui-menu__separator { height: 1px; margin: 6px 4px; background: var(--border); }
 /* A choice that is on or off (MenuCheckboxItem): Checkbox's box before its words, filled while it is on. */
-.ui-menu__item--check { gap: 10px; }
 .ui-menu__check { pointer-events: none; }
 .ui-menu__item--check[data-highlighted] .ui-menu__check:not([data-checked]) { border-color: var(--focus-color); }
 .ui-menu__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

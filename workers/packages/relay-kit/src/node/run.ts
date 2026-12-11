@@ -78,6 +78,8 @@ export interface RunIo {
   readonly stdout: (line: string) => void;
   readonly stderr: (line: string) => void;
   readonly now: () => number;
+  /** Optional monotonic millisecond clock for daemon scheduling (defaults to `performance.now()`). */
+  readonly monoMs?: () => number;
 }
 
 export interface RunRelayOptions {
@@ -292,7 +294,14 @@ export async function startRelay(options: RunRelayOptions): Promise<RunningRelay
   const tunnelTicket =
     config.daemon.stack === null
       ? undefined
-      : createTunnelTicketProvider({ config, seed: key.seed, purpose: "assistant", now: () => options.io.now(), ...(options.ca === undefined ? {} : { ca: options.ca }) });
+      : createTunnelTicketProvider({
+          config,
+          seed: key.seed,
+          purpose: "assistant",
+          now: () => options.io.now(),
+          monoNow: () => options.io.monoMs?.() ?? performance.now(),
+          ...(options.ca === undefined ? {} : { ca: options.ca }),
+        });
   const pinned = createPinnedDaemonFetch({ ...(options.ca === undefined ? {} : { ca: options.ca }), ...(tunnelTicket === undefined ? {} : { tunnelTicket }) });
   const plain = createPlainDaemonFetch({ ...(options.ca === undefined ? {} : { ca: options.ca }) });
   // The release list and its freshness document (D137) are public, signed documents over plain https;
@@ -306,7 +315,7 @@ export async function startRelay(options: RunRelayOptions): Promise<RunningRelay
     policyBundle,
     fetch,
     attest: createDaemonAttest({ config, quoteVerifier, ...(options.ca === undefined ? {} : { ca: options.ca }), ...(tunnelTicket === undefined ? {} : { tunnelTicket }) }),
-    clock: { wallMs: () => options.io.now(), monoMs: () => performance.now() },
+    clock: { wallMs: () => options.io.now(), monoMs: () => options.io.monoMs?.() ?? performance.now() },
     stateStore: createFileStateStore(config.daemon.stateFile),
     controlStore: createFileControlStore(controlFileBeside(config.daemon.stateFile)),
     adminToken: config.daemon.scheduler.adminTokenFile === null

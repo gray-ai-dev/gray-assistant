@@ -41,21 +41,19 @@
   flex-direction: column;
   border-radius: var(--radius-panel);
   border: 1px solid var(--shell-frame-border);
-  background: var(--frame-to);
+  /* Single continuous gradient from 0 to 100lvh (clamped smoothly to --frame-to below): avoids stacking two
+     semi-transparent layers that would step abruptly at 100lvh on tall console pages. */
+  background: linear-gradient(180deg, var(--frame-from) 0, var(--frame-to) 100vh);
+  background: linear-gradient(180deg, var(--frame-from) 0, var(--frame-to) 100lvh);
   /* clip (never hidden) preserves position: sticky inside console pages. */
   overflow: clip;
 }
-.ui-shell__frame::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 100vh;
-  height: 100lvh;
-  z-index: -1;
-  background: linear-gradient(180deg, var(--frame-from), var(--frame-to));
-  pointer-events: none;
+/* The docs' frame is a plain sheet: no gradient over it. */
+.ui-shell--paper .ui-shell__frame {
+  background: var(--paper);
+}
+.ui-shell.ui-shell--paper .ui-topbar {
+  background: var(--paper);
 }
 .ui-shell__banner {
   flex: none;
@@ -121,7 +119,7 @@
   --brand-height: 22px;
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--brand-height) * .322);
+  gap: calc(var(--brand-height) * .374);
   color: var(--text);
   text-decoration: none;
   flex: none;
@@ -168,6 +166,8 @@
   text-decoration: none;
   min-width: 0;
   max-width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
   transition: background-color 140ms ease, color 140ms ease;
 }
 .ui-topbar__item--back {
@@ -192,6 +192,11 @@
     color: var(--text);
     text-decoration: none;
   }
+}
+a.ui-topbar__crumb:active,
+a.ui-topbar__back:active {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 .ui-topbar__crumb--current {
   padding: 0 12px;
@@ -266,7 +271,7 @@
   --brand-height: 22px;
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--brand-height) * .322);
+  gap: calc(var(--brand-height) * .374);
   min-width: 0;
   min-height: 32px;
   padding: 2px 6px 2px 4px;
@@ -416,6 +421,8 @@
   line-height: var(--leading-snug);
   text-align: left;
   text-decoration: none;
+  user-select: none;
+  -webkit-user-select: none;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
@@ -425,6 +432,13 @@
     color: var(--text);
     text-decoration: none;
   }
+  .ui-sidebar__link:hover .ui-sidebar__icon {
+    color: var(--text);
+  }
+}
+.ui-sidebar__link:not([aria-current="page"]):active {
+  background: var(--nav-surface-hover);
+  color: var(--text);
 }
 .ui-sidebar__link[aria-current="page"] {
   color: var(--text);
@@ -454,8 +468,7 @@
   flex: none;
   color: var(--text-secondary);
 }
-.ui-sidebar__link[aria-current="page"] .ui-sidebar__icon,
-.ui-sidebar__link:hover .ui-sidebar__icon {
+.ui-sidebar__link[aria-current="page"] .ui-sidebar__icon {
   color: var(--text);
 }
 .ui-sidebar__icon > svg {
@@ -539,6 +552,8 @@
   font-weight: var(--weight-medium);
   line-height: 1;
   text-decoration: none;
+  user-select: none;
+  -webkit-user-select: none;
   transition: background-color 140ms ease, color 140ms ease;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -547,6 +562,10 @@
     color: var(--text);
     text-decoration: none;
   }
+}
+.ui-sidebar__space:not([aria-current]):active {
+  background: var(--nav-surface-active);
+  color: var(--text);
 }
 .ui-sidebar__space[aria-current] {
   background: var(--surface);
@@ -723,6 +742,8 @@
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
   line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
@@ -746,20 +767,12 @@
   outline-offset: 2px;
   z-index: 1;
 }
+.ui-theme-switch__choice { display: inline-flex; align-items: center; gap: var(--space-2); }
 .ui-theme-switch__label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ui-theme-switch--compact .ui-theme-switch__label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* ---------- Cmd+K Route Jump ---------- */
 .ui-jump {
   display: flex;
@@ -799,9 +812,11 @@
   text-decoration: none;
   min-width: 0;
 }
-.ui-jump__item:hover {
-  background: var(--surface-hover);
-  text-decoration: none;
+@media (hover: hover) and (pointer: fine) {
+  .ui-jump__item:hover {
+    background: var(--surface-hover);
+    text-decoration: none;
+  }
 }
 .ui-jump__item--active,
 .ui-jump__item[aria-selected="true"] {
@@ -867,6 +882,32 @@
     padding: 8px 14px;
   }
 }
+/* Short laptop viewports (768–820px tall): tighten sidebar rhythm so all Console links stay visible above the footer. */
+@media (max-height: 820px) {
+  .ui-sidebar:not(.ui-sidebar--drawer) {
+    gap: 8px;
+  }
+  .ui-sidebar:not(.ui-sidebar--drawer) .ui-sidebar__nav {
+    gap: 6px;
+  }
+  .ui-sidebar:not(.ui-sidebar--drawer) .ui-sidebar__heading {
+    padding: 4px 12px 2px;
+  }
+  .ui-sidebar:not(.ui-sidebar--drawer) .ui-sidebar__link {
+    min-height: 36px;
+  }
+  .ui-sidebar--collapsed .ui-sidebar__link {
+    height: 34px;
+    min-height: 34px;
+  }
+  .ui-sidebar--collapsed .ui-sidebar__controls {
+    gap: 6px;
+  }
+  .ui-sidebar--collapsed .ui-sidebar__footer {
+    gap: 6px;
+    padding-top: 6px;
+  }
+}
 @media (max-width: 600px) {
   .ui-shell {
     padding: 0;
@@ -876,17 +917,21 @@
     border: 0;
   }
   .ui-shell__main .ui-page {
-    padding: 20px 16px 40px;
+    padding: 20px 16px calc(40px + env(safe-area-inset-bottom, 0px));
   }
   .ui-topbar {
-    padding: 6px 12px;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px;
     gap: 6px;
   }
+  /* A phone's app bar: the workspace's name and the caret that says it opens a list, on no fill, so the switcher reads
+     as a menu and not as a second page button beside the crumb. The building mark gives way to the name. */
   .ui-topbar__actions .workspace-trigger {
     max-width: 9rem;
-    padding-inline: 8px;
+    padding-inline: 8px 6px;
+    border-color: transparent;
+    background: transparent;
   }
-  .ui-topbar__actions .workspace-trigger > svg {
+  .ui-topbar__actions .workspace-trigger > .workspace-trigger-building {
     display: none;
   }
   .ui-topbar__actions .workspace-trigger:has(.workspace-trigger-role) {

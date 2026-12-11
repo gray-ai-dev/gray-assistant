@@ -4,6 +4,10 @@ import rehypeSlug from 'rehype-slug';
 import remarkGfm from 'remark-gfm';
 import { ArrowLeft } from '../components/icons';
 import type { ArticleImage, ArticleLang, ArticleProps } from './Article';
+import { cx } from './cx';
+import { focusHeading } from './focus';
+import { OnThisPage, useSectionMark } from './OnThisPage';
+import { FixedLayer } from './popup';
 import { remarkDropComments } from './article-comments';
 import { CodeBlock, type CodeLanguage } from './Code';
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from './Data';
@@ -15,10 +19,12 @@ type Node = NonNullable<ExtraProps['node']>;
 type Child = Node['children'][number];
 
 /** The words the article itself adds, in its language. */
-const WORDS: Record<ArticleLang, { anchor: string; table: string }> = {
-  en: { anchor: 'Link to this section', table: 'Table' },
-  zh: { anchor: '本节链接', table: '表格' },
+const WORDS: Record<ArticleLang, { anchor: string; table: string; contents: string; top: string }> = {
+  en: { anchor: 'Link to this section', table: 'Table', contents: 'On this page', top: 'Back to top' },
+  zh: { anchor: '本节链接', table: '表格', contents: '本页内容', top: '回到顶部' },
 };
+
+type Outline = { id: string; label: string }[];
 
 const LANGUAGES: readonly CodeLanguage[] = ['bash', 'javascript', 'python', 'json', 'toml'];
 
@@ -56,21 +62,52 @@ function Figure({ image, alt }: { image: ArticleImage; alt: string }) {
   </figure>;
 }
 
-/** The article's page column: the row above the title (`back`, `tools`), then the text, or its shape while it loads. */
-export function ArticleView({ back, tools, markdown, loadingLabel = 'Loading the article', ...content }: ArticleProps) {
-  return <div className="ui-article-frame">
-    {(back || tools) && <div className="ui-article__bar">
-      {back && <a className="ui-article__back" href={back.href}><ArrowLeft size={15} aria-hidden="true" />{back.label}</a>}
-      {tools && <div className="ui-article__tools">{tools}</div>}
-    </div>}
-    {markdown == null ? <div className="ui-article ui-article--loading"><Skeleton lines={8} label={loadingLabel} /></div>
-      : <ArticleContent markdown={markdown} {...content} />}
+/** The article's page: the row above the title (`back`, `tools`), then the text, or its shape while it loads, and
+ *  `foot`; its sections listed beside it (`OnThisPage`) once it has two or more. */
+export function ArticleView({ back, tools, markdown, foot, loadingLabel = 'Loading the article', onSection, ...content }: ArticleProps) {
+  const [outline, setOutline] = useState<Outline>([]);
+  const [current, setCurrent] = useSectionMark(outline.map(item => item.id));
+  const words = WORDS[content.lang];
+  const listed = markdown != null && outline.length > 1;
+  const choose = (id: string, event: { preventDefault(): void }) => {
+    if (!onSection) return;
+    event.preventDefault();
+    document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    focusHeading(id);
+    setCurrent(id);
+    onSection(id);
+  };
+  return <div className={cx('ui-article-frame', listed && 'ui-article-frame--listed')}>
+    <div className="ui-article-frame__main">
+      {(back || tools) && <div className="ui-article__bar">
+        {back && <a className="ui-article__back" href={back.href}><ArrowLeft size={15} aria-hidden="true" />{back.label}</a>}
+        {tools && <div className="ui-article__tools">{tools}</div>}
+      </div>}
+      {markdown == null ? <div className="ui-article ui-article--loading"><Skeleton lines={8} label={loadingLabel} /></div>
+        : <ArticleContent markdown={markdown} onOutline={setOutline} {...content} />}
+      {foot && <div className="ui-article__foot">{foot}</div>}
+    </div>
+    {listed && <aside className="ui-article-frame__rail" lang={content.lang}><FixedLayer>
+      <OnThisPage label={words.contents} title={words.contents} topLabel={words.top} value={current} onSelect={choose}
+        items={outline.map(item => ({ value: item.id, label: item.label, href: content.headingHref?.(item.id) ?? `#${item.id}` }))} />
+    </FixedLayer></aside>}
   </div>;
 }
 
-function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref, section, onTitle }: Omit<ArticleProps, 'back' | 'tools' | 'loadingLabel'> & { markdown: string }) {
+function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref, section, onTitle, onOutline }: Omit<ArticleProps, 'back' | 'tools' | 'loadingLabel' | 'foot' | 'onSection'> & { markdown: string; onOutline: (outline: Outline) => void }) {
   const root = useRef<HTMLElement>(null);
   const words = WORDS[lang];
+
+  // The article's `##` sections, by their words without the link beside them, for the list beside the text.
+  useEffect(() => {
+    const headings = [...root.current?.querySelectorAll<HTMLElement>(':scope > h2[id]') ?? []];
+    const next = headings.map(heading => ({
+      id: heading.id,
+      label: [...heading.childNodes].filter(node => !(node instanceof Element && node.classList.contains('ui-article__anchor'))).map(node => node.textContent).join('').trim(),
+    })).filter(item => item.label);
+    onOutline(next);
+    return () => onOutline([]);
+  }, [markdown, onOutline]);
 
   useEffect(() => {
     const title = root.current?.querySelector('h1')?.textContent?.trim();
@@ -126,11 +163,11 @@ function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref
         return <CodeBlock className="ui-article__code" code={code ? textOf(code).replace(/\n$/, '') : ''} language={language} copy={false} />;
       },
       table: ({ node, children }) => {
-        // A column needs about 11rem before its sentences break every few words: a wider table scrolls in its frame.
+        // A column needs about 10rem before its sentences break every few words: a wider table scrolls in its frame.
         const headers = elements(elements(node, 'thead')[0], 'th').map(cell => textOf(cell).trim());
         const columns = headers.length;
         return <Table className={columns > 1 && !headers[0] ? 'ui-article__table ui-article__table--rows' : 'ui-article__table'} label={[words.table, headers.filter(Boolean).join(', ')].filter(Boolean).join(': ')}
-          minWidth={columns > 2 ? `${columns * 11}rem` : undefined}>{children}</Table>;
+          minWidth={columns > 2 ? `${columns * 10}rem` : undefined}>{children}</Table>;
       },
       thead: ({ children }) => <TableHead>{children}</TableHead>,
       tbody: ({ children }) => <TableBody>{children}</TableBody>,

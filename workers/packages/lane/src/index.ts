@@ -47,12 +47,17 @@ export {
   GRAY_LANE_TRANSLATION_V1_ID,
   GRAY_LANE_TRANSLATION_V2,
   GRAY_LANE_TRANSLATION_V2_ID,
+  GRAY_LANE_TRANSLATION_V3,
+  GRAY_LANE_TRANSLATION_V3_ID,
+  GRAY_LANE_TRANSLATION_V4,
+  GRAY_LANE_TRANSLATION_V4_ID,
   HEADER_DROPPED,
   geminiPathOf,
   isTranslatedApi,
   replayTranslated,
   translateDeclared,
   translatedForwarded,
+  translationPolicyForRequest,
   type TranslationEvents,
   type TranslationReplay,
   type TranslationSpec,
@@ -153,7 +158,19 @@ export {
   type LaneResponseRewriteRule,
   type StackRewritten,
 } from "./response-rewrites.ts";
-export { VIDEO_OBJECT_MAX_DEPTH, VIDEO_STATES, isHttpUrl, isVideoProviderId, readVideoObject, videoStateOf, type VideoObject, type VideoSeconds, type VideoState } from "./video-object.ts";
+export {
+  MAX_VIDEO_PROVIDER_ID_LENGTH,
+  VIDEO_OBJECT_MAX_DEPTH,
+  VIDEO_STATES,
+  isHttpUrl,
+  isVideoProviderId,
+  readVideoObject,
+  videoStateOf,
+  type VideoInputMediaUsage,
+  type VideoObject,
+  type VideoSeconds,
+  type VideoState,
+} from "./video-object.ts";
 export {
   applyDeclaredChanges,
   changeValueSha256,

@@ -2,14 +2,15 @@
 /* Select and combobox controls; part of the ui layer (see ui.css). */
 @layer ui {
 .select-field { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; }
-.select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; height: var(--control-height); padding: 0 12px; border: 1px solid var(--field-side, var(--control-border)); border-bottom-color: var(--control-border); border-radius: var(--radius); background: var(--control-bg); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); text-align: left; cursor: pointer; transition: border-color .15s, background-color .15s; }
-.select-trigger > svg { flex-shrink: 0; color: var(--muted); transition: transform 180ms var(--ease-out), color .15s; }
-.select-trigger[data-popup-open] > svg:last-child { transform: rotate(180deg); color: var(--text); }
+.select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; height: var(--control-height); padding: 0 12px; border: 1px solid var(--field-side, var(--control-border)); border-bottom-color: var(--field-edge, var(--control-border)); border-radius: var(--radius-field, var(--radius)); background: var(--control-bg); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); text-align: left; cursor: pointer; transition: border-color .15s, background-color .15s; }
+.select-trigger > svg { flex-shrink: 0; color: var(--text); transition: transform 180ms var(--ease-out), color .15s; }
+.select-trigger[data-popup-open] > svg:last-child { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .select-trigger > svg { transition: color .15s; } }
-@media (hover: hover) and (pointer: fine) { .select-trigger:where(:not(:disabled)):hover { border-color: var(--field-side, var(--text-secondary)); border-bottom-color: var(--text-secondary); background: var(--control-hover, var(--surface-subtle)); } }
-.select-trigger[data-popup-open], .select-trigger:focus-visible { border-color: var(--focus-color); outline: none; }
-.select-trigger:disabled { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--border); color: var(--muted); cursor: not-allowed; opacity: 1; }
-.select-trigger[aria-invalid="true"] { border-color: var(--red); }
+@media (hover: hover) and (pointer: fine) { .select-trigger:where(:not(:disabled)):hover { border-color: var(--field-side, var(--text-secondary)); border-bottom-color: var(--field-edge-hover, var(--text-secondary)); background: var(--control-hover, var(--surface-subtle)); } }
+.select-trigger[data-popup-open], .select-trigger:focus-visible { border-color: var(--focus-color); box-shadow: inset 0 0 0 1px var(--focus-color); outline: none; }
+.select-trigger:disabled { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--field-edge, var(--border)); color: var(--muted); cursor: not-allowed; opacity: 1; }
+.select-trigger[aria-invalid="true"] { border-color: var(--red); box-shadow: none; }
+.select-trigger:disabled > svg { color: var(--muted); }
 .select-value { min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
 .select-trigger:disabled .select-value { color: var(--muted); }
 .select-positioner { z-index: 250; max-width: calc(100vw - 16px); }

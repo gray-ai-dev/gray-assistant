@@ -61,7 +61,8 @@
 .ui-stat-group--cards > .ui-stat { position: relative; padding: var(--space-4) var(--space-5); border-radius: var(--radius); background: var(--surface); }
 /* Selectable stat cards: unselected on the quiet fill, the selected one on the card fill under a 4px brand-accent
    top rule (with an ink hairline in light mode, so the rule stays >= 3:1, WCAG 1.4.11). */
-.ui-stat--interactive { position: relative; width: 100%; align-items: flex-start; margin: 0; font: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 160ms ease; }
+.ui-stat--interactive { position: relative; width: 100%; align-items: flex-start; margin: 0; border: 0; font: inherit; text-align: start; user-select: none; -webkit-user-select: none; touch-action: manipulation; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 160ms ease, transform 140ms var(--ease-out); }
+.ui-stat--interactive:active { transform: scale(0.985); }
 .ui-stat-group--cards > .ui-stat--interactive { background: var(--surface-quiet, var(--surface-subtle)); }
 @media (hover: hover) and (pointer: fine) {
   .ui-stat-group--cards > .ui-stat--interactive:not(.ui-stat--selected):hover { background: color-mix(in srgb, var(--surface) 60%, transparent); }
@@ -71,7 +72,7 @@
 .ui-stat-group--cards > .ui-stat--selected { background: var(--surface); }
 .ui-stat__rule { position: absolute; top: 0; left: 0; right: 0; height: 4px; border-radius: var(--radius) var(--radius) 0 0; background: var(--accent-brand); box-shadow: inset 0 -1px 0 var(--accent-brand-border); pointer-events: none; }
 :root[data-theme="dark"] .ui-stat__rule { box-shadow: none; }
-@media (prefers-reduced-motion: reduce) { .ui-stat--interactive { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ui-stat--interactive { transition: none; } .ui-stat--interactive:active { transform: none; } }
 /* Two to a row leaves an odd card alone at the end; the first, the headline figure, takes the whole row instead. */
 @media (max-width: 30rem) { .ui-stat-group--cards > .ui-stat:first-child:nth-last-child(odd) { grid-column: 1 / -1; } }
 

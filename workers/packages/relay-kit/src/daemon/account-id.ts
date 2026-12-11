@@ -14,8 +14,8 @@
  * itself, which must be the account's id in Gray's panel, because the entry joins the panel's
  * accounts to sealed credentials by that id and the operator already gives Gray that id.
  */
-import { sha256 } from "@noble/hashes/sha2";
-import { bytesToHex } from "@noble/hashes/utils";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 
 /** The number of hex digits kept: 16 bytes, 128 bits. */
 export const LANE_ACCOUNT_ID_HEX_LENGTH = 32;

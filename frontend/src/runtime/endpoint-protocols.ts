@@ -1,4 +1,7 @@
 import { protocolModality, type Modality } from './media-price.ts';
+import { isEndpointOriginChange } from '../../../workers/packages/control/src/endpoint-origin.ts';
+
+export { isEndpointOriginChange };
 
 /** Every gray-control Protocol, by its serde name. */
 export type ProtocolId = 'open_ai_chat' | 'open_ai_responses' | 'anthropic_messages' | 'gemini' | 'system_one' | 'open_ai_embeddings' | 'rerank'
@@ -37,6 +40,20 @@ export function protocolGroups() {
 }
 export const isProtocolId = (value: unknown): value is ProtocolId => endpointProtocols.some(protocol => protocol.id === value);
 export const endpointProtocolLabel = (id: string) => endpointProtocols.find(protocol => protocol.id === id)?.label ?? id;
+/**
+ * Whether editing an endpoint from `original` to `edited` requires re-entering its upstream credential:
+ * true only for non-lane-relay endpoints whose base URL changes origin.
+ */
+export function endpointEditRequiresCredential(
+  original: { base_url: string; auth?: UpstreamAuth } | null,
+  edited: { base_url: string; auth?: UpstreamAuth },
+): boolean {
+  if (!original) return false;
+  if (original.auth === 'lane_relay' || edited.auth === 'lane_relay') return false;
+  if (!edited.base_url.trim()) return false;
+  return isEndpointOriginChange(original.base_url, edited.base_url);
+}
+
 /** A base URL Gray can call, or null while it is not one (still being typed, another scheme, a query or a user). */
 function parsedBase(baseUrl: string): URL | null {
   let url: URL;

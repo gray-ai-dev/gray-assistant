@@ -3,11 +3,11 @@
    is a segment that takes the keyboard; the calendar opens in a popover over dialogs and sheets. */
 @layer ui {
 .ui-date-field { min-width: 0; }
-.ui-date-field__group { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: var(--control-height); padding: 0 4px 0 12px; border: 1px solid var(--field-side, var(--control-border)); border-bottom-color: var(--control-border); border-radius: var(--radius); background: var(--control-bg); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); transition: border-color 120ms; }
-@media (hover: hover) and (pointer: fine) { .ui-date-field__group[data-hovered]:not([data-disabled]) { border-color: var(--field-side, var(--text-secondary)); border-bottom-color: var(--text-secondary); } }
-.ui-date-field__group[data-focus-within] { border-color: var(--focus-color); }
-.ui-date-field__group[data-invalid] { border-color: var(--red); }
-.ui-date-field__group[data-disabled] { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--border); color: var(--muted); cursor: not-allowed; }
+.ui-date-field__group { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: var(--control-height); padding: 0 4px 0 12px; border: 1px solid var(--field-side, var(--control-border)); border-bottom-color: var(--field-edge, var(--control-border)); border-radius: var(--radius-field, var(--radius)); background: var(--control-bg); color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); transition: border-color 120ms; }
+@media (hover: hover) and (pointer: fine) { .ui-date-field__group[data-hovered]:not([data-disabled]) { border-color: var(--field-side, var(--text-secondary)); border-bottom-color: var(--field-edge-hover, var(--text-secondary)); } }
+.ui-date-field__group[data-focus-within] { border-color: var(--focus-color); box-shadow: inset 0 0 0 1px var(--focus-color); }
+.ui-date-field__group[data-invalid] { border-color: var(--red); box-shadow: none; }
+.ui-date-field__group[data-disabled] { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--field-edge, var(--border)); color: var(--muted); cursor: not-allowed; }
 .ui-date-field__input { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; overflow: hidden; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ui-date-field__segment { padding: 0 1px; border-radius: 3px; outline: none; caret-color: transparent; }
 .ui-date-field__segment[data-type="literal"] { color: var(--muted); }

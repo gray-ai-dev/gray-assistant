@@ -52,7 +52,13 @@ export type RelayKitErrorCode =
   /** The two RPC endpoints answered the same question differently. */
   | "chain_disagreement"
   /** The two endpoints' latest blocks are too far apart, or the block both have is too old, to read the chain as it is now. */
-  | "chain_stale";
+  | "chain_stale"
+  /** A chain transaction was broadcast (or attempted), but the two RPC endpoints have not agreed on the target state at the latest block. */
+  | "chain_unconfirmed"
+  /** The two RPC endpoints agree the target state is active at the latest block, but the command exited before both agreed at the finalized block. */
+  | "chain_head_agreed_not_finalized"
+  /** The command was interrupted by a signal (SIGINT / SIGTERM) before anything was broadcast. */
+  | "interrupted";
 
 /** An error the CLI prints as `gray-assistant: <code>[: <detail>]`, never with a secret in it. */
 export class RelayKitError extends Error {
@@ -73,7 +79,11 @@ export function isRelayKitError(error: unknown): error is RelayKitError {
   return error instanceof RelayKitError;
 }
 
-/** The exit code a `RelayKitError` maps to: usage and I/O are 2, every refusal is 1. */
+/** The exit code a `RelayKitError` maps to: usage and I/O are 2, unconfirmed chain broadcast is 3, head-agreed before finality is 4, pre-broadcast interrupt is 130, every other refusal is 1. */
 export function exitCodeFor(error: RelayKitError): number {
-  return error.code === "usage" || error.code === "io" ? 2 : 1;
+  if (error.code === "usage" || error.code === "io") return 2;
+  if (error.code === "chain_unconfirmed") return 3;
+  if (error.code === "chain_head_agreed_not_finalized") return 4;
+  if (error.code === "interrupted") return 130;
+  return 1;
 }

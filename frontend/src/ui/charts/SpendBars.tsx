@@ -16,6 +16,8 @@ export const SPEND_BARS_LABELS = {
   unusualRow: '(unusual)',
   dayColumn: 'Day',
   amountColumn: 'Spend',
+  previousColumn: 'Previous period',
+  tooltipPrevious: (amount: string) => `Previous period ${amount}`,
   fallbackTitle: 'Spend per day',
   empty: 'No spend data for this period.',
   tooltipWithTypical: (amount: string, timesTypical: string) => `${amount} · ${timesTypical}× typical`,
@@ -59,8 +61,8 @@ function makeMoneyFormatter(currency: string): (value: number) => string {
 }
 
 /**
- * Daily spend bar chart with optional previous-period overlay, dynamic X-axis ticks for any series length (`n >= 0`),
- * clamped hover and keyboard-scrub tooltip, accessible hidden `ChartDataTable`, and WCAG >= 3:1 bar contrast.
+ * Daily spend bar chart with the previous period as a dot on a stem per day, dynamic X-axis ticks for any series length
+ * (`n >= 0`), clamped hover and keyboard-scrub tooltip, accessible hidden `ChartDataTable`, and WCAG >= 3:1 bar contrast.
  */
 export function SpendBars({
   data,
@@ -162,20 +164,24 @@ export function SpendBars({
   };
 
   const titleText = wordsOf(title) || L.fallbackTitle;
+  // Nothing spent in this period or the one before: said in words, not drawn as a row of empty bars.
+  const allZero = !layout.empty && layout.maxValue <= 0 && !layout.bars.some(bar => (bar.previous ?? 0) > 0);
   const tableData = useMemo(() => ({
     caption: titleText,
-    columns: [L.dayColumn, L.amountColumn] as const,
+    columns: layout.hasPrevious ? [L.dayColumn, L.amountColumn, L.previousColumn] : [L.dayColumn, L.amountColumn],
     rows: layout.bars.map(bar => [
       `${formatDayShort(bar.date)}${bar.unusual ? ` ${L.unusualRow}` : ''}`,
       format(bar.value),
-    ] as const),
-  }), [titleText, L.dayColumn, L.amountColumn, L.unusualRow, layout.bars, format]);
+      ...(layout.hasPrevious ? [bar.previous == null ? '—' : format(bar.previous)] : []),
+    ]),
+  }), [titleText, L.dayColumn, L.amountColumn, L.previousColumn, L.unusualRow, layout.bars, layout.hasPrevious, format]);
 
   const tooltipLabel = shownBar ? `${formatDayShort(shownBar.date)}${shownBar.unusual ? ` · ${L.unusualTag}` : ''}` : '';
   const ratio = shownBar ? typicalRatio(shownBar.value, layout.typical) : null;
   const tooltipValue = shownBar
     ? (ratio != null ? L.tooltipWithTypical(format(shownBar.value), ratio.toFixed(1)) : format(shownBar.value))
     : '';
+  const tooltipDetail = shownBar && compare && shownBar.previous != null ? L.tooltipPrevious(format(shownBar.previous)) : undefined;
   const tooltipLeft = shownBar
     ? placeTooltipBeside(shownBar.centerX - (layout.scrolls ? scrollLeft : 0), shownBar.width / 2, tipWidth, viewWidth, 12, 4)
     : 0;
@@ -190,9 +196,9 @@ export function SpendBars({
     ...(layout.validUnusualIndex != null ? [{ label: L.unusualDay, swatch: 'accent' as const }] : []),
   ];
 
-  const ariaSummary = layout.empty
+  const ariaSummary = layout.empty || allZero
     ? L.summaryEmpty(titleText)
-    : `${L.summary(titleText, format(layout.typical))}${shownBar ? ` Selected: ${tooltipLabel}, ${tooltipValue}.` : ''}`;
+    : `${L.summary(titleText, format(layout.typical))}${shownBar ? ` Selected: ${tooltipLabel}, ${tooltipValue}${tooltipDetail ? `, ${tooltipDetail}` : ''}.` : ''}`;
 
   return (
     <ChartCard
@@ -204,7 +210,7 @@ export function SpendBars({
       className={cx('ui-spend-bars', className)}
     >
       {lead}
-      {layout.empty ? (
+      {layout.empty || allZero ? (
         <div className="ui-charts-empty" role="status">{L.empty}</div>
       ) : (
         <div className="ui-spend-bars__frame">
@@ -243,7 +249,9 @@ export function SpendBars({
                           className={cx('ui-spend-bars__bar', bar.unusual && 'ui-spend-bars__bar--unusual')}
                           style={{ height: bar.height }}
                         />
-                        {compare && bar.previousHeight != null && bar.previousHeight > 0 && (
+                        {/* The previous period's day: a dot at its value on a thin stem from the axis, so it reads
+                            whether it was higher or lower than this day's bar. */}
+                        {compare && bar.previousHeight != null && (
                           <span
                             className="ui-spend-bars__prev"
                             style={{ height: bar.previousHeight }}
@@ -272,13 +280,13 @@ export function SpendBars({
           </div>
           {tooltipVisible && shownBar && (
             <div ref={tipRef} className="ui-spend-bars__tooltip" style={{ left: tooltipLeft }}>
-              <ChartTooltip accent={shownBar.unusual} label={tooltipLabel} value={tooltipValue} />
+              <ChartTooltip accent={shownBar.unusual} label={tooltipLabel} value={tooltipValue} detail={tooltipDetail} />
             </div>
           )}
         </div>
       )}
-      {layout.scrolls && <p className="ui-spend-bars__hint">{L.swipeHint}</p>}
-      {!layout.empty && (
+      {layout.scrolls && !allZero && <p className="ui-spend-bars__hint">{L.swipeHint}</p>}
+      {!layout.empty && !allZero && (
         <div className="ui-spend-bars__foot">
           <ChartLegend items={legendItems} />
           {layout.hasPrevious && (

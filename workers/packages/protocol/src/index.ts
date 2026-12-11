@@ -111,21 +111,36 @@ export {
   structured,
 } from "./request.ts";
 export {
+  type DisconnectSettlementAction,
+  type DisconnectSettlementInput,
   type OutputLimit,
+  type PartialProducedUsage,
   type Settlement,
   SseFrames,
   StreamObserver,
   bufferedSettlement,
   carriesContent,
   carriesFinalUsage,
+  checkOutputLimit,
+  disconnectSettlementDecision,
+  extractAnthropicMessageStartInputUsage,
   isTerminalEvent,
   keepAlive,
   keepAliveFrame,
+  protocolDefinesCumulativeMidStreamOutput,
   streamSettlement,
 } from "./relay.ts";
 export {
+  UTF8_BYTES_PER_TOKEN,
+  buildNativeUsageObject,
+  clampTokensToBound,
+  countCanonicalRequestInputTokens,
+  tokensFromUtf8Bytes,
+} from "./token-count.ts";
+export {
   type BodyLayout,
   type LayoutListener,
+  type LocateMembersOptions,
   type MemberSpan,
   OPENAI_LINKING_FIELDS,
   Overlay,
@@ -171,6 +186,7 @@ export { KEPT_STRING_UNITS, SCAN_KEY_ENTRY_BYTES, STRING_BUFFER_BYTES, type Scan
 export { AnswerProjection, type AnswerProjectionOptions, type KeepRule, PROJECTION_NODE_BYTES, type PathKey, type ProjectionObserver, keepRule, keptString } from "./answer-projection.ts";
 export { jsonHeapBytes, stringHeapBytes } from "./heap.ts";
 export {
+  type NamespacedToolName,
   type ResponseContext,
   type TranslatedRequest,
   type TranslationCode,
@@ -182,9 +198,14 @@ export {
   applyOutputCap,
   checkRequest,
   errorFrame as translationErrorFrame,
+  flattenNamespacedTool,
+  hasGeminiModelFunctionResponse,
+  hasResponsesV4Features,
   scrubNative,
   toolCallIdInner,
   translateRequest,
+  translateRequestV2,
+  translateRequestV3,
   translateResponse,
 } from "./translate/index.ts";
 export { applyOutputCapV1, translateRequestV1, type TranslatedRequestV1 } from "./translate-v1/index.ts";

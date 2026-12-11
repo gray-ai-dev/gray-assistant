@@ -51,6 +51,7 @@ export {
   guardianTypedData,
   pairingGuardianJson,
   pairingGuardianPart,
+  signedActionFromWire,
   signedActionJson,
   signedActionSigner,
   signGuardianAction,
@@ -59,6 +60,7 @@ export {
   type PairingApproval,
   type PairingGuardianPart,
   type SignedGuardianAction,
+  type SignedGuardianActionWire,
 } from "./guardian.ts";
 export {
   PROPOSALS_SCHEMA,

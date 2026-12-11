@@ -45,7 +45,7 @@ import {
   type StackIdentity,
 } from "@gray/lane-verify";
 import { bytesToHex, hexBytes, randomBytes, utf8Bytes, utf8Text } from "@gray/relay-connector";
-import { sha256, sha512 } from "@noble/hashes/sha2";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { decodeBase64, encodeBase64 } from "../base64.ts";
 import { RelayKitError } from "../errors.ts";
 import { laneBindingChecks, type LaneBinding } from "../lane-binding.ts";

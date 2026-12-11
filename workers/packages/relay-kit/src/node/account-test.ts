@@ -3,7 +3,7 @@
  * `gray-assistant accounts test <account> [--model <id>]` offers what the panel offers. Gray queues the test and its VM
  * calls the vendor with the account's credential, identity and proxy and a few tokens. A passing test ends the tested
  * model's rests (a hold or cool of that model a test clears) and the account-wide ones, never another model's, so an
- * account held on one model is lifted by a test of that model (Roteo, 2026-11-19: held on its second model).
+ * account held on one model is lifted by a test of that model.
  *
  * `POST <stack.report_origin>/v1/lane-stack/account-test` with `{"request": {"relay_id", "issued_ms", "nonce",
  * "account_id", "model"? | "test_id"?}, "signature": "<128 hex>"}`: the relay key's Ed25519 over

@@ -7,7 +7,8 @@ import './stacked-table.css';
 /** A `Table` whose rows become labelled cards on phones instead of scrolling
  *  sideways, so every column of a row stays in view. Give each `TableCell` a
  *  `data-label` with its column name; the first cell and an `actions` cell take
- *  the full card width, a `menu` cell sits in the card's top corner. Do not set `minWidth`.
+ *  the full card width, a `menu` cell sits in the card's top corner. Mark the cell that names the record
+ *  (`heading` on `TableCell`) and the card shows it as its title, without a label. Do not set `minWidth`.
  *  A column whose header defines it (`title` on `TableHeaderCell` or `SortableHeaderCell`)
  *  has each card's label open the same definition (an `InfoTip`), so the definition is
  *  written once, in the header. One header row, a cell per column.

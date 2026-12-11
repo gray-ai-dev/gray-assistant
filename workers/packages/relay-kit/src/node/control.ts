@@ -18,7 +18,7 @@
  * in the older file are ignored (the daemon reads control.json first, and its next state write emits
  * only the two current members).
  */
-import { EMPTY_DAEMON_CONTROL, withAcceptedRelease, withPairingAcceptances, withPaused, withRejectedRelease, withStackImage, withStackInstance, withoutRejectedRelease } from "../daemon/control.ts";
+import { EMPTY_DAEMON_CONTROL, withAcceptedRelease, withConfirmedStackImage, withPairingAcceptances, withPaused, withRejectedRelease, withStackImage, withStackInstance, withoutRejectedRelease } from "../daemon/control.ts";
 import { RelayKitError } from "../errors.ts";
 import { acquireControlLock, controlLockFile, type ControlLockOptions } from "./control-lock.ts";
 import { createFileControlStore, inspectControlFile } from "./daemon/control-file.ts";
@@ -162,4 +162,13 @@ export async function setStackImageState(controlFile: string, stateFile: string,
  */
 export async function setStackInstanceState(controlFile: string, stateFile: string, instance: DaemonStackInstance | null, options: ControlCommandOptions = {}): Promise<ControlView> {
   return withControlLock(controlFile, stateFile, options, (control) => withStackInstance(control, instance));
+}
+
+/**
+ * P0-16: persist the operator's explicit image confirmation (`gray-assistant stack images confirm <image>`) in
+ * writable `control.json` beside `state_file` (never writing back to `:ro` `gray-assistant.jsonc`).
+ */
+export async function confirmStackImageState(controlFile: string, stateFile: string, image: string, options: ControlCommandOptions = {}): Promise<ControlView> {
+  const confirmedAtMs = options.nowMs ?? Date.now();
+  return withControlLock(controlFile, stateFile, options, (control) => withConfirmedStackImage(control, image, confirmedAtMs));
 }

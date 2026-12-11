@@ -1,15 +1,21 @@
 import type { ReactNode } from 'react';
 import { Toaster, toast as sonner } from 'sonner';
 import { CheckCircle, Info, WarningCircle, X, XCircle } from '../components/icons';
+import { usePhone } from './phone';
 import './toast.css';
 
 /**
  * The stack `toast` adds to, mounted once by `UiProvider`. Sonner's stacking, expand on hover and focus, swipe to
  * dismiss, motion, polite live region and Alt+T shortcut are as shipped; the design system only skins it, through
  * Sonner's own `classNames` on unstyled toasts. The region is named for what it holds: results of the user's actions.
+ *
+ * On phones (`usePhone()`, <= 600px) toasts appear at `top-center` below the sticky `TopBar` (`--appbar-height`)
+ * instead of `bottom-right` so neither header controls nor lower action buttons / sheet footers are covered.
  */
 export function ToastRegion() {
-  return <Toaster position="bottom-right" gap={10} visibleToasts={4} closeButton containerAriaLabel="Action results"
+  const phone = usePhone();
+  return <Toaster position={phone ? 'top-center' : 'bottom-right'} gap={10} visibleToasts={4} closeButton containerAriaLabel="Action results"
+    mobileOffset={{ top: 'calc(var(--appbar-height, 0px) + 12px)', right: 16, left: 16 }}
     icons={{ success: <CheckCircle size={18} aria-hidden="true" />, info: <Info size={18} aria-hidden="true" />, warning: <WarningCircle size={18} aria-hidden="true" />, error: <XCircle size={18} aria-hidden="true" />, close: <X size={14} aria-hidden="true" /> }}
     toastOptions={{ unstyled: true, classNames: { toast: 'ui-toast', content: 'ui-toast__content', title: 'ui-toast__title', description: 'ui-toast__description', icon: 'ui-toast__icon', closeButton: 'ui-toast__close', actionButton: 'ui-toast__action' } }} />;
 }

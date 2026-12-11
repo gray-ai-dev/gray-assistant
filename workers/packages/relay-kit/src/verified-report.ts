@@ -28,16 +28,22 @@ import { bytesToLowerHex, parseAttestationReportText, reportDataSlot, verifyRepo
 import { get, isObject, parseStrict, toJsonString, type Json, type JsonObject } from "@gray/json";
 import { sha256Hex } from "@gray/lane";
 import {
+  DSTACK_RUNTIME_EVENT_TYPE,
   DSTACK_V1_ATTESTATION_FORMAT,
+  PRELAUNCH_SEALED_EVENT,
+  RELAY_IMAGE_EVENT,
+  STACK_IDENTITY_EVENT,
   decodeDstackV1AttestationHex,
+  isRelayDesignationClaim,
   measurementsFromEvidence,
+  verifyStackBoot,
   type DstackV1Attestation,
 } from "@gray/lane-verify";
 import { isLowerHex, utf8Bytes } from "@gray/relay-connector";
 import { z } from "zod";
 import { VERIFIED_REPORT_API_VERSION } from "./endpoints.ts";
 import { RelayKitError } from "./errors.ts";
-import { PEER_TUNNEL_PATH, tunnelOriginFromUrl } from "./lane-origin.ts";
+import { PEER_TUNNEL_PATH, tunnelOriginFromUrl, tunnelOriginOf } from "./lane-origin.ts";
 import { osImageDecisionWithoutRegistry } from "./daemon/releases.ts";
 import { APP_ID_PATTERN, KMS_CA_PUBKEY_PATTERN, isLaneBinding, laneBindingChecks, type LaneBinding } from "./lane-binding.ts";
 
@@ -455,6 +461,147 @@ export function checkVerifiedReport(file: VerifiedReportFile, options: CheckVeri
   }
   if (options.requireProductionOsImage === true) checkRecordedOsImage(file);
   return { file, report: checked.report, binding: checked.binding };
+}
+
+const ZERO_APP_ID = "0".repeat(40);
+const STACK_EVENT_NAMES: readonly string[] = [STACK_IDENTITY_EVENT, RELAY_IMAGE_EVENT, PRELAUNCH_SEALED_EVENT];
+
+/** What `verifySealedReportBinding` proves about a checked report before credential sealing. */
+export interface VerifiedSealBinding {
+  /** The 20-byte dstack app id (40 lower hex) measured in RTMR3 (the relay's contract address in phase 2). */
+  readonly appId: string;
+  /** The KMS root CA public key (182 lower hex) measured in RTMR3. */
+  readonly kmsCaPubkey: string;
+  /** The measured compose hash (64 lower hex), or null for an explicitly accepted unpinned report. */
+  readonly composeHash: string | null;
+  /** The measured OS image hash (64 lower hex), or null for an explicitly accepted unpinned report. */
+  readonly osImageHash: string | null;
+  /** The relay-signed image reference measured in RTMR3 for a deployment lane, or null for a default-layout lane. */
+  readonly relayImage: string | null;
+}
+
+export interface VerifySealBindingOptions {
+  /** The relay id the credentials are being sealed for. */
+  readonly relayId: string;
+  /** The lower-case hex Ed25519 public key of the signing key (`--key`). */
+  readonly relayPublicKeyHex: string;
+  /** When set (online `--config`), the report's measured `app-id` must equal this contract address (`0x<40 hex>` or `<40 hex>`). */
+  readonly expectedContract?: string;
+  /** When set (online `--config`), the report's measured `key-provider` KMS CA must equal this key. */
+  readonly expectedKmsCaPubkey?: string;
+  /** Require a sealed relay-stack boot (`gray-stack-identity`, `gray-relay-image`, `gray-prelaunch-sealed`). */
+  readonly requireStackBoot?: boolean;
+  /** Require a phase-2 designation claim (`gray-relay-image` v2) rather than a phase-1 token claim. */
+  readonly requirePhase2Designation?: boolean;
+  /** When set (online `--config` with `stack`), the measured relay image must be in this allowlist. */
+  readonly allowedImages?: readonly string[];
+}
+
+/**
+ * Verify the contract (instance) and image bindings recorded inside a checked attestation report
+ * before sealing credentials (`credentials seal`, `credentials push-token`, and library sealing).
+ *
+ * Runs completely offline from the report's own quote-bound event log (`report_text`):
+ * - requires a non-zero measured `app-id` and `kms` `key-provider` matching the report's expected instance
+ *   (and the configured contract / KMS CA when `--config` is passed);
+ * - holds a tunnel origin's relay id to `relayId`;
+ * - whenever the event log carries relay-stack events (or `requireStackBoot` is set), verifies the
+ *   sealed boot structure and the relay's Ed25519 signature over `gray-relay-image` against `relayPublicKeyHex`,
+ *   holds `gray-stack-identity` to `relayId` and `relayPublicKeyHex`, and rejects empty-slot, unsealed,
+ *   forged or unlisted boots.
+ */
+export async function verifySealedReportBinding(checked: CheckedVerifiedReport, options: VerifySealBindingOptions): Promise<VerifiedSealBinding> {
+  const expectedInstance = checked.file.expectedInstance;
+  if (expectedInstance === undefined || !isLaneBinding(expectedInstance)) {
+    throw new RelayKitError("report_unverified", "the verified report names no expected contract/app id and KMS CA public key; run attest again");
+  }
+  if (expectedInstance.appId === ZERO_APP_ID) {
+    throw new RelayKitError("report_unverified", "the verified report's app id is all zeros; attest against your contract/app id first");
+  }
+  const tunnel = tunnelOriginOf(checked.file.origin);
+  if (tunnel !== null && tunnel.relayId !== options.relayId) {
+    throw new RelayKitError("report_origin_mismatch", `the verified report's tunnel origin names relay ${tunnel.relayId}, not ${options.relayId}`);
+  }
+  const attestation = isObject(checked.report) && isObject(checked.report.attestation) ? checked.report.attestation : null;
+  const evidence = attestation !== null && isObject(attestation.evidence) ? attestation.evidence : null;
+  if (attestation === null || evidence === null) {
+    throw new RelayKitError("report_tampered", "the verified report carries no attestation evidence");
+  }
+  const checks: ReportCheck[] = [];
+  const effective = resolveRecordEvidence(checked.report, evidence, checks);
+  if (effective === null) {
+    throw new RelayKitError("report_tampered", "the verified report's attestation evidence cannot be resolved");
+  }
+  const measured = measurementsFromEvidence(effective);
+  if (!measured.ok) {
+    throw new RelayKitError("report_tampered", "the verified report's event log cannot be replayed");
+  }
+  const dstack = measured.measurements;
+  if (dstack.appId === null || dstack.appId !== expectedInstance.appId) {
+    throw new RelayKitError("report_tampered", "the verified report's measured app-id does not match expected_app_id");
+  }
+  if (dstack.keyProvider === null || dstack.keyProvider.name !== "kms" || dstack.keyProvider.id !== expectedInstance.kmsCaPubkey) {
+    throw new RelayKitError("report_tampered", "the verified report's measured KMS key provider does not match expected_kms_ca_pubkey");
+  }
+  if (options.expectedContract !== undefined) {
+    const wantedAppId = options.expectedContract.toLowerCase().replace(/^0x/, "");
+    if (!APP_ID_PATTERN.test(wantedAppId)) {
+      throw new RelayKitError("usage", `invalid contract address ${options.expectedContract}`);
+    }
+    if (dstack.appId !== wantedAppId) {
+      throw new RelayKitError("chain_refused", `the verified report's app-id ${dstack.appId} does not match chain.contract ${options.expectedContract}`);
+    }
+  }
+  if (options.expectedKmsCaPubkey !== undefined && dstack.keyProvider.id !== options.expectedKmsCaPubkey) {
+    throw new RelayKitError("report_unverified", "the verified report's KMS CA public key does not match this deployment's expected KMS");
+  }
+
+  const hasStackEvents = dstack.events.some(
+    (event) => event.imr === 3 && event.event_type === DSTACK_RUNTIME_EVENT_TYPE && STACK_EVENT_NAMES.includes(event.event),
+  );
+  let relayImage: string | null = null;
+  if (hasStackEvents) {
+    const boot = await verifyStackBoot(dstack.events);
+    if (!boot.ok) {
+      throw new RelayKitError("report_unverified", `stack_boot: ${boot.code}: ${boot.message}`);
+    }
+    if (boot.facts === null) {
+      throw new RelayKitError("report_unverified", "stack_boot: missing deployment boot events");
+    }
+    if (boot.facts.phase === "empty_slot") {
+      throw new RelayKitError("report_unverified", "stack_boot: the VM runs the empty slot (no relay image); use gray-assistant deliver");
+    }
+    if (boot.facts.phase !== "sealed") {
+      throw new RelayKitError("report_unverified", "stack_boot: the report was taken before pre-launch sealed the boot");
+    }
+    if (boot.facts.identity.relayId !== options.relayId) {
+      throw new RelayKitError("report_unverified", `stack_identity_mismatch: the report serves relay ${boot.facts.identity.relayId}, not ${options.relayId}`);
+    }
+    if (boot.facts.identity.publicKey !== options.relayPublicKeyHex) {
+      throw new RelayKitError("report_unverified", "stack_identity_mismatch: the report's measured deployment key does not match --key");
+    }
+    const savedStackCheck = checked.file.verification.checks.find((entry) => entry.id === "stack_boot");
+    if (savedStackCheck !== undefined && savedStackCheck.status !== "pass") {
+      throw new RelayKitError("report_tampered", "the verified report's stack_boot check did not pass");
+    }
+    if (options.requirePhase2Designation === true && !isRelayDesignationClaim(boot.facts.image)) {
+      throw new RelayKitError("report_unverified", "stack_boot_phase1: the report is a phase-1 boot, not a phase-2 designation");
+    }
+    relayImage = boot.facts.image.image;
+    if (options.allowedImages !== undefined && !options.allowedImages.includes(relayImage)) {
+      throw new RelayKitError("report_unverified", `relay_image_unlisted: the report's image ${relayImage} is not in stack.relay_images`);
+    }
+  } else if (options.requireStackBoot === true) {
+    throw new RelayKitError("report_unverified", "stack_boot_missing: the verified report measured no deployment identity or relay image");
+  }
+
+  return {
+    appId: dstack.appId,
+    kmsCaPubkey: dstack.keyProvider.id,
+    composeHash: checked.file.verification.composeHash,
+    osImageHash: checked.file.verification.osImageHash,
+    relayImage,
+  };
 }
 
 /**

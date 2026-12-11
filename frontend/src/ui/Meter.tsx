@@ -1,5 +1,7 @@
+import type { CSSProperties, ReactNode } from 'react';
 import { Meter as BaseMeter } from '@cloudflare/kumo/primitives/meter';
 import { cx } from './cx';
+import { computeShareBar, computeUsageMeter, type UsageMeterTone } from './money-meter';
 import './meter.css';
 
 /**
@@ -32,8 +34,12 @@ export type UsageMeterProps = {
   used: number;
   /** Budget or quota ceiling. */
   limit: number;
+  /** Optional visible title placed beside the readout (e.g. `'Used today'`). */
+  title?: ReactNode;
   /** Accessible name for the meter; defaults to `"<percent>% of limit"`. */
   label?: string;
+  /** Optional explicit `aria-valuetext`; defaults to `"<readout> (<percent>%)"`. */
+  valueText?: string;
   /** Currency code for money formatting (defaults to `'USD'`). Ignored when `formatValue` or `unit` is set. */
   currency?: string;
   /** Optional billing/quota period appended after the limit, e.g. `'mo'` or `'day'`. */
@@ -49,27 +55,9 @@ export type UsageMeterProps = {
   /** Optional maximum width for the meter bar, e.g. `252` or `'100%'`. */
   width?: number | string;
   /** Fill tone; defaults to `'accent'` (switches to `'danger'` automatically when `used > limit`). */
-  tone?: 'accent' | 'strong' | 'danger';
+  tone?: UsageMeterTone;
   className?: string;
 };
-
-function formatCurrencyAmount(value: number, currency: string, wholeLimit: boolean): string {
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: wholeLimit ? 0 : 2,
-      maximumFractionDigits: wholeLimit ? 0 : 2,
-    }).format(value);
-  } catch {
-    return `${value.toLocaleString('en-US', { minimumFractionDigits: wholeLimit ? 0 : 2, maximumFractionDigits: wholeLimit ? 0 : 2 })} ${currency}`;
-  }
-}
-
-function formatUnitAmount(value: number, unit: string): string {
-  const digits = Number.isInteger(value) ? 0 : 2;
-  return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: digits }).format(value)} ${unit}`;
-}
 
 /**
  * Currency or generic-unit usage readout paired with an 8px `role="meter"` progress bar.
@@ -79,7 +67,9 @@ function formatUnitAmount(value: number, unit: string): string {
 export function UsageMeter({
   used,
   limit,
+  title,
   label,
+  valueText,
   currency = 'USD',
   period,
   unit,
@@ -90,51 +80,82 @@ export function UsageMeter({
   tone,
   className,
 }: UsageMeterProps) {
-  const safeUsed = Number.isFinite(used) ? Math.max(0, used) : 0;
-  const safeLimit = Number.isFinite(limit) ? Math.max(0, limit) : 0;
-  const ariaMax = safeLimit > 0 ? safeLimit : 1;
-  const clampedValue = safeLimit > 0 ? Math.min(safeUsed, safeLimit) : 0;
-  const percent = safeLimit > 0 ? Math.round((safeUsed / safeLimit) * 100) : 0;
-  const over = safeLimit > 0 && safeUsed > safeLimit;
-  const resolvedTone = tone ?? (over ? 'danger' : 'accent');
+  const computed = computeUsageMeter({
+    used,
+    limit,
+    label,
+    valueText,
+    currency,
+    period,
+    unit,
+    formatValue,
+    formatLimit,
+    ofLabel,
+    tone,
+  });
 
-  const usedText = formatValue
-    ? formatValue(safeUsed)
-    : unit
-      ? new Intl.NumberFormat('en-US', { maximumFractionDigits: Number.isInteger(safeUsed) ? 0 : 2 }).format(safeUsed)
-      : formatCurrencyAmount(safeUsed, currency, false);
-  const limitText = formatLimit
-    ? formatLimit(safeLimit)
-    : formatValue
-      ? formatValue(safeLimit)
-      : unit
-        ? formatUnitAmount(safeLimit, unit)
-        : formatCurrencyAmount(safeLimit, currency, Number.isInteger(safeLimit));
-  const suffix = period ? ` / ${period}` : '';
-  const readoutText = `${usedText}${ofLabel}${limitText}${suffix}`;
+  const readout = (
+    <div className="ui-usage-meter__readout">
+      <span className="ui-usage-meter__used">{computed.usedText}</span>
+      <span className="ui-usage-meter__of">{ofLabel}{computed.limitText}{computed.suffix}</span>
+    </div>
+  );
 
   return (
     <div
-      className={cx('ui-usage-meter', over && 'ui-usage-meter--over', className)}
-      style={width != null ? { maxWidth: typeof width === 'number' ? `${width}px` : width } : undefined}
+      className={cx('ui-usage-meter', computed.over && 'ui-usage-meter--over', className)}
+      style={width != null ? ({ '--usage-meter-width': typeof width === 'number' ? `${width}px` : width } as CSSProperties) : undefined}
     >
-      <div className="ui-usage-meter__readout">
-        <span className="ui-usage-meter__used">{usedText}</span>
-        <span className="ui-usage-meter__of">{ofLabel}{limitText}{suffix}</span>
-      </div>
+      {title != null ? (
+        <div className="ui-usage-meter__header">
+          <span className="ui-usage-meter__title">{title}</span>
+          {readout}
+        </div>
+      ) : readout}
       <BaseMeter.Root
         className="ui-usage-meter__meter"
-        value={clampedValue}
+        value={computed.clampedValue}
         min={0}
-        max={ariaMax}
-        aria-label={label ?? `${percent}% of limit`}
-        aria-valuetext={`${readoutText} (${percent}%)`}
-        data-tone={resolvedTone}
+        max={computed.ariaMax}
+        aria-label={computed.ariaLabel}
+        aria-valuetext={computed.ariaValueText}
+        data-tone={computed.resolvedTone}
       >
         <BaseMeter.Track className="ui-usage-meter__track">
           <BaseMeter.Indicator className="ui-usage-meter__fill" />
         </BaseMeter.Track>
       </BaseMeter.Root>
     </div>
+  );
+}
+
+export type ShareBarProps = {
+  /** Fraction in `[0, 1]` (clamped safely for negative, >1, or NaN values). */
+  share: number;
+  /** Accessible name for the share meter (defaults to `"<valueText> share"`). */
+  label?: string;
+  /** Optional formatted percentage text (defaults to rounded whole percent, e.g. `"35%"`). */
+  valueText?: string;
+  className?: string;
+};
+
+/** Compact inline horizontal proportion bar with clamped width, WCAG >= 3:1 borders, and tabular percentage readout. */
+export function ShareBar({ share, label, valueText, className }: ShareBarProps) {
+  const { widthPercent, percent } = computeShareBar(share);
+  const text = valueText ?? `${percent}%`;
+  return (
+    <BaseMeter.Root
+      className={cx('ui-share-bar', className)}
+      value={widthPercent}
+      min={0}
+      max={100}
+      aria-label={label ?? `${text} share`}
+      aria-valuetext={text}
+    >
+      <BaseMeter.Track className="ui-share-bar__track" aria-hidden="true">
+        <BaseMeter.Indicator className="ui-share-bar__fill" />
+      </BaseMeter.Track>
+      <span className="ui-share-bar__pct" aria-hidden="true">{text}</span>
+    </BaseMeter.Root>
   );
 }

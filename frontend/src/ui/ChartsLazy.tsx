@@ -1,31 +1,39 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import type { SpendBarsProps } from './charts/SpendBars';
-import type { ActivityCalendarProps } from './charts/ActivityCalendar';
-import type { MiniBarsProps, ShareBarProps } from './charts/MiniBars';
+import type { RunningAreaProps } from './charts/RunningArea';
+import type { TokensDonutProps } from './charts/TokensDonut';
+import { lazyNamed } from './lazy';
 
-// Lazy-loaded chart chunks: bundles that never render these charts (such as the standalone relay-ui
-// package) tree-shake them completely through `treeshake.manualPureFunctions: ['lazy']`.
-const SpendBarsImpl = lazy(() => import('./charts/SpendBars').then(m => ({ default: m.SpendBars })));
-const ActivityCalendarImpl = lazy(() => import('./charts/ActivityCalendar').then(m => ({ default: m.ActivityCalendar })));
-const MiniBarsImpl = lazy(() => import('./charts/MiniBars').then(m => ({ default: m.MiniBars })));
-const ShareBarImpl = lazy(() => import('./charts/MiniBars').then(m => ({ default: m.ShareBar })));
+// Lazy-loaded chart chunks: bundles that never render these charts (such as relay-ui and local-ui)
+// tree-shake them completely through `treeshake.manualPureFunctions: ['lazy']`.
+const SpendBarsImpl = lazyNamed(() => import('./charts/SpendBars'), 'SpendBars');
+const RunningAreaImpl = lazyNamed(() => import('./charts/RunningArea'), 'RunningArea');
+const TokensDonutImpl = lazyNamed(() => import('./charts/TokensDonut'), 'TokensDonut');
 
 export type { SpendBarsProps, SpendBarsLabels, SpendBarPoint } from './charts/SpendBars';
-export type { ActivityCalendarProps, ActivityCalendarLabels, ActivityDay } from './charts/ActivityCalendar';
-export type { MiniBarsProps, ShareBarProps } from './charts/MiniBars';
+export type { RunningAreaProps, RunningAreaLabels, RunningPoint } from './charts/RunningArea';
+export type { TokensDonutProps, TokensDonutLabels, TokensDonutPart } from './charts/TokensDonut';
 
 export function SpendBars(props: SpendBarsProps) {
-  return <Suspense fallback={null}><SpendBarsImpl {...props} /></Suspense>;
+  return (
+    <Suspense fallback={<div style={{ minHeight: (props.height ?? 200) + 100 }} aria-hidden="true" />}>
+      <SpendBarsImpl {...props} />
+    </Suspense>
+  );
 }
 
-export function ActivityCalendar(props: ActivityCalendarProps) {
-  return <Suspense fallback={null}><ActivityCalendarImpl {...props} /></Suspense>;
+export function RunningArea(props: RunningAreaProps) {
+  return (
+    <Suspense fallback={<div style={{ minHeight: (props.height ?? 200) + 100 }} aria-hidden="true" />}>
+      <RunningAreaImpl {...props} />
+    </Suspense>
+  );
 }
 
-export function MiniBars(props: MiniBarsProps) {
-  return <Suspense fallback={null}><MiniBarsImpl {...props} /></Suspense>;
-}
-
-export function ShareBar(props: ShareBarProps) {
-  return <Suspense fallback={null}><ShareBarImpl {...props} /></Suspense>;
+export function TokensDonut(props: TokensDonutProps) {
+  return (
+    <Suspense fallback={<div style={{ minHeight: 216 }} aria-hidden="true" />}>
+      <TokensDonutImpl {...props} />
+    </Suspense>
+  );
 }

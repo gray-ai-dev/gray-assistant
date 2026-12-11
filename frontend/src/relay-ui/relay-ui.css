@@ -2,14 +2,6 @@
    come from the design system. */
 
 /* The brand's display face, as a file of this bundle (the console serves it from its public folder). */
-@font-face {
-  font-family: "Instrument Sans";
-  src: url("../../public/fonts/instrumentsans/regular.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-}
-
 /* Where the page runs, beside the brand: never mistaken for Gray's website. */
 .relay-ui-where {
   display: inline-flex;

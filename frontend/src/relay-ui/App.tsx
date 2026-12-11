@@ -64,6 +64,11 @@ export function App() {
   const mode: UiMode = session.data?.mode ?? auth.data?.mode ?? 'loopback';
   useEffect(() => { if (session.data) setCsrfToken(session.data.csrf_token); }, [session.data]);
   const signedOut = session.error?.code === 'signed_out';
+  // Signed out however it happened (the session expired, ended in another tab, Sign out): no read of the old session
+  // stays cached for the next sign-in to paint before its own reads answer. The sign-in screen needs only these two.
+  useEffect(() => {
+    if (signedOut) client.removeQueries({ predicate: query => query.queryKey[0] !== 'session' && query.queryKey[0] !== 'auth' });
+  }, [signedOut, client]);
   const info = signedOut ? null : session.data ?? null;
   const screen = screenOf(route.path);
   const page = screen?.page ?? null;

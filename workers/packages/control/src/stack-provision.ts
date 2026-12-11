@@ -956,7 +956,7 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
   // P7 (docs/design/relay-no-always-on-host.md 13.4): a phase-2 rollout that stops before a second VM because Gray's copy
   // of the accounts' vault for the designated image did not arrive. Two ways here, each with its own next step: a VM
   // still waiting for its first delivery that was sent an image without accounts (`stack rollout` of a kit before
-  // 1.6.6; roteo, 2026-11-14, was told to run "the stack command" again, which could never work), and a serving VM whose
+  // 1.6.6, where operators were told to run "the stack command" again, which could never work), and a serving VM whose
   // copy was late.
   vault_not_uploaded: {
     title: "Gray did not receive your accounts' vault for the image you designated, so no new VM was started.",
@@ -966,8 +966,8 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
       `again, run ${kitRun("doctor")} and send Gray what it prints.`,
     side: "relay",
   },
-  // A Gray release moved a VM that held no accounts yet (roteo, 2026-11-16), and the relay's first delivery reached the
-  // old instance while the new one was starting: the one with the accounts stays.
+  // When a Gray release moves a VM that holds no accounts yet and the relay's first delivery reaches the
+  // old instance while the new one is starting, the instance with the accounts stays.
   accounts_delivered: {
     title: "Your accounts reached your VM while Gray was moving it to a new release, so Gray kept the VM that has them.",
     fix: "Nothing to do: your VM serves with your accounts. Gray moves it to the release at its next try, without downtime.",

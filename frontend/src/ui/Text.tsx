@@ -7,7 +7,7 @@ export type TextProps = HTMLAttributes<HTMLElement> & {
   as?: ElementType;
   /** body 16px, support 14px (explanations), meta 13px (timestamps, ids), micro 12px (units). */
   size?: 'body' | 'support' | 'meta' | 'micro';
-  tone?: 'default' | 'muted' | 'success' | 'warning' | 'danger';
+  tone?: 'default' | 'secondary' | 'muted' | 'success' | 'warning' | 'danger';
   weight?: 'regular' | 'medium' | 'strong';
   mono?: boolean;
   numeric?: boolean;
@@ -116,10 +116,10 @@ export function VisuallyHidden({ as: Tag = 'span', children }: { as?: ElementTyp
 /** A standalone text link, e.g. "View usage in Activity". Links inside
  *  running text can stay plain anchors; they inherit the prose style. */
 export function TextLink({ size = 'support', tone = 'default', quiet, className, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & {
-  size?: TextProps['size']; tone?: 'default' | 'muted';
+  size?: TextProps['size']; tone?: 'default' | 'secondary' | 'muted';
   /** A row's title in a table: ink in medium weight, underlined only under the pointer or the focus, so a list of them
    *  reads as names and not as a column of underlines. */
   quiet?: boolean;
 }) {
-  return <a className={cx('ui-link', size !== 'body' && `ui-text--${size}`, tone === 'muted' && 'ui-link--muted', quiet && 'ui-link--quiet', className)} {...rest} />;
+  return <a className={cx('ui-link', size !== 'body' && `ui-text--${size}`, tone === 'secondary' && 'ui-link--secondary', tone === 'muted' && 'ui-link--muted', quiet && 'ui-link--quiet', className)} {...rest} />;
 }

@@ -4,10 +4,10 @@
    inside a box the height of a TextInput (--control-height), growing a row at
    a time when chips wrap. */
 @layer ui {
-.ui-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; min-width: 0; min-height: var(--control-height); padding: 4px; border: 1px solid var(--field-side, var(--control-border)); border-bottom-color: var(--control-border); border-radius: var(--radius); background: var(--control-bg); color: var(--text); cursor: text; transition: border-color .15s; }
-@media (hover: hover) and (pointer: fine) { .ui-chips:where(:not([data-disabled])):hover { border-color: var(--text-secondary); } }
-.ui-chips:focus-within { border-color: var(--focus-color); }
-.ui-chips[data-disabled] { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--border); color: var(--muted); cursor: not-allowed; }
+.ui-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; min-width: 0; min-height: var(--control-height); padding: 4px; border: 1px solid var(--field-side, var(--control-border)); border-bottom-color: var(--field-edge, var(--control-border)); border-radius: var(--radius-field, var(--radius)); background: var(--control-bg); color: var(--text); cursor: text; transition: border-color .15s; }
+@media (hover: hover) and (pointer: fine) { .ui-chips:where(:not([data-disabled])):hover { border-color: var(--field-side, var(--text-secondary)); border-bottom-color: var(--field-edge-hover, var(--text-secondary)); } }
+.ui-chips:focus-within { border-color: var(--focus-color); box-shadow: inset 0 0 0 1px var(--focus-color); }
+.ui-chips[data-disabled] { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--field-edge, var(--border)); color: var(--muted); cursor: not-allowed; }
 .ui-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: calc(var(--control-height) - 10px); padding: 0 2px 0 8px; border-radius: 4px; background: var(--badge-neutral-bg); color: var(--badge-neutral-fg); font-size: var(--text-label); line-height: var(--leading-ui); }
 .ui-chip__text { min-width: 0; overflow-wrap: anywhere; }
 .ui-chip__remove { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; transition: background-color 120ms, color 120ms; }

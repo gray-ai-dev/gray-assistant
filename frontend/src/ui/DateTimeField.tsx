@@ -1,7 +1,8 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { CalendarBlank } from '../components/icons';
 import { cx } from './cx';
 import './date-time.css';
+import { lazyDefault } from './lazy';
 
 export type DateTimeFieldProps = {
   label: ReactNode;
@@ -22,7 +23,7 @@ export type DateTimeFieldProps = {
   className?: string;
 };
 
-const DateTimePicker = lazy(() => import('./DateTimePicker'));
+const DateTimePicker = lazyDefault(() => import('./DateTimePicker'));
 
 /**
  * A date and time in the user's own time zone, as epoch milliseconds (`null` when empty). React Aria's DatePicker

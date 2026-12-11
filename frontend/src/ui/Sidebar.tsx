@@ -151,17 +151,27 @@ export function Sidebar({
     setActiveIndex(matches.length > 0 ? 0 : -1);
   }, [query, matches.length]);
 
-  // The current page's link in view when the list is taller than the sidebar.
+  // The current page's link in view when the list is taller than the sidebar, including after
+  // async workspace/spaces controls mount or the rail collapses and shrinks the scroll container.
+  const hasWorkspace = Boolean(workspace);
+  const spaceCount = spaces.length;
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || showingJump) return;
-    const active = scroller.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!active) return;
-    const sRect = scroller.getBoundingClientRect();
-    const aRect = active.getBoundingClientRect();
-    if (aRect.bottom > sRect.bottom) scroller.scrollTop += aRect.bottom - sRect.bottom + 8;
-    else if (aRect.top < sRect.top) scroller.scrollTop -= sRect.top - aRect.top + 8;
-  }, [activeHref, inDrawer, showingJump]);
+    const ensureActiveVisible = () => {
+      const active = scroller.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) return;
+      const sRect = scroller.getBoundingClientRect();
+      const aRect = active.getBoundingClientRect();
+      if (aRect.bottom > sRect.bottom) scroller.scrollTop += aRect.bottom - sRect.bottom + 8;
+      else if (aRect.top < sRect.top) scroller.scrollTop -= sRect.top - aRect.top + 8;
+    };
+    ensureActiveVisible();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(ensureActiveVisible);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [activeHref, inDrawer, isRail, hasWorkspace, spaceCount, showingJump]);
 
   const commitJump = (href: string) => {
     setQuery('');

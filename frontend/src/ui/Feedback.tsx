@@ -28,7 +28,8 @@ export function Notice({ tone = 'neutral', title, actions, icon, role, className
   id?: string;
 }) {
   const glyph = icon === false ? null : icon ?? noticeIcons[tone];
-  return <div id={id} role={role} className={cx('ui-notice', tone !== 'neutral' && tone !== 'info' && `ui-notice--${tone}`, className)}>
+  const titled = Boolean(title && children);
+  return <div id={id} role={role} className={cx('ui-notice', titled && 'ui-notice--titled', tone !== 'neutral' && tone !== 'info' && `ui-notice--${tone}`, className)}>
     {glyph && <span className="ui-notice__icon">{glyph}</span>}
     <div className="ui-notice__body">
       {title && <span className="ui-notice__title">{title}</span>}
@@ -77,10 +78,12 @@ export function EmptyState({ icon, title, description, actions, size = 'md', var
  * its 6px dot, as every status pill does; a neutral or info label (a capability, an API, a role) is the fill alone.
  * `dot` overrides the default either way.
  */
-export function Badge({ tone = 'neutral', dot, icon, className, children, title }: {
+export function Badge({ tone = 'neutral', dot, plain, icon, className, children, title }: {
   tone?: Tone;
   /** A leading dot; on by default for the status tones. */
   dot?: boolean;
+  /** Inline dot and label with no filled capsule background, for compact rows. */
+  plain?: boolean;
   /** A leading icon (14px), e.g. a check on a verified fact; mark it `aria-hidden` and say the meaning in text. */
   icon?: ReactNode;
   className?: string;
@@ -89,7 +92,7 @@ export function Badge({ tone = 'neutral', dot, icon, className, children, title 
   title?: string;
 }) {
   return <Tooltip content={title}>
-    <span className={cx('ui-badge', tone !== 'neutral' && `ui-badge--${tone}`, className)}>
+    <span className={cx('ui-badge', tone !== 'neutral' && `ui-badge--${tone}`, plain && 'ui-badge--plain', className)}>
       {(dot ?? (tone === 'success' || tone === 'warning' || tone === 'danger')) && <span className="ui-badge__dot" aria-hidden="true" />}{icon}{children}
     </span>
   </Tooltip>;

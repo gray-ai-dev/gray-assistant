@@ -43,7 +43,25 @@ export type WindowState = {
 };
 export type SealedCredential = { version: number; type: CredentialType; expires_at_s: number | null };
 /** Why a token exchange inside the VM gave no token (egress's closed words). */
-export type LoginCode = 'vendor_rejected' | 'invalid_answer' | 'proxy_failed' | 'connect_failed' | 'timeout' | 'egress_error';
+export type LoginCode =
+  | 'vendor_rejected'
+  | 'invalid_answer'
+  | 'proxy_failed'
+  | 'connect_failed'
+  | 'timeout'
+  | 'egress_error'
+  | 'stack_hello_refused'
+  | 'login_held'
+  | 'login_rate_limited'
+  | 'login_host_refused'
+  | 'login_path_refused'
+  | 'login_header_refused'
+  | 'login_busy'
+  | 'login_body_refused'
+  | 'login_grant_refused'
+  | 'login_refresh_stale'
+  | 'login_no_session'
+  | 'login_persist_pending';
 /**
  * A subscription account's sign-in inside the VM (the report's `login`, docs/design/relay-sign-in-in-vm.md and
  * relay-in-cvm-login.md): the relay's software signs it in and refreshes it through egress. `requested`: a person is
@@ -54,6 +72,8 @@ export type LoginReport = {
   last: { outcome: 'ok' | 'failed'; code: LoginCode | null; hour_ms: number } | null; last_ok_hour_ms: number | null;
   /** Sealed to be signed in inside the VM (`sign_in` or a password); absent otherwise. */
   vm_sign_in?: true;
+  /** Whether egress currently holds a non-empty refresh_token (boolean only; absent from older VMs). */
+  has_refresh_token?: boolean;
 };
 /**
  * Whether the panel treats the account as signed in inside the VM: sealed for it, or its last token exchange was a
@@ -247,6 +267,107 @@ function stateEntry(h: Pick<AccountHealth, 'model' | 'report'>) {
   return entries.find(e => !e.observed && (e.model ?? null) === (h.model ?? null)) ?? entries.find(e => !e.observed) ?? null;
 }
 
+/** Vendor codes that egress's window-threshold rule loop can emit (deploy/tee/egress/stack_cooling.go). */
+const WINDOW_ENTRY_CODES: ReadonlySet<string> = new Set(['window_exhausted', 'model_window_exhausted']);
+const WINDOW_RULE_SHORT: Readonly<Record<WindowRule['window'], string>> = { short: '5-hour', long: 'Weekly', model: 'Model weekly' };
+const WINDOW_RULE_PHRASE: Readonly<Record<WindowRule['window'], string>> = { short: '5-hour', long: 'weekly', model: 'model weekly' };
+type WindowEntryCandidate = Pick<CoolingEntry, 'class' | 'rule_id'> & Partial<Pick<CoolingEntry, 'kind' | 'vendor_code' | 'clears'>>;
+export type StatusRuleIds = ReadonlySet<string> | readonly string[];
+
+const hasStatusRuleId = (statusRuleIds: StatusRuleIds | null | undefined, id: string): boolean =>
+  !statusRuleIds ? false : statusRuleIds instanceof Set ? statusRuleIds.has(id) : (statusRuleIds as readonly string[]).includes(id);
+const hasFinitePercent = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const windowRuleShortName = (window: unknown): string | null =>
+  typeof window === 'string' && Object.hasOwn(WINDOW_RULE_SHORT, window) ? WINDOW_RULE_SHORT[window as WindowRule['window']] : null;
+const windowRulePhrase = (window: unknown): string | null =>
+  typeof window === 'string' && Object.hasOwn(WINDOW_RULE_PHRASE, window) ? WINDOW_RULE_PHRASE[window as WindowRule['window']] : null;
+
+/** Whether a cooling entry came from a custom window-threshold rule rather than a status rule or built-in 100% limit. */
+export function isCustomWindowEntry(
+  entry: WindowEntryCandidate | null | undefined,
+  windows?: readonly WindowRule[] | null,
+  statusRuleIds?: StatusRuleIds | null,
+): boolean {
+  if (!entry?.rule_id) return false;
+  if (entry.class !== 'window_exhausted') return false;
+  if (entry.kind !== undefined && entry.kind !== 'cool') return false;
+  if ((entry.clears?.length ?? 0) > 0) return false;
+  if (entry.vendor_code !== undefined && !WINDOW_ENTRY_CODES.has(entry.vendor_code)) return false;
+  if (hasStatusRuleId(statusRuleIds, entry.rule_id)) return false;
+  if (windows?.some(w => w.id === entry.rule_id)) return true;
+  return !Object.hasOwn(RULE_TITLES, entry.rule_id);
+}
+
+/** The enforced custom window-rule entry governing a `window_exhausted` state (`at_limit` or `cooling`), if any. */
+function matchingCustomWindowEntry(
+  h: (Pick<AccountHealth, 'state' | 'reason' | 'model' | 'report'> & { until_ms?: number | null }) | null | undefined,
+  windows?: readonly WindowRule[] | null,
+  statusRuleIds?: StatusRuleIds | null,
+): CoolingEntry | null {
+  if (!h || h.reason !== 'window_exhausted') return null;
+  const entries = (h.report?.cooling ?? []).filter(e => !e.observed && e.kind === 'cool' && e.class === h.reason);
+  if (!entries.length) return null;
+  const scoped = entries.filter(e => (e.model ?? null) === (h.model ?? null));
+  const pool = scoped.length ? scoped : entries;
+  const entry = h.until_ms != null
+    ? (pool.find(e => e.until_minute_ms === h.until_ms) ?? null)
+    : (pool.find(e => e.until_minute_ms === null) ?? pool[0] ?? null);
+  return isCustomWindowEntry(entry, windows, statusRuleIds) ? entry : null;
+}
+
+/** The enforced custom window-rule entry behind an account's `at_limit` state, if any. */
+export function customWindowLimitEntry(
+  h: (Pick<AccountHealth, 'state' | 'reason' | 'model' | 'report'> & { until_ms?: number | null }) | null | undefined,
+  windows?: readonly WindowRule[] | null,
+  statusRuleIds?: StatusRuleIds | null,
+): CoolingEntry | null {
+  if (!h || h.state !== 'at_limit') return null;
+  return matchingCustomWindowEntry(h, windows, statusRuleIds);
+}
+
+/** A cooling entry's short label: distinguishes custom window-threshold rules from 100% vendor exhaustion. */
+export function coolingEntryShort(
+  entry: WindowEntryCandidate,
+  windows?: readonly WindowRule[] | null,
+  statusRuleIds?: StatusRuleIds | null,
+): string {
+  if (!isCustomWindowEntry(entry, windows, statusRuleIds)) return coolingShort(entry.class);
+  const rule = windows?.find(w => w.id === entry.rule_id);
+  const shortName = rule ? windowRuleShortName(rule.window) : null;
+  const pct = rule && hasFinitePercent(rule.at_percent) ? `${n(rule.at_percent)}%` : null;
+  if (shortName && pct) return `${shortName} rest rule (${pct})`;
+  if (shortName) return `${shortName} rest rule (${entry.rule_id})`;
+  if (pct) return `Custom window rule (${pct})`;
+  return `Custom window rule (${entry.rule_id})`;
+}
+
+/** How an observe-mode entry names its rule inside "Observe mode: <rule> would rest …". */
+export function observedRuleLabel(
+  entry: WindowEntryCandidate,
+  windows?: readonly WindowRule[] | null,
+  statusRuleIds?: StatusRuleIds | null,
+): string {
+  if (!isCustomWindowEntry(entry, windows, statusRuleIds)) return `rule ${entry.rule_id}`;
+  const rule = windows?.find(w => w.id === entry.rule_id);
+  const phrase = rule ? windowRulePhrase(rule.window) : null;
+  const pct = rule && hasFinitePercent(rule.at_percent) ? ` at ${n(rule.at_percent)}%` : '';
+  return phrase ? `${phrase} rest rule ${entry.rule_id}${pct}` : `custom window rule ${entry.rule_id}${pct}`;
+}
+
+function customWindowReason(entry: Pick<CoolingEntry, 'rule_id'>, { windows, on, until }: { windows?: readonly WindowRule[] | null; on: string; until: string | null }): string {
+  const rule = windows?.find(w => w.id === entry.rule_id);
+  const phrase = rule ? windowRulePhrase(rule.window) : null;
+  const pct = rule && hasFinitePercent(rule.at_percent) ? `${n(rule.at_percent)}%` : null;
+  const why = phrase && pct
+    ? `Resting${on} at your ${pct} ${phrase} rule (${entry.rule_id})`
+    : phrase
+      ? `Resting${on} under your ${phrase} rule (${entry.rule_id})`
+      : pct
+        ? `Resting${on} at your ${pct} custom window rule (${entry.rule_id})`
+        : `Resting${on} under your custom window rule (${entry.rule_id})`;
+  return `${why}${until ? `; it takes requests again at ${until}` : ''}.`;
+}
+
 /**
  * Whether an account cools for a reason time does not end (one of `BANNED_CLASSES`): the console's alert reads the same
  * (alerts.ts `accountAlert`). Class `auth` is egress's word for a vendor's 401 to a call made with the account's
@@ -301,10 +422,10 @@ export type ServerStateText = { label: string; reason: string };
  * The panel's words for the console's state of an account: the label of its badge and the reason in one sentence.
  * `clock` writes a moment ("5:40 PM"), `failing` the account's failure share in its last hour when known.
  */
-export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'until_ms' | 'model' | 'report'> & { account_id?: string }, { clock, failing, modelName = id => id }: {
-  clock: (ms: number) => string; failing?: { failures: number; counted: number; top: AttemptClass[] } | null; modelName?: (id: string) => string;
+export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'until_ms' | 'model' | 'report'> & { account_id?: string }, { clock, failing, modelName = id => id, windows, statusRuleIds }: {
+  clock: (ms: number) => string; failing?: { failures: number; counted: number; top: AttemptClass[] } | null; modelName?: (id: string) => string; windows?: readonly WindowRule[] | null; statusRuleIds?: StatusRuleIds | null;
 }): ServerStateText {
-  const until = h.until_ms !== null ? clock(h.until_ms) : null;
+  const until = h.until_ms != null ? clock(h.until_ms) : null;
   const on = h.model ? ` on ${modelName(h.model)}` : '';
   const entry = stateEntry(h);
   const code = vendorCodeText(entry?.vendor_code ?? null);
@@ -325,6 +446,13 @@ export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'unt
       return { label: BANNED_CLASSES.has(h.reason) ? 'Refused · replace' : 'Held', reason: `${why}${on}${code ? `: ${code}` : ''}.${fix}` };
     }
     case 'at_limit': {
+      const custom = customWindowLimitEntry(h, windows, statusRuleIds);
+      if (custom) {
+        return {
+          label: until ? `At limit · frees ${until}` : 'At limit',
+          reason: customWindowReason(custom, { windows, on, until }),
+        };
+      }
       const window = h.report ? vendorWindows(h.report).find(w => w.status === 'rejected' || (w.used_percent ?? 0) >= 100) : undefined;
       const name = window ? `${lowerFirst(windowLabel(window))} ` : '';
       return {
@@ -333,8 +461,10 @@ export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'unt
       };
     }
     case 'cooling': {
-      const why = `${coolingWhy(h.reason)}${on}`;
       const label = until ? `Cooling until ${until}` : 'Cooling down';
+      const custom = matchingCustomWindowEntry(h, windows, statusRuleIds);
+      if (custom) return { label, reason: customWindowReason(custom, { windows, on, until }) };
+      const why = `${coolingWhy(h.reason)}${on}`;
       // A refusal over the credential does not end with the cooling: the lane's next call carries the same credential.
       if (BANNED_CLASSES.has(h.reason)) return { label, reason: `${why}. The lane rests it${until ? ` until ${until}` : ''} and then tries it again with the same credential. ${refusalFix(h.reason, credentialKind(h.report), h.account_id)}` };
       return { label, reason: `${why}; the lane rests it${until ? ` until ${until}` : ''} and then tries it again.` };
@@ -342,7 +472,7 @@ export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'unt
     case 'proxy_failing': return { label: 'Proxy failing', reason: 'Its proxy failed every call in the last 15 minutes. Check the proxy, or move the account to another.' };
     case 'credential_expiring': {
       // Where the credential is renewed says what to do: an account the relay's software signs in inside the VM signs in
-      // again there, one the source holds is replaced there (Roteo, kit 1.9.0: both were told to renew it in the source).
+      // again there, whereas one the source holds is replaced in the source (previously both told operators to renew in the source).
       const fix = credentialFix(credentialKind(h.report), h.account_id);
       return h.reason === 'credential_expired'
         ? { label: 'Credential expired', reason: `Its sealed credential has expired. ${fix}` }
@@ -359,8 +489,8 @@ export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'unt
  * The console's state of an account in a few words for its table row (at most about 60 characters): what happened and,
  * for what the relay fixes, the fix. The sentence (`serverStateText`) is the row's tooltip and the account sheet's.
  */
-export function shortReason(h: Pick<AccountHealth, 'state' | 'reason' | 'model' | 'report' | 'last_success_minute_ms'>, { clock, failing, modelName = id => id }: {
-  clock: (ms: number) => string; failing?: { failures: number; counted: number; top: AttemptClass[] } | null; modelName?: (id: string) => string;
+export function shortReason(h: Pick<AccountHealth, 'state' | 'reason' | 'model' | 'report' | 'last_success_minute_ms'> & { until_ms?: number | null }, { clock, failing, modelName = id => id, windows, statusRuleIds }: {
+  clock: (ms: number) => string; failing?: { failures: number; counted: number; top: AttemptClass[] } | null; modelName?: (id: string) => string; windows?: readonly WindowRule[] | null; statusRuleIds?: StatusRuleIds | null;
 }): string {
   const on = h.model ? ` on ${modelName(h.model)}` : '';
   switch (h.state) {
@@ -373,10 +503,16 @@ export function shortReason(h: Pick<AccountHealth, 'state' | 'reason' | 'model' 
       : h.reason === 'billing' ? 'Refused over billing · replace or test' : h.reason === 'auth' ? `Credential rejected (401) · ${CREDENTIAL_SHORT_FIX[credentialKind(h.report)]}`
       : `${CLASS_WORDS[h.reason as AttemptClass] ?? h.reason.replaceAll('_', ' ')}${on} · clear or test`;
     case 'at_limit': {
+      const custom = customWindowLimitEntry(h, windows, statusRuleIds);
+      if (custom) return `${coolingEntryShort(custom, windows, statusRuleIds)}${on}`;
       const window = h.report ? vendorWindows(h.report).find(w => w.status === 'rejected' || (w.used_percent ?? 0) >= 100) : undefined;
       return `${window ? windowLabel(window) : 'Its'} limit used up${on}`.replace(/^Its limit/, 'Limit');
     }
-    case 'cooling': return `${coolingShort(h.reason)}${on}${BANNED_CLASSES.has(h.reason) ? ` · ${h.reason === 'auth' ? CREDENTIAL_SHORT_FIX[credentialKind(h.report)] : 'replace'}` : ''}`;
+    case 'cooling': {
+      const custom = matchingCustomWindowEntry(h, windows, statusRuleIds);
+      if (custom) return `${coolingEntryShort(custom, windows, statusRuleIds)}${on}`;
+      return `${coolingShort(h.reason)}${on}${BANNED_CLASSES.has(h.reason) ? ` · ${h.reason === 'auth' ? CREDENTIAL_SHORT_FIX[credentialKind(h.report)] : 'replace'}` : ''}`;
+    }
     case 'proxy_failing': return 'Every call failed at its proxy (15 min)';
     case 'credential_expiring': return `${h.reason === 'credential_expired' ? 'Expired' : 'Ends soon'} · ${CREDENTIAL_SHORT_FIX[credentialKind(h.report)]}`;
     case 'failing': return failing && failing.counted
@@ -388,10 +524,22 @@ export function shortReason(h: Pick<AccountHealth, 'state' | 'reason' | 'model' 
 export const LOGIN_CODE_WORDS: Readonly<Record<LoginCode, string>> = {
   vendor_rejected: 'the vendor refused it', invalid_answer: 'the vendor’s answer held no usable token', proxy_failed: 'its proxy failed',
   connect_failed: 'Gray couldn’t reach the vendor', timeout: 'the vendor didn’t answer in time', egress_error: 'Gray’s egress failed',
+  stack_hello_refused: 'egress refused the client TLS handshake', login_held: 'the VM is held during a rollout',
+  login_rate_limited: 'the relay hit egress’s token-call rate limit', login_host_refused: 'egress refused the token host',
+  login_path_refused: 'egress refused the token path', login_header_refused: 'egress refused a request header',
+  login_busy: 'another token call for this account was already running', login_body_refused: 'egress refused the token request body',
+  login_grant_refused: 'egress refused the OAuth grant type', login_refresh_stale: 'the relay presented a stale refresh token',
+  login_no_session: 'no active sign-in session was open for this account', login_persist_pending: 'egress timed out waiting for the vault to save the new token',
 };
-const LOGIN_CODE_SHORT: Readonly<Record<LoginCode, string>> = {
+export const LOGIN_CODE_SHORT: Readonly<Record<LoginCode, string>> = {
   vendor_rejected: 'refused by the vendor', invalid_answer: 'no usable token', proxy_failed: 'proxy failed', connect_failed: 'couldn’t reach the vendor',
   timeout: 'no answer in time', egress_error: 'egress failed',
+  stack_hello_refused: 'TLS handshake refused', login_held: 'held during rollout',
+  login_rate_limited: 'token rate limit', login_host_refused: 'token host refused',
+  login_path_refused: 'token path refused', login_header_refused: 'request header refused',
+  login_busy: 'token call busy', login_body_refused: 'request body refused',
+  login_grant_refused: 'grant type refused', login_refresh_stale: 'stale refresh token',
+  login_no_session: 'no sign-in session', login_persist_pending: 'vault save timed out',
 };
 /**
  * A gray-assistant command as the relay runs it: on phase 2 nothing runs on the host, so each is a one-off container in
@@ -431,7 +579,8 @@ export function lastExchangeText(login: LoginReport, clock: (ms: number) => stri
   if (!login.last) return '';
   const at = `The last token exchange was in the hour starting ${clock(login.last.hour_ms)}`;
   if (login.last.outcome === 'ok') return ` ${at} and gave a token.`;
-  return ` ${at} and failed${login.last.code ? `: ${LOGIN_CODE_WORDS[login.last.code]}` : ''}${login.failures > 1 ? ` (${n(login.failures)} in a row)` : ''}.`;
+  const codeText = login.last.code ? (LOGIN_CODE_WORDS[login.last.code] ?? login.last.code.replaceAll('_', ' ')) : '';
+  return ` ${at} and failed${codeText ? `: ${codeText}` : ''}${login.failures > 1 ? ` (${n(login.failures)} in a row)` : ''}.`;
 }
 /**
  * A subscription account's sign-in as a sentence: "Your software signs it in inside the VM. Signed in. The last token
@@ -442,16 +591,17 @@ export function loginText(login: LoginReport | null, clock: (ms: number) => stri
   const who = 'Your software signs it in inside the VM.';
   if (!login) return who;
   const last = lastExchangeText(login, clock);
+  const noRefresh = login.has_refresh_token === false ? ' No refresh token is held.' : '';
   switch (login.state) {
-    case 'signed_in': return `${who} Signed in.${last}`;
+    case 'signed_in': return `${who} Signed in.${noRefresh}${last}`;
     case 'requested': return `${who} Signing in: someone ran login and the VM waits for the vendor’s approval.${last}`;
-    case 'needed': return `${who} It needs a sign-in${login.last ? '' : ' and has had none yet'}${accountId ? `: run ${signInCommand(accountId)} in the kit directory` : ''}.${last}`;
+    case 'needed': return `${who} It needs a sign-in${login.last ? '' : ' and has had none yet'}${accountId ? `: run ${signInCommand(accountId)} in the kit directory` : ''}.${noRefresh}${last}`;
   }
 }
 /** The same in a few words, for a row. */
 export function loginShort(login: LoginReport | null, clock: (ms: number) => string): string {
   if (!login) return 'Signs in inside the VM';
-  const failed = login.last?.outcome === 'failed' && login.last.code ? `: ${LOGIN_CODE_SHORT[login.last.code]}` : '';
+  const failed = login.last?.outcome === 'failed' && login.last.code ? `: ${LOGIN_CODE_SHORT[login.last.code] ?? login.last.code.replaceAll('_', ' ')}` : '';
   switch (login.state) {
     case 'signed_in': return login.last_ok_hour_ms !== null ? `Signed in inside the VM · ${clock(login.last_ok_hour_ms)}` : 'Signed in inside the VM';
     case 'requested': return 'Signing in now';

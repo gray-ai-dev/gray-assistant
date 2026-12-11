@@ -1,0 +1,39 @@
+@layer base, ui; /* layer order, whichever stylesheet loads first */
+/* Pager and LinkTiles (LinkCards.tsx): cards that are links, a fill on the page with no border (Elevation & Depth),
+   a darker fill under the pointer. */
+@layer ui {
+  .ui-pager { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+  .ui-pager__link--next { grid-column: 2; }
+  .ui-pager__link, .ui-link-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+  }
+  .ui-pager__link { justify-content: center; min-height: 6.5rem; padding: var(--space-5) var(--space-6); }
+  .ui-pager__link--next { align-items: flex-end; text-align: end; }
+  .ui-pager__caption { color: var(--muted); font-size: var(--text-label); line-height: var(--leading-ui); }
+  .ui-pager__title { display: inline-flex; align-items: center; gap: 10px; font-size: 1.25rem; line-height: 1.45; overflow-wrap: anywhere; }
+  .ui-pager__title > svg { flex: none; }
+
+  .ui-link-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+  .ui-link-tiles > li { display: flex; min-width: 0; }
+  .ui-link-tile { flex: 1; gap: var(--space-2); min-height: 10rem; padding: var(--space-6); }
+  .ui-link-tile__title { font-size: var(--text-body); font-weight: var(--weight-medium); line-height: var(--leading-body); }
+  .ui-link-tile__description { color: var(--muted); font-size: var(--text-body); line-height: var(--leading-body); }
+  .ui-link-tile__arrow { flex: none; margin-top: auto; padding-top: var(--space-4); box-sizing: content-box; }
+
+  @media (hover: hover) and (pointer: fine) {
+    :is(.ui-pager__link, .ui-link-tile):hover { background: var(--muted-surface); color: var(--text); text-decoration: none; }
+  }
+  :is(.ui-pager__link, .ui-link-tile):focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
+
+  @media (max-width: 600px) {
+    .ui-pager { grid-template-columns: minmax(0, 1fr); }
+    .ui-pager__link--next { grid-column: auto; }
+  }
+}

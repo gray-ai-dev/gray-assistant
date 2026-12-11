@@ -1,5 +1,5 @@
 /**
- * Account eligibility (DeepSeek review B4): the TEE refuses a whole credential bundle when one
+ * Account eligibility: the TEE refuses a whole credential bundle when one
  * account's secret does not match its vendor's format class. Real pools hold console tokens,
  * third-party keys and `sk-admin-` keys, so the daemon must never let one such account take the lane
  * down, and must never drop it silently either.
@@ -65,7 +65,7 @@ export function metadataParkReason(account: SourceAccount): ParkReason | null {
  * A `sign_in` credential is its type alone (docs/design/relay-sign-in-in-vm.md §1: a subscription account with no secret,
  * sealed as it is and signed in inside the VM with `gray-assistant login`): its empty value is its form, which the
  * format rule holds it to, never a missing secret. Read as one, no kit could seal such an account, and `deliver` and
- * `accounts push` refused a relay whose accounts were all subscriptions (`no_account_sealed`; roteo, 2026-11-14).
+ * `accounts push` refused a relay whose accounts were all subscriptions (`no_account_sealed`).
  */
 export function credentialParkReason(vendor: Vendor, credential: Credential): ParkReason | null {
   if (typeof credential.value !== "string") return "missing_credential";

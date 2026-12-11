@@ -189,7 +189,12 @@ export type StackProxyCheck = {
   check_id: string; proxy_id: string; vendor: StackVendor; state: 'pending' | 'answered' | 'expired'; requested_ms: number; requested_by: string;
   outcome: 'ok' | 'failed' | null; code: string | null; latency_ms: number | null; checked_ms: number | null; answered_ms: number | null;
 };
-export type StackRoute = { endpoint_id: string; endpoint_enabled: boolean; requested_model: string; upstream_model: string; vendor: StackVendor; protocol: string; visible: boolean };
+export type StackClientOption = { id: string; name: string };
+export type StackRoute = {
+  endpoint_id: string; endpoint_enabled: boolean; requested_model: string; upstream_model: string; vendor: StackVendor; protocol: string; visible: boolean;
+  /** Confirmed client app ids admitted on this route; null/undefined allows all clients. */
+  accepted_clients?: string[] | null;
+};
 export type AppendPosition = 'system_start' | 'system_end' | 'instructions_before' | 'instructions_after';
 export type StackAppend = { append_id: string; position: AppendPosition; text: string; sha256: string; created_ms: number; updated_ms: number };
 export type StackUsageRow = {
@@ -274,6 +279,8 @@ export function createWriteRunner(hooks: {
   setError(error: string): void;
   setStale(stale: boolean): void;
   errorMessage(error: unknown): string;
+  withStepUp?: <T>(work: () => Promise<T>) => Promise<T>;
+  isCancelled?: (error: unknown) => boolean;
 }) {
   let active: symbol | null = null;
   return {
@@ -287,10 +294,11 @@ export function createWriteRunner(hooks: {
       active = token;
       hooks.setBusy(true); hooks.setError(''); hooks.setStale(false);
       try {
-        await work();
+        await (hooks.withStepUp ? hooks.withStepUp(work) : work());
         return active === token;
       } catch (e) {
         if (active === token) {
+          if (hooks.isCancelled?.(e)) return false;
           if (isStale(e)) hooks.setStale(true); else hooks.setError(hooks.errorMessage(e));
         }
         return false;
@@ -303,12 +311,45 @@ export function createWriteRunner(hooks: {
     },
   };
 }
-/** A relay deletion refused while an endpoint that uses the relay is enabled. */
+/** A relay deletion refused while an endpoint is enabled, a VM still exists, an enforced ejection is open, or a prepaid VM charge is settling (409). */
 export const RELAY_IN_USE = 'lane_stack_relay_in_use';
+/** The four machine-readable `error.cause` values on `409 lane_stack_relay_in_use` (store.ts `deleteRelay`). */
+export const RELAY_DELETE_IN_USE = {
+  endpoints: 'An endpoint that uses this deployment is enabled, so the lane may still be serving it. Disable the deployment’s endpoints on Endpoints, then delete it.',
+  live_vm: 'This deployment still has a VM. Delete the VM on the VM tab first, then delete the deployment.',
+  open_ejection: 'Gray took this deployment out of routing after a rule violation, so it cannot be deleted until Gray restores it.',
+  pending_vm_charge: 'A prepaid VM charge is still settling for this deployment. Wait a minute for it to finish, then delete the deployment.',
+} as const;
+export type RelayDeleteInUseCause = keyof typeof RELAY_DELETE_IN_USE;
+/** Generic fallback when an unknown or omitted `cause` is received on `409 lane_stack_relay_in_use`. */
+export const RELAY_DELETE_IN_USE_FALLBACK = 'This deployment is still in use and cannot be deleted yet.';
+/**
+ * Maps a `409 lane_stack_relay_in_use` response's machine-readable `cause` to distinct user copy.
+ * Switches strictly on `cause` (never matching English text), falling back to the server message or a
+ * safe generic message when `cause` is unrecognized or absent.
+ */
+export function relayDeleteInUseMessage(cause: string | undefined, serverMessage?: string | null): string {
+  switch (cause) {
+    case 'endpoints':
+      return RELAY_DELETE_IN_USE.endpoints;
+    case 'live_vm':
+      return RELAY_DELETE_IN_USE.live_vm;
+    case 'open_ejection':
+      return RELAY_DELETE_IN_USE.open_ejection;
+    case 'pending_vm_charge':
+      return RELAY_DELETE_IN_USE.pending_vm_charge;
+    default: {
+      const text = (serverMessage ?? '').trim();
+      return text || RELAY_DELETE_IN_USE_FALLBACK;
+    }
+  }
+}
 /** A registration refused because the relay ID's tunnel label reads as Gray's own or a mail or network service (S60). */
 export const RELAY_ID_RESERVED = 'lane_stack_relay_id_reserved';
 /** A registration refused because the workspace has a relay with this ID already (409). */
 export const RELAY_EXISTS = 'lane_stack_relay_exists';
+/** A registration refused because another workspace previously owned and retired this relay ID (409). */
+export const RELAY_ID_OWNED_BY_ANOTHER_WORKSPACE = 'relay_id_owned_by_another_workspace';
 /** A relay ID's rule (@gray/control stack.ts): 1 to 128 of A-Z a-z 0-9 . _ : -. */
 export const RELAY_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 /**
@@ -322,6 +363,40 @@ export function relayIdFrom(name: string): string {
 export function freeRelayId(id: string, taken: ReadonlySet<string>): string {
   if (!taken.has(id)) return id;
   for (let n = 2; ; n++) { const next = `${id.slice(0, 63 - String(n).length - 1)}-${n}`; if (!taken.has(next)) return next; }
+}
+/**
+ * Handles a 409 conflict on `POST /provider/lane-stacks`: records `relayId` as unavailable, computes an available
+ * alternative via `freeRelayId`, and returns actionable field copy plus the next custom-ID input value (`null` when
+ * following the derived name). Returns null for unrelated error codes.
+ */
+export function relayRegistrationConflict(
+  code: string | undefined,
+  relayId: string,
+  derived: string,
+  custom: string | null,
+  used: ReadonlySet<string>,
+): { readonly nextRefused: string; readonly suggested: string; readonly nextCustom: string | null; readonly message: string } | null {
+  if (code !== RELAY_EXISTS && code !== RELAY_ID_OWNED_BY_ANOTHER_WORKSPACE) return null;
+  const nextUsed = new Set(used);
+  nextUsed.add(relayId);
+  const customStem = relayId.replace(/-\d+$/, (suffix) => (nextUsed.has(relayId.slice(0, -suffix.length)) ? '' : suffix));
+  const base = custom === null && derived ? derived : customStem;
+  const suggested = freeRelayId(base, nextUsed);
+  const nextCustom = custom === null ? null : suggested;
+  if (code === RELAY_ID_OWNED_BY_ANOTHER_WORKSPACE) {
+    return {
+      nextRefused: relayId,
+      suggested,
+      nextCustom,
+      message: `Deployment ID ${relayId} belonged to another workspace and has been retired. Try ${suggested}.`,
+    };
+  }
+  return {
+    nextRefused: relayId,
+    suggested,
+    nextCustom,
+    message: `This workspace has a deployment ${relayId} already. Try ${suggested}.`,
+  };
 }
 /** Where anyone reads the texts a relay may append, on the model API's host (no session or key). */
 export const publicAppendsUrl = (apiOrigin: string, relayId: string) => `${apiOrigin}/v1/lane-stack/relays/${encodeURIComponent(relayId)}/appends`;
@@ -827,4 +902,17 @@ export function runningImage(health: StackVmHealth | null | undefined, registere
   if (!health.vm) return { kind: 'none' };
   if (!health.vm.relay_image) return { kind: 'unreported', reportedMs: health.vm.reported_ms };
   return { kind: 'image', image: health.vm.relay_image, reportedMs: health.vm.reported_ms, registered: registered === health.vm.relay_image };
+}
+
+/** Human-readable summary of a route's accepted_clients policy for the Models table. */
+export function acceptedClientsSummary(accepted: readonly string[] | null | undefined, labels: ReadonlyMap<string, string>): string {
+  if (!accepted || accepted.length === 0) return 'All clients';
+  const names = accepted.map(id => labels.get(id) ?? id);
+  return names.length <= 2 ? names.join(', ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+}
+
+/** Canonicalizes a MultiSelectField selection to the API's accepted_clients payload (empty -> null). */
+export function acceptedClientsPayload(selected: readonly string[]): string[] | null {
+  const unique = [...new Set(selected.filter(Boolean))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return unique.length === 0 ? null : unique;
 }

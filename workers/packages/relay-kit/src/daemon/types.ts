@@ -203,6 +203,15 @@ export interface DaemonControl {
    * agent writes it under the control lock (`persistStackInstance`), absent until the first adoption.
    */
   readonly stackInstance?: DaemonStackInstance;
+  /**
+   * P0-16: relay images explicitly confirmed by the operator (`gray-assistant stack images confirm <image>`), stored
+   * in writable `control.json` (never written back to `:ro` `gray-assistant.jsonc`). Optional: absent until confirmed.
+   */
+  readonly confirmedStackImages?: readonly string[];
+  /**
+   * P0-16: relay image -> wall-clock milliseconds when the operator confirmed it. Optional: absent when no stamp is recorded.
+   */
+  readonly confirmedStackImagesAtMs?: Readonly<Record<string, number>>;
 }
 
 /** P12: a lane instance Gray named: the stack app's id, its lane origin and its KMS CA key. */

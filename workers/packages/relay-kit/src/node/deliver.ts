@@ -59,6 +59,7 @@ import { designationMessage, type Designation } from "@gray/relay-connector/vaul
 import type { Hex } from "viem";
 import type { ChainCheckResult } from "../chain/checks.ts";
 import type { ReleaseContentResult } from "../chain/release-compose.ts";
+import { GRAY_PRODUCTION_API_ORIGIN, isRetiredProductionApiOrigin } from "../chain/trust.ts";
 import { AGENT_STATUS_PATH, agentStatusDocument, signAgentStatus } from "../daemon/agent-status.ts";
 import { credentialFormatHint } from "../daemon/eligibility.ts";
 import { failedChecksClause, failedChecksJson, failedChecksText } from "../daemon/failed-checks.ts";
@@ -80,6 +81,7 @@ import { debugStackVm } from "./debug.ts";
 import type { ReadAccounts, SkippedAccount } from "./deliver-accounts.ts";
 import { readControlView, setStackImageState, setStackInstanceState } from "./control.ts";
 import { signedStackRestartRequest, stackRestartRequest, STACK_RESTART_REQUEST_PATH, type StackPost } from "./stack.ts";
+import { isStackImageConfirmed, STACK_IMAGE_NOT_CONFIRMED, unconfirmedConfiguredImageGuidance } from "./stack-images.ts";
 
 export type DeliverAction = "deliver" | "accounts" | "registry" | "rollout" | "rollback" | "restart";
 
@@ -147,6 +149,11 @@ export interface DeliverOptions {
   readonly stackInstance?: () => Promise<unknown>;
   /** Gray's agent-status route (`stack.report_origin` + AGENT_STATUS_PATH): the signed statuses this command posts. */
   readonly agentStatusPost?: StackPost;
+  /**
+   * P0-16 two-step rollout gate: Step 1 warns on stderr without breaking existing deployed relays; Step 2 flips this
+   * to true so `deliver` refuses unconfirmed image digests with `stack_image_not_confirmed`.
+   */
+  readonly enforceImageConfirmation?: boolean;
 }
 
 /** What `designation.json` holds: the highest seq issued and the last designation, with its signature. */
@@ -169,6 +176,20 @@ const RELAY_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const DESIGNATION_LOCK_TIMEOUT_MS = 30_000;
 /** Gray's deployments whose named instance the first delivery adopts once the VM's quote proves it (as the agent, P12 rule 3). */
 const LIVE_DEPLOYMENTS: ReadonlySet<string> = new Set(["deploying", "running", "restarting"]);
+/**
+ * Attestation transport codes eligible for entry-origin rediscovery: `io` covers entry-unreachable errors (DNS, TCP,
+ * outer TLS) as well as inner-tunnel timeout/close/TLS/no-certificate failures from `peer-tunnel.ts`, while
+ * `tunnel_refused` covers HTTP upgrade refusals on a retired or empty entry. Never includes `tls_spki_mismatch`,
+ * `attestation_failed`, `verification`, `pinning`, `report`, `clock`, or any trust failure: those always fail
+ * closed. Security holds even when `io` occurs mid-tunnel because any rediscovered candidate must still match
+ * `chain.contract` and the adopted `kmsCaPubkey` and pass full quote, compose, and on-chain contract verification
+ * before `control.json` is updated.
+ */
+const REDISCOVERABLE_TRANSPORT_CODES: ReadonlySet<string> = new Set(["io", "tunnel_refused", "unreachable"]);
+
+function isRediscoverableTransportFailure(result: DaemonAttestResult): result is Extract<DaemonAttestResult, { readonly ok: false }> & { readonly stage: "transport" } {
+  return !result.ok && result.stage === "transport" && REDISCOVERABLE_TRANSPORT_CODES.has(result.code);
+}
 
 export function designationStatePath(config: LoadedRelayConfig): string {
   return join(dirname(config.daemon.stateFile), DESIGNATION_STATE_FILE);
@@ -490,7 +511,7 @@ export async function deliverCommand(options: DeliverOptions): Promise<number> {
   const timeoutMs = options.timeoutMs ?? DELIVER_WAIT_DEFAULT_MS;
   const startedMs = io.now();
   for (let attempt = 1; ; attempt += 1) {
-    const outcome = await deliverOnce(options);
+    const outcome = await deliverOnce(options, attempt);
     if (typeof outcome === "number") return outcome;
     const waitedMs = io.now() - startedMs;
     const say = (line: string): void => io.stderr(`gray-assistant ${name}: ${line}\n`);
@@ -511,7 +532,7 @@ export async function deliverCommand(options: DeliverOptions): Promise<number> {
 }
 
 /** One run of a delivery command, from the attestation on. */
-async function deliverOnce(options: DeliverOptions): Promise<DeliverOutcome> {
+async function deliverOnce(options: DeliverOptions, attempt: number): Promise<DeliverOutcome> {
   const { config, io, action, seed } = options;
   const name = COMMAND_NAMES[action];
   const relayId = config.daemon.relayId;
@@ -527,10 +548,11 @@ async function deliverOnce(options: DeliverOptions): Promise<DeliverOutcome> {
   // own contract's app, adopted below once its quote proves it (the agent adopted it at its first token request in
   // phase 1; a phase-2 boot asks for no token).
   let vm = adoptedPhase2Vm(config, options.chain);
+  const adoptedOrigin = vm !== null && stack.instanceSource === "gray" && stack.laneOrigin === null ? vm.origin : null;
   let candidate: DaemonStackInstance | null = null;
   // Gray's answer to one signed agent status: the VM it deployed. That status names no account (`sources: null`, as kit
   // 1.8.0 sent it): nothing of the source's accounts, not even their ids, vendors or proxy addresses, leaves before the
-  // VM attests (Roteo, kit 1.9.0). Gray keeps the last list it had across a status without one (the console's
+  // VM attests. Gray keeps the last list it had across a status without one (the console's
   // `recordAgentStatus`), so a refusal before step 4 clears nothing there; step 4 sends the list after the VM attested.
   let agentAnswer: Promise<unknown> | null = null;
   // Gray keeps only a status newer than the last (`issued_ms`), so the second of one run is a millisecond later at least.
@@ -551,13 +573,64 @@ async function deliverOnce(options: DeliverOptions): Promise<DeliverOutcome> {
   if (action === "restart") return phase2Restart(options, vm, relayKeyHex, attest, refuse);
 
   // 1. The VM.
-  const nowSecs = BigInt(Math.floor(io.now() / 1000));
-  let attested: DaemonAttestResult;
-  try {
-    attested = await attest({ origin: vm.origin, instance: vm.instance, nowSecs, allowEmptySlot: true });
-  } catch (error) {
-    if (error instanceof RelayKitError && (error.code === "usage" || error.code === "io")) throw error;
-    return refuse("attest_transport_io", "the stack VM could not be attested; `gray-assistant doctor` checks the path to it");
+  const tryAttest = async (targetVm: { readonly origin: string; readonly instance: LaneBinding }): Promise<DaemonAttestResult | { readonly refused: number }> => {
+    const nowSecs = BigInt(Math.floor(io.now() / 1000));
+    try {
+      return await attest({ origin: targetVm.origin, instance: targetVm.instance, nowSecs, allowEmptySlot: true });
+    } catch (error) {
+      if (error instanceof RelayKitError && (error.code === "usage" || error.code === "io")) throw error;
+      if (error instanceof RelayKitError && error.code === "tunnel_refused") {
+        return { ok: false, stage: "transport", code: "tunnel_refused" };
+      }
+      if (error instanceof DaemonTransportError && REDISCOVERABLE_TRANSPORT_CODES.has(error.code)) {
+        return { ok: false, stage: "transport", code: error.code };
+      }
+      return { refused: refuse("attest_transport_io", "the stack VM could not be attested; `gray-assistant doctor` checks the path to it") };
+    }
+  };
+  const firstAttest = await tryAttest(vm);
+  if ("refused" in firstAttest) return firstAttest.refused;
+  let attested: DaemonAttestResult = firstAttest;
+  if (isRediscoverableTransportFailure(attested) && adoptedOrigin !== null && action === "deliver") {
+    // Entry-domain migration recovery (e.g. `lane.usefallback.com` -> `api.gray.ai`): when an adopted
+    // `stack.instance: "gray"` origin is unreachable or refuses the tunnel upgrade, ask Gray for the current entry
+    // origin. Never runs on attestation, quote, pinning, report, TLS-SPKI, or contract failures. The candidate must
+    // still match `chain.contract` and the adopted KMS, and is persisted ONLY after full quote, compose and contract
+    // checks pass below.
+    let rawAnswer: unknown;
+    let queried = false;
+    try {
+      rawAnswer = await (options.stackInstance ?? (async () => get((await agentAnswerOnce()) as Json, "instance")))();
+      queried = true;
+    } catch (error) {
+      if (error instanceof RelayKitError && error.code === "io") {
+        const upgradeHint = isRetiredProductionApiOrigin(stack.reportOrigin)
+          ? `; stack.report_origin still points to retired ${stack.reportOrigin}: run \`gray-assistant upgrade --dir <kit>\` first to update your config to ${GRAY_PRODUCTION_API_ORIGIN}, then run \`gray-assistant deliver\``
+          : "";
+        io.stderr(
+          `gray-assistant ${name}: ${adoptedOrigin} could not be reached (${attested.code}), and Gray could not be asked for a current entry address (${error.detail ?? error.code})${upgradeHint}\n`,
+        );
+      } else {
+        throw error;
+      }
+    }
+    if (queried) {
+      const refreshed = phase2Candidate(rawAnswer, relayId, options.chain);
+      if (refreshed.kmsCaPubkey !== vm.instance.kmsCaPubkey) {
+        throw new RelayKitError(
+          "usage",
+          `Gray names KMS ${refreshed.kmsCaPubkey}, not the adopted stack VM's KMS ${vm.instance.kmsCaPubkey}: a delivery goes only to the KMS your deployment already adopted`,
+        );
+      }
+      if (refreshed.laneOrigin !== vm.origin) {
+        io.stdout(`gray-assistant ${name}: ${vm.origin} could not be reached (${attested.code}); Gray now names app ${refreshed.appId} at ${refreshed.laneOrigin}; it is adopted once its quote proves it\n`);
+        candidate = refreshed;
+        vm = { origin: refreshed.laneOrigin, instance: { appId: refreshed.appId, kmsCaPubkey: refreshed.kmsCaPubkey } };
+        const retryAttest = await tryAttest(vm);
+        if ("refused" in retryAttest) return retryAttest.refused;
+        attested = retryAttest;
+      }
+    }
   }
   if (!attested.ok) {
     // The code stays the word guides and agents match on; the checks the report failed follow it, as doctor says them.
@@ -636,7 +709,7 @@ async function deliverOnce(options: DeliverOptions): Promise<DeliverOutcome> {
       target = options.image;
       // To a VM that waits for its first delivery, a rollout is that delivery with the image named: the accounts go
       // with it, as `deliver`'s. Without them the VM kept no vault for the image, Gray's rollout waited for one that
-      // never came and failed `vault_not_uploaded` (roteo, 2026-11-14: `deliver` had refused, `stack rollout` went on).
+      // never came and failed `vault_not_uploaded` (when `deliver` had refused but `stack rollout` went on).
       sendAccounts = boot.running === null;
       break;
     case "rollback": {
@@ -647,16 +720,39 @@ async function deliverOnce(options: DeliverOptions): Promise<DeliverOutcome> {
       break;
     }
   }
+  // P1-214: never push accounts to a VM running a revoked image (taken out of stack.relay_images), even when
+  // `deliver` also designates a different target image: /v1/aci/relay-credentials applies directly to the still-running
+  // VM before any restart. Require `stack rollout <configured>` first (which re-wraps the vault without sealing new
+  // accounts to the revoked boot), then `deliver`.
+  if (sendAccounts && boot.running !== null && !stack.relayImages.includes(boot.running)) {
+    const rolloutImage = stack.relayImages.includes(configured) ? configured : stack.currentImage;
+    return refuse(
+      "running_image_not_allowed",
+      `the VM runs ${boot.running}, which is not one of stack.relay_images: no accounts go to a revoked image; configured allowed image is ${rolloutImage}. Recover in two steps: 1) run \`gray-assistant stack rollout ${rolloutImage}\` first, then 2) run \`gray-assistant deliver\`; nothing was sent to the VM`,
+      { running_image: boot.running, configured_image: rolloutImage },
+    );
+  }
   if (target !== null && !stack.relayImages.includes(target)) {
     throw new RelayKitError("usage", `${target} is not one of stack.relay_images; add it to the config first`);
   }
-  // Accounts that go to the image the VM runs now (no new designation): only while that image is still one of the
-  // relay's (the phase-1 token service's rule, `stackBootDecision`). An image taken out of stack.relay_images gets none.
-  if (sendAccounts && target === null && boot.running !== null && !stack.relayImages.includes(boot.running)) {
-    return refuse(
-      "running_image_not_allowed",
-      `the VM runs ${boot.running}, which is not one of stack.relay_images: no accounts go to it; move it to an allowed image first (\`gray-assistant stack rollout <image>\`); nothing was sent to the VM`,
-    );
+  // P0-16: check explicit image digest confirmation in writable control.json (Step 1 warns; Step 2 refuses).
+  // Anti-bypass: always print the configured image on its own stderr line and ONLY the placeholder in the confirm command.
+  const effectiveImage = target ?? boot.running;
+  if (effectiveImage !== null && !isStackImageConfirmed(view.control, effectiveImage)) {
+    const guidance = unconfirmedConfiguredImageGuidance(effectiveImage, stack.registry.host);
+    if (options.enforceImageConfirmation === true) {
+      io.stderr(`gray-assistant ${name}: ${guidance.configuredLine}\n`);
+      return refuse(
+        STACK_IMAGE_NOT_CONFIRMED,
+        `image digest is not confirmed in control.json; ${guidance.confirmLine}; nothing was sent to the VM`,
+      );
+    }
+    if (attempt === 1) {
+      io.stderr(`gray-assistant ${name}: ${guidance.configuredLine}\n`);
+      io.stderr(
+        `gray-assistant ${name}: warning: image digest is not confirmed in control.json yet (a future release will refuse unconfirmed deliveries); ${guidance.confirmLine}\n`,
+      );
+    }
   }
 
   let box: BootBox | null = null;

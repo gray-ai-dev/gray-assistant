@@ -4,24 +4,13 @@ import { Input as BaseInput } from '@cloudflare/kumo/primitives/input';
 import { NumberField as BaseNumberField } from '@cloudflare/kumo/primitives/number-field';
 import { MagnifyingGlass, X } from '../components/icons';
 import { cx } from './cx';
+import { resolveMoneyInputParts } from './money-meter';
 import { compactsCleanly } from './number';
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
   if (typeof ref === 'function') ref(value);
   else if (ref) (ref as { current: T | null }).current = value;
 }
-
-const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = {
-  USD: '$',
-  USDM: '$',
-  CAD: '$',
-  AUD: '$',
-  EUR: '€',
-  GBP: '£',
-  JPY: '¥',
-  CNY: '¥',
-  CHF: 'CHF',
-};
 
 export type FieldProps = {
   label: ReactNode;
@@ -127,10 +116,12 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
 export type MoneyInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size' | 'type'> & {
   /** Compact (32px) or default (40px) control height; 44px on phones. */
   size?: 'sm' | 'md';
-  /** Leading currency symbol; derived from `currency` when omitted (defaults to `$`). */
+  /** Leading currency symbol; derived from `currency` when omitted (defaults to `$`). Pass `null` or `""` to omit. */
   symbol?: ReactNode;
   /** Trailing currency code (e.g. `USD`, `EUR`, `USDM`). Pass `null` or `""` to omit the suffix. */
   currency?: string | null;
+  /** Optional trailing unit or rate label (e.g. `"/ 1M"`, `"/ call"`); overrides `currency` as the displayed suffix while preserving `currency` for symbol derivation. Pass `null` or `""` to omit. */
+  suffix?: ReactNode;
   /** Explicit invalid state; inside a `Field` with `error`, invalid styling applies automatically. */
   invalid?: boolean;
   /** Convenience change callback receiving the raw text value alongside `onChange`. */
@@ -138,13 +129,14 @@ export type MoneyInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'
 };
 
 /**
- * Currency amount input with a leading symbol prefix, tabular monospace digits, optional currency suffix, and full
+ * Currency amount input with a leading symbol prefix, tabular monospace digits, optional currency/unit suffix, and full
  * `Field` validation/disabled integration. Matches `--control-height` so it aligns beside `SelectField` and `Button`.
  */
 export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function MoneyInput({
   size = 'md',
   symbol,
   currency = 'USD',
+  suffix,
   invalid,
   disabled,
   readOnly,
@@ -161,9 +153,9 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function
     inputRef.current = node;
     assignRef(ref, node);
   }, [ref]);
-  const resolvedSymbol = symbol ?? (typeof currency === 'string' && currency ? CURRENCY_SYMBOLS[currency.toUpperCase()] ?? '$' : '$');
+  const { prefix: resolvedSymbol, suffix: resolvedSuffix } = resolveMoneyInputParts({ symbol, currency, suffix });
   const handleShellMouseDown = (event: MouseEvent<HTMLDivElement>) => {
-    if (disabled || event.target === inputRef.current) return;
+    if (disabled || inputRef.current?.disabled || event.target === inputRef.current) return;
     event.preventDefault();
     inputRef.current?.focus();
   };
@@ -183,7 +175,7 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function
       )}
       onMouseDown={handleShellMouseDown}
     >
-      {resolvedSymbol != null && resolvedSymbol !== '' && (
+      {resolvedSymbol != null && (
         <span className="ui-money__prefix" aria-hidden="true">{resolvedSymbol}</span>
       )}
       <BaseInput
@@ -200,12 +192,21 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function
         onChange={handleChange}
         {...rest}
       />
-      {currency != null && currency !== '' && (
-        <span className="ui-money__suffix" aria-hidden="true">{currency}</span>
+      {resolvedSuffix != null && (
+        <span className="ui-money__suffix" aria-hidden="true">{resolvedSuffix}</span>
       )}
     </div>
   );
 });
+
+/** A keyboard shortcut as keys on caps, e.g. `['⌘', 'K']`. Hidden from assistive technology: the control it
+ *  triggers names the shortcut with `aria-keyshortcuts`. */
+export function Keycap({ keys, className }: { keys: string | readonly string[]; className?: string }) {
+  const list = typeof keys === 'string' ? [keys] : keys;
+  return <span className={cx('ui-keycaps', className)} aria-hidden="true">
+    {list.map((key, index) => <kbd key={`${key}-${index}`} className="ui-keycap">{key}</kbd>)}
+  </span>;
+}
 
 export type SearchInputProps = TextInputProps & {
   /** Optional keyboard shortcut badge shown at the trailing edge while empty (e.g. `['⌘', 'K']` or `'/'`). */
@@ -333,9 +334,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
         </span>
       )}
       {showKeys && (
-        <span className="ui-input-group__trailing ui-input-group__keys" aria-hidden="true">
-          {keys.map((key, index) => <kbd key={`${key}-${index}`} className="ui-keycap">{key}</kbd>)}
-        </span>
+        <Keycap keys={keys} className="ui-input-group__trailing ui-input-group__keys" />
       )}
     </span>
   );

@@ -5,7 +5,7 @@
  *
  * - **loopback** (`gray-assistant ui`, or `ui.listen` beside `gray-assistant run`): its own listener on 127.0.0.1 only. From
  *   another machine it is reached through the operator's own SSH tunnel (`ssh -L 7470:127.0.0.1:7470 <host>`) or a
- *   private network (Tailscale, Cloudflare Access). Sign-in is a one-time link (`./session.ts`) that `gray-assistant ui` or
+ *   private overlay network or access tunnel. Sign-in is a one-time link (`./session.ts`) that `gray-assistant ui` or
  *   `gray-assistant ui link` prints to the operator's terminal.
  * - **public** (`ui.public: true`, served by `gray-assistant run`): the relay's own HTTPS origin, which is `ui.origin` when
  *   the config names one, else the relay tunnel's `https://<relay-id>.<relays zone>` while that tunnel is up (the

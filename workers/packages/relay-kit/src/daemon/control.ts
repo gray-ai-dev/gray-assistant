@@ -91,6 +91,8 @@ const controlSchema = z
     stack_current_image: imageSchema.optional(),
     stack_previous_image: imageSchema.optional(),
     stack_instance: stackInstanceSchema.optional(),
+    confirmed_stack_images: z.array(imageSchema).max(1024).optional(),
+    confirmed_stack_images_at_ms: z.record(imageSchema, z.union([z.bigint().min(0n), z.number().int().min(0)])).optional(),
   })
   .strict();
 
@@ -112,6 +114,17 @@ export function parseDaemonControlValue(value: unknown): DaemonControl {
     if (!Number.isSafeInteger(asNumber)) throw new RelayKitError("usage", "invalid control file");
     acceptedAtMs[hash] = asNumber;
   }
+  const confirmedStackImages = parsed.data.confirmed_stack_images ?? [];
+  const rawConfirmedStamps = parsed.data.confirmed_stack_images_at_ms ?? {};
+  const confirmedStackImagesAtMs: Record<string, number> = {};
+  const confirmedSet = new Set(confirmedStackImages);
+  for (const image of Object.keys(rawConfirmedStamps)) {
+    if (!confirmedSet.has(image)) throw new RelayKitError("usage", "invalid control file");
+    const at = rawConfirmedStamps[image] as bigint | number;
+    const asNumber = typeof at === "bigint" ? (at <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(at) : Number.NaN) : at;
+    if (!Number.isSafeInteger(asNumber)) throw new RelayKitError("usage", "invalid control file");
+    confirmedStackImagesAtMs[image] = asNumber;
+  }
   return normalizeControl({
     paused: parsed.data.paused,
     acceptedReleases,
@@ -121,6 +134,8 @@ export function parseDaemonControlValue(value: unknown): DaemonControl {
     ...(parsed.data.stack_current_image === undefined ? {} : { stackCurrentImage: parsed.data.stack_current_image }),
     ...(parsed.data.stack_previous_image === undefined ? {} : { stackPreviousImage: parsed.data.stack_previous_image }),
     ...(parsed.data.stack_instance === undefined ? {} : { stackInstance: stackInstanceOf(parsed.data.stack_instance) }),
+    ...(confirmedStackImages.length === 0 ? {} : { confirmedStackImages }),
+    ...(Object.keys(confirmedStackImagesAtMs).length === 0 ? {} : { confirmedStackImagesAtMs }),
   });
 }
 
@@ -151,15 +166,40 @@ export function normalizeControl(control: DaemonControl): DaemonControl {
   };
 }
 
-/** The pairing record and the S53 and P12 members a control carries, each only when set: no setter but their own changes them. */
-function keptMembersOf(control: DaemonControl): Pick<DaemonControl, "acceptedAtPairing" | "stackCurrentImage" | "stackPreviousImage" | "stackInstance"> {
+/** The pairing record and the S53, P12 and P0-16 members a control carries, each only when set: no setter but their own changes them. */
+function keptMembersOf(
+  control: DaemonControl,
+): Pick<DaemonControl, "acceptedAtPairing" | "stackCurrentImage" | "stackPreviousImage" | "stackInstance" | "confirmedStackImages" | "confirmedStackImagesAtMs"> {
   const pairing = [...new Set(control.acceptedAtPairing ?? [])].sort();
+  const confirmedImages = [...new Set(control.confirmedStackImages ?? [])].sort();
+  const confirmedStamps: Record<string, number> = {};
+  const rawConfirmedStamps = control.confirmedStackImagesAtMs ?? {};
+  for (const image of confirmedImages) {
+    const at = rawConfirmedStamps[image];
+    if (at !== undefined) confirmedStamps[image] = at;
+  }
   return {
     ...(pairing.length === 0 ? {} : { acceptedAtPairing: pairing }),
     ...(control.stackCurrentImage === undefined ? {} : { stackCurrentImage: control.stackCurrentImage }),
     ...(control.stackPreviousImage === undefined ? {} : { stackPreviousImage: control.stackPreviousImage }),
     ...(control.stackInstance === undefined ? {} : { stackInstance: control.stackInstance }),
+    ...(confirmedImages.length === 0 ? {} : { confirmedStackImages: confirmedImages }),
+    ...(Object.keys(confirmedStamps).length === 0 ? {} : { confirmedStackImagesAtMs: confirmedStamps }),
   };
+}
+
+/** P0-16: record an operator's explicit confirmation of one pinned stack image, keeping everything else. */
+export function withConfirmedStackImage(control: DaemonControl, image: string, confirmedAtMs?: number): DaemonControl {
+  if (!isStackRelayImage(image)) throw new RelayKitError("usage", "confirmed stack image must be <registry>/<repository>@sha256:<64 hex>");
+  const current = normalizeControl(control);
+  const confirmed = new Set([...(current.confirmedStackImages ?? []), image]);
+  const stamps: Record<string, number> = { ...(current.confirmedStackImagesAtMs ?? {}) };
+  if (confirmedAtMs !== undefined) stamps[image] = confirmedAtMs;
+  return normalizeControl({
+    ...current,
+    confirmedStackImages: [...confirmed].sort(),
+    ...(Object.keys(stamps).length === 0 ? {} : { confirmedStackImagesAtMs: stamps }),
+  });
 }
 
 /** P12: the adopted stack instance set (or removed with null), everything else kept. */
@@ -240,9 +280,15 @@ export function daemonControlValue(control: DaemonControl): JsonObject {
   for (const hash of Object.keys(normalized.acceptedAtMs ?? {}).sort()) {
     acceptedAtMs[hash] = BigInt((normalized.acceptedAtMs as Record<string, number>)[hash] as number);
   }
+  const confirmedAtMs: JsonObject = {};
+  for (const image of Object.keys(normalized.confirmedStackImagesAtMs ?? {}).sort()) {
+    confirmedAtMs[image] = BigInt((normalized.confirmedStackImagesAtMs as Record<string, number>)[image] as number);
+  }
   return {
     ...(Object.keys(acceptedAtMs).length === 0 ? {} : { accepted_at_ms: acceptedAtMs }),
     accepted_releases: [...normalized.acceptedReleases],
+    ...(normalized.confirmedStackImages === undefined ? {} : { confirmed_stack_images: [...normalized.confirmedStackImages] }),
+    ...(Object.keys(confirmedAtMs).length === 0 ? {} : { confirmed_stack_images_at_ms: confirmedAtMs }),
     paused: control.paused,
     // Written only when non-empty, so a control file without a veto keeps its bytes (k5 vectors).
     ...((normalized.rejectedReleases ?? []).length === 0 ? {} : { rejected_releases: [...(normalized.rejectedReleases as string[])] }),
@@ -291,6 +337,8 @@ export function createMemoryControlStore(initial: Partial<DaemonControl> = {}, o
     ...(initial.stackCurrentImage === undefined ? {} : { stackCurrentImage: initial.stackCurrentImage }),
     ...(initial.stackPreviousImage === undefined ? {} : { stackPreviousImage: initial.stackPreviousImage }),
     ...(initial.stackInstance === undefined ? {} : { stackInstance: { ...initial.stackInstance } }),
+    ...(initial.confirmedStackImages === undefined ? {} : { confirmedStackImages: [...initial.confirmedStackImages] }),
+    ...(initial.confirmedStackImagesAtMs === undefined ? {} : { confirmedStackImagesAtMs: { ...initial.confirmedStackImagesAtMs } }),
   });
   let intact = options.intact ?? true;
   let writes = 0;

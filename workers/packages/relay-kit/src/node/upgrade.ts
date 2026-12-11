@@ -4,9 +4,10 @@
  * `gray-relay`: config `gray-relay.jsonc`, state `/var/lib/gray-relay`, config mount `/etc/gray-relay`. Between 1.1.1
  * and this kit the config schema only gained the optional `chain` member (phase 2), so the move is the names:
  *
- * - the config: `gray-assistant.jsonc`, else `gray-relay.jsonc`; every string member under an old path is rewritten
- *   with jsonc-parser's `modify` (comments and layout kept, as `config set` does) and the result must pass the
- *   validation `run` and `doctor` apply (`parseRelayConfigText`). The new file is 0600, the old one kept as a backup.
+ * - the config: `gray-assistant.jsonc`, else `gray-relay.jsonc`; every string member under an old path or retired
+ *   production `usefallback.com` origin is rewritten with jsonc-parser's `modify` (comments and layout kept, as
+ *   `config set` does) and the result must pass the validation `run` and `doctor` apply (`parseRelayConfigText`). The
+ *   new file is 0600, the old one kept as a backup.
  * - `compose.yaml`, when an `init --pair` of any kit wrote it: rewritten from `pairedComposeText` (init's template)
  *   with `image`, keeping its project name and its state volume's key, so the volume and the network stay. A file whose
  *   agent ran all the time (`restart:`) gets a note: remove that container, which this kit's image cannot run.
@@ -20,6 +21,12 @@ import { chmodSync, chownSync, existsSync, lstatSync, renameSync, statSync } fro
 import { join, resolve } from "node:path";
 import { applyEdits, modify, parseTree, type JSONPath, type Node } from "jsonc-parser";
 import { isYamlMap, parseComposeText } from "@gray/lane-compose";
+import {
+  GRAY_PRODUCTION_API_ORIGIN,
+  GRAY_PRODUCTION_RELEASE_ORIGIN,
+  isRetiredProductionApiOrigin,
+  RETIRED_PRODUCTION_RELEASE_ORIGIN,
+} from "../chain/trust.ts";
 import { RelayKitError } from "../errors.ts";
 import { COMPOSE_KIT_LINE, INIT_FILES, PAIRED_COMPOSE_FILE, pairedComposeText, STATE_MOUNT } from "../init.ts";
 import { MAX_CONFIG_BYTES, parseRelayConfigText } from "./config-file.ts";
@@ -34,6 +41,9 @@ const PATH_RENAMES: ReadonlyArray<readonly [string, string]> = [
   ["/etc/gray-relay/gray-relay.jsonc", "/etc/gray-assistant/gray-assistant.jsonc"],
   ["/etc/gray-relay", "/etc/gray-assistant"],
 ];
+/** Config members whose retired production `usefallback.com` URLs are rewritten to `gray.ai`. */
+const RELEASE_URL_MEMBERS: ReadonlySet<string> = new Set(["lane.release_list", "lane.release_freshness"]);
+const API_ORIGIN_MEMBERS: ReadonlySet<string> = new Set(["stack.report_origin", "pairing.gray"]);
 /** The first line of a compose file an `init --pair` wrote, under either name. */
 const OWN_COMPOSE = /^# gray-(relay|assistant)'s agent, written by `gray-(relay|assistant) init --pair`/u;
 /**
@@ -71,7 +81,7 @@ export interface UpgradeResult {
   /** Files written, and the backups of what they replaced. */
   readonly written: readonly string[];
   readonly backups: readonly string[];
-  /** The config members whose old path was rewritten (names only). */
+  /** The config members whose old path or retired domain was rewritten (names only). */
   readonly members: readonly string[];
   /** The compose project kept, or null when compose.yaml was not rewritten. */
   readonly project: string | null;
@@ -86,17 +96,43 @@ function renamed(value: string): string | null {
   return null;
 }
 
-/** Every string value under an old path, with its JSON path. */
-function oldPathMembers(node: Node | undefined, path: JSONPath = [], out: Array<{ path: JSONPath; value: string }> = []): Array<{ path: JSONPath; value: string }> {
+/** Rewrite retired production `usefallback.com` origins to `gray.ai` for the known config members only. */
+function rewrittenDomain(dottedPath: string, value: string): string | null {
+  if (API_ORIGIN_MEMBERS.has(dottedPath)) {
+    return isRetiredProductionApiOrigin(value) ? GRAY_PRODUCTION_API_ORIGIN : null;
+  }
+  if (!RELEASE_URL_MEMBERS.has(dottedPath)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" || parsed.port !== "" || parsed.username !== "" || parsed.password !== "") return null;
+  if (parsed.origin === RETIRED_PRODUCTION_RELEASE_ORIGIN) {
+    return `${GRAY_PRODUCTION_RELEASE_ORIGIN}${parsed.pathname}${parsed.search}${parsed.hash}`;
+  }
+  return null;
+}
+
+function rewrittenValue(path: JSONPath, value: string): string | null {
+  return renamed(value) ?? rewrittenDomain(path.join("."), value);
+}
+
+/** Every string value under an old path or retired production domain, with its JSON path and replacement. */
+function configRewrites(node: Node | undefined, path: JSONPath = [], out: Array<{ path: JSONPath; next: string }> = []): Array<{ path: JSONPath; next: string }> {
   if (node === undefined) return out;
-  if (node.type === "string" && typeof node.value === "string" && renamed(node.value) !== null) out.push({ path, value: node.value });
+  if (node.type === "string" && typeof node.value === "string") {
+    const next = rewrittenValue(path, node.value);
+    if (next !== null && next !== node.value) out.push({ path, next });
+  }
   if (node.type === "object") {
     for (const property of node.children ?? []) {
       const [key, value] = property.children ?? [];
-      if (key !== undefined && typeof key.value === "string") oldPathMembers(value, [...path, key.value], out);
+      if (key !== undefined && typeof key.value === "string") configRewrites(value, [...path, key.value], out);
     }
   }
-  if (node.type === "array") (node.children ?? []).forEach((child, index) => oldPathMembers(child, [...path, index], out));
+  if (node.type === "array") (node.children ?? []).forEach((child, index) => configRewrites(child, [...path, index], out));
   return out;
 }
 
@@ -109,8 +145,8 @@ export function composeKitVersion(composeText: string): string | null {
 }
 
 /**
- * The backups' suffix: the version of the kit being replaced, which compose.yaml names (Roteo, kit 1.9.0: the backups
- * were named after the new kit, so `compose.yaml.bak-1.9.0` held kit 1.8.0's file), else `before-<this kit's version>`.
+ * The backups' suffix: the version of the kit being replaced, which compose.yaml names (previously backups were named
+ * after the new kit, so `compose.yaml.bak-1.9.0` held kit 1.8.0's file), else `before-<this kit's version>`.
  */
 export function backupSuffix(composeText: string | null, version: string): string {
   return (composeText === null ? null : composeKitVersion(composeText)) ?? `before-${version}`;
@@ -183,10 +219,10 @@ export function upgradeWorkspace(options: UpgradeOptions): UpgradeResult {
   const suffix = backupSuffix(composeText, options.version);
   const source = current === null ? oldPath : configPath;
   const text = readFileText(source, "config", MAX_CONFIG_BYTES);
-  const members = oldPathMembers(parseTree(text));
+  const members = configRewrites(parseTree(text));
   let next = text;
   for (const member of members) {
-    next = applyEdits(next, modify(next, member.path, renamed(member.value), { formattingOptions: { insertSpaces: true, tabSize: 2, eol: "\n" } }));
+    next = applyEdits(next, modify(next, member.path, member.next, { formattingOptions: { insertSpaces: true, tabSize: 2, eol: "\n" } }));
   }
   // The whole document as run and doctor read it; the refusal names the member, never its value.
   const loaded = parseRelayConfigText(next, configPath);

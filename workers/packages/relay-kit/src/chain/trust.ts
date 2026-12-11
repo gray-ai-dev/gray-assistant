@@ -27,17 +27,47 @@ import { BASE_CHAIN_ID, BASE_DSTACK_KMS } from "./app-auth.ts";
 /** Gray's production API origin, the `--gray` of a production pairing. */
 export const GRAY_PRODUCTION_API_ORIGIN = "https://api.gray.ai";
 
+/** Retired production Gray API/entry origins migrated from `usefallback.com` to `gray.ai`. */
+export const RETIRED_PRODUCTION_API_ORIGINS: readonly string[] = Object.freeze([
+  "https://api.usefallback.com",
+  "https://lane.usefallback.com",
+]);
+
+/** Retired production release-list origin and its `gray.ai` replacement. */
+export const RETIRED_PRODUCTION_RELEASE_ORIGIN = "https://releases.usefallback.com";
+export const GRAY_PRODUCTION_RELEASE_ORIGIN = "https://releases.gray.ai";
+
 /** All recognized production Gray origins held strictly to production's release keys (never staging's). */
 export const GRAY_PRODUCTION_API_ORIGINS: readonly string[] = Object.freeze([
   GRAY_PRODUCTION_API_ORIGIN,
-  "https://api.usefallback.com",
-  "https://lane.usefallback.com",
+  ...RETIRED_PRODUCTION_API_ORIGINS,
   "https://lane.gray.ai",
 ]);
 
 /** Whether `origin` is one of Gray's production API or entry origins. */
 export function isProductionApiOrigin(origin: string): boolean {
   return GRAY_PRODUCTION_API_ORIGINS.includes(origin);
+}
+
+/**
+ * Whether `origin` is one of Gray's retired production `usefallback.com` API/entry origins
+ * (`https://api.usefallback.com` or `https://lane.usefallback.com`, exact https origin with no path, port, or credentials).
+ */
+export function isRetiredProductionApiOrigin(origin: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  return (
+    parsed.protocol === "https:" &&
+    parsed.port === "" &&
+    parsed.username === "" &&
+    parsed.password === "" &&
+    parsed.origin === origin.toLowerCase() &&
+    RETIRED_PRODUCTION_API_ORIGINS.includes(parsed.origin)
+  );
 }
 
 /** One environment's release-list keys (environments.json `release_public_key`, `release_freshness_public_key`). */

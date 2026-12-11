@@ -1,0 +1,43 @@
+@layer base, ui; /* layer order, whichever stylesheet loads first */
+/* OptionList: titled groups of compact rows, each a mark, a title, one short line and an arrow. The group is a card by
+   its fill, not an outline (DESIGN.md: depth from fills); rules stay between its rows. */
+@layer ui {
+.ui-option-list { display: flex; flex-direction: column; gap: var(--space-6); }
+.ui-option-list__group { display: flex; flex-direction: column; gap: var(--space-3); }
+.ui-option-list__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-4); }
+.ui-option-list__title { margin: 0; color: var(--text); font-size: var(--text-support); font-weight: var(--weight-strong); line-height: var(--leading-snug); }
+.ui-option-list__note { margin: 0; color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-snug); }
+.ui-option-list__rows { margin: 0; padding: 0; list-style: none; border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
+.ui-option-list__row { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-4); transition: background-color .12s ease; }
+.ui-option-list__row + .ui-option-list__row { border-top: 1px solid var(--border); }
+@media (hover: hover) and (pointer: fine) {
+  .ui-option-list__row:not([data-unavailable]):hover { background: var(--muted-surface); }
+  .ui-option-list__row:not([data-unavailable]):hover .ui-option-list__arrow { color: var(--text); transform: translateX(2px); }
+}
+.ui-option-list__row:not([data-unavailable]):active { background: var(--surface-hover); }
+.ui-option-list__media { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: var(--muted-surface); color: var(--text); font-size: 18px; overflow: hidden; }
+.ui-option-list__media > svg[data-fill] { width: 100%; height: 100%; }
+.ui-option-list__text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.ui-option-list__link { color: var(--text); font-size: var(--text-body); font-weight: var(--weight-medium); line-height: var(--leading-snug); text-decoration: none; }
+.ui-option-list__link:hover { text-decoration: none; }
+a.ui-option-list__link::after { content: ""; position: absolute; inset: 0; }
+a.ui-option-list__link:focus-visible { outline: none; }
+a.ui-option-list__link:focus-visible::after { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+.ui-option-list__rows > .ui-option-list__row:first-child a.ui-option-list__link::after { border-top-left-radius: var(--radius-card); border-top-right-radius: var(--radius-card); }
+.ui-option-list__rows > .ui-option-list__row:last-child a.ui-option-list__link::after { border-bottom-left-radius: var(--radius-card); border-bottom-right-radius: var(--radius-card); }
+.ui-option-list__description { color: var(--muted); font-size: var(--text-support); line-height: var(--leading-snug); }
+.ui-option-list__end { display: flex; flex: none; align-items: center; gap: var(--space-1); }
+.ui-option-list__arrow { flex: none; color: var(--muted); transition: transform .12s ease, color .12s ease; }
+.ui-option-list__status { flex: none; }
+/* Shown but not open yet: the mark greyed, the words muted and faded (an inactive control, as a disabled button is),
+   no arrow and no click, so it never reads as a row to open. */
+.ui-option-list__row[data-unavailable] .ui-option-list__media { filter: grayscale(1); opacity: .5; }
+.ui-option-list__row[data-unavailable] .ui-option-list__text { opacity: .6; }
+.ui-option-list__row[data-unavailable] .ui-option-list__link { color: var(--muted); }
+.ui-option-list__row[data-unavailable] .ui-option-list__end { filter: grayscale(1); opacity: .5; }
+@media (max-width: 600px) {
+  .ui-option-list__row { padding: var(--space-3); }
+  /* On a phone an option not open yet keeps its words on one line: its end marks give way to the status. */
+  .ui-option-list__row[data-unavailable] .ui-option-list__end { display: none; }
+}
+}

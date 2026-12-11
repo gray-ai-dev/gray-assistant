@@ -35,6 +35,22 @@ export const TUNNEL_TICKET_PATH = LANE_STACK_TUNNEL_TICKET_PATH;
 const TUNNEL_TICKET_TIMEOUT_MS = 5_000;
 const TUNNEL_TICKET_ANSWER_MAX_BYTES = 8 * 1024;
 
+/** Exponential backoff bounds when the console signals tunnel tickets are unavailable (503 / 404 / 429). */
+export const TUNNEL_TICKET_BACKOFF_INITIAL_MS = 5_000;
+export const TUNNEL_TICKET_BACKOFF_MAX_MS = 60_000;
+
+/** Returns whether a failed ticket answer should pause follow-up ticket requests instead of retrying every tunnel open. */
+export function shouldBackoffTunnelTicketResult(result: TunnelTicketResult): boolean {
+  return !result.ok && (result.status === 503 || result.status === 404 || result.status === 429);
+}
+
+/** Pure exponential backoff delay (`5 s -> 10 s -> 20 s -> 40 s -> 60 s` cap) for consecutive unavailable answers. */
+export function nextTunnelTicketBackoffMs(consecutiveFailures: number): number {
+  if (!Number.isFinite(consecutiveFailures) || consecutiveFailures < 1) return 0;
+  const shift = Math.min(Math.trunc(consecutiveFailures) - 1, 10);
+  return Math.min(TUNNEL_TICKET_BACKOFF_INITIAL_MS * 2 ** shift, TUNNEL_TICKET_BACKOFF_MAX_MS);
+}
+
 export type RelayTunnelTicketPurpose = "assistant" | "health";
 
 /** Build one unsigned ticket request for `relayId`. */
@@ -168,6 +184,8 @@ export interface TunnelTicketProviderOptions {
   readonly seed: Uint8Array;
   readonly purpose: RelayTunnelTicketPurpose;
   readonly now?: () => number;
+  /** Optional monotonic clock for backoff windows; defaults to `now` when provided, else `performance.now()`. */
+  readonly monoNow?: () => number;
   readonly random?: (length: number) => Uint8Array;
   readonly ca?: string;
   readonly post?: StackPost;
@@ -176,13 +194,33 @@ export interface TunnelTicketProviderOptions {
 /**
  * Returns a per-upgrade `TunnelTicketProvider` that mints a fresh single-use ticket scoped to the entry hostname
  * being dialed, and degrades cleanly to `null` (public tunnel pool) whenever the console does not issue one.
+ *
+ * When the console answers 503 / 404 / 429 (e.g. `lane_stack_tunnel_ticket_unavailable` when ticket signing is not
+ * enabled yet), follow-up ticket requests back off exponentially from 5 s up to 60 s and immediately fall back to
+ * `null` during the window; a subsequent 200 resets the backoff.
  */
 export function createTunnelTicketProvider(options: TunnelTicketProviderOptions): TunnelTicketProvider {
   const now = options.now ?? (() => Date.now());
+  const monoNow = options.monoNow ?? (options.now !== undefined ? options.now : () => performance.now());
   const random = options.random ?? ((length: number) => new Uint8Array(randomBytes(length)));
+  let consecutiveBackoffFailures = 0;
+  let backoffUntilMonoMs: number | null = null;
+  let recoveryProbeInFlight = false;
+
   return async (tunnel) => {
     if (options.config.daemon.stack === null) return null;
     if (tunnel.relayId !== options.config.daemon.relayId) return null;
+    const beforeMonoMs = monoNow();
+    if (backoffUntilMonoMs !== null) {
+      const remainingMs = backoffUntilMonoMs - beforeMonoMs;
+      if (remainingMs > 0 && remainingMs <= TUNNEL_TICKET_BACKOFF_MAX_MS) return null;
+      // Window elapsed or wall-clock stepped backward past the max backoff bound; allow one probe.
+      backoffUntilMonoMs = null;
+    }
+    const isRecoveryProbe = consecutiveBackoffFailures > 0;
+    if (isRecoveryProbe && recoveryProbeInFlight) return null;
+    if (isRecoveryProbe) recoveryProbeInFlight = true;
+
     let aud = "lane";
     try {
       const host = new URL(tunnel.entry).hostname.toLowerCase();
@@ -190,16 +228,31 @@ export function createTunnelTicketProvider(options: TunnelTicketProviderOptions)
     } catch {
       aud = "lane";
     }
-    const result = await fetchTunnelTicket({
-      config: options.config,
-      seed: options.seed,
-      purpose: options.purpose,
-      aud,
-      nowMs: now(),
-      random,
-      ...(options.ca === undefined ? {} : { ca: options.ca }),
-      ...(options.post === undefined ? {} : { post: options.post }),
-    });
-    return result.ok ? result.ticket : null;
+    try {
+      const result = await fetchTunnelTicket({
+        config: options.config,
+        seed: options.seed,
+        purpose: options.purpose,
+        aud,
+        nowMs: now(),
+        random,
+        ...(options.ca === undefined ? {} : { ca: options.ca }),
+        ...(options.post === undefined ? {} : { post: options.post }),
+      });
+      if (result.ok) {
+        consecutiveBackoffFailures = 0;
+        backoffUntilMonoMs = null;
+        return result.ticket;
+      }
+      if (shouldBackoffTunnelTicketResult(result)) {
+        consecutiveBackoffFailures += 1;
+        backoffUntilMonoMs = monoNow() + nextTunnelTicketBackoffMs(consecutiveBackoffFailures);
+      } else if (isRecoveryProbe) {
+        backoffUntilMonoMs = monoNow() + nextTunnelTicketBackoffMs(consecutiveBackoffFailures);
+      }
+      return null;
+    } finally {
+      if (isRecoveryProbe) recoveryProbeInFlight = false;
+    }
   };
 }

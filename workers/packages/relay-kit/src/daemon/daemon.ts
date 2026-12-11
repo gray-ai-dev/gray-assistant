@@ -46,7 +46,7 @@ import { parseRelayDaemonConfig, policyOrigins, type RelayDaemonConfig } from ".
 import { daemonControlText, EMPTY_DAEMON_CONTROL, withPairingAcceptances, withStackInstance } from "./control.ts";
 import { credentialParkReason, egressOf, isPerAccountSourceError, metadataParkReason, ParkRegistry, planAccount, sourceProxyOf, type ParkReason, type PlannedAccount } from "./eligibility.ts";
 import { ReplicaQueue } from "./queue.ts";
-import { decideRefusal } from "./refusals.ts";
+import { decideRefusal, isTransientPolicyFloorRefusal } from "./refusals.ts";
 import { ReleaseListError, ReleaseRegistry, fetchReleaseList, releaseListHasOsMeasurements, type VerifiedReleaseList } from "./releases.ts";
 import { DaemonSchedulerPool, type PoolAccount } from "./scheduler-pool.ts";
 import { EMPTY_DAEMON_STATE } from "./state.ts";
@@ -193,6 +193,7 @@ interface ReplicaRuntime {
   nextAttemptMono: number;
   failureStreak: number;
   unknownRelayStreak: number;
+  policyFloorFailureStreak: number;
   lastError: string | null;
   terminal: boolean;
   retired: boolean;
@@ -1437,6 +1438,7 @@ class RelayDaemonImpl implements RelayDaemon {
       replica.policyInstalled = true;
       replica.policyVersion = policy.version;
       replica.unknownRelayStreak = 0;
+      replica.policyFloorFailureStreak = 0;
       replica.phase = "credentials";
       return true;
     }
@@ -1453,13 +1455,15 @@ class RelayDaemonImpl implements RelayDaemon {
     }
     const code = refusalCode(response);
     if (code !== null) {
-      const outcome = await this.#applyRefusal(replica, "policy", "policy", code, 1, response.status);
+      const attempt = isTransientPolicyFloorRefusal(code) ? (replica.policyFloorFailureStreak += 1) : ((replica.policyFloorFailureStreak = 0), 1);
+      const outcome = await this.#applyRefusal(replica, "policy", "policy", code, attempt, response.status);
       if (outcome === "installed") {
         const after = await this.#readPolicyRegistry(replica);
         if (after !== "error" && after !== null && this.#policyMatches(after)) {
           replica.policyInstalled = true;
           replica.policyVersion = policy.version;
           replica.unknownRelayStreak = 0;
+          replica.policyFloorFailureStreak = 0;
           replica.phase = "credentials";
           return true;
         }
@@ -1473,6 +1477,7 @@ class RelayDaemonImpl implements RelayDaemon {
       replica.policyInstalled = true;
       replica.policyVersion = policy.version;
       replica.unknownRelayStreak = 0;
+      replica.policyFloorFailureStreak = 0;
       this.#clearFailure(replica);
       replica.phase = "credentials";
       this.#log({ level: "info", event: "policy_installed", origin: replica.origin, version: policy.version.toString() });
@@ -1608,7 +1613,8 @@ class RelayDaemonImpl implements RelayDaemon {
     };
     let body: string;
     try {
-      const sealed = await sealCredentialBundleForReplicas({ reports: [replica.checked], signingKey: this.#options.signingKey, nowSecs, bundle });
+      // The daemon already verified attestation, instance binding, and stack boot in `#attest`.
+      const sealed = await sealCredentialBundleForReplicas({ reports: [replica.checked], signingKey: this.#options.signingKey, nowSecs, bundle, verifyBinding: false });
       const envelope = sealed[0];
       if (envelope === undefined) throw new RelayKitError("invalid_envelope");
       body = toJsonString(envelope.envelope);
@@ -1826,7 +1832,8 @@ class RelayDaemonImpl implements RelayDaemon {
     };
     let body: string;
     try {
-      const sealed = await sealCredentialUpdateForReplicas({ reports: [replica.checked as NonNullable<ReplicaRuntime["checked"]>], signingKey: this.#options.signingKey, nowSecs: BigInt(Math.floor(this.#options.clock.wallMs() / 1000)), update });
+      // The daemon already verified attestation, instance binding, and stack boot in `#attest`.
+      const sealed = await sealCredentialUpdateForReplicas({ reports: [replica.checked as NonNullable<ReplicaRuntime["checked"]>], signingKey: this.#options.signingKey, nowSecs: BigInt(Math.floor(this.#options.clock.wallMs() / 1000)), update, verifyBinding: false });
       body = toJsonString((sealed[0] as { envelope: JsonObject }).envelope);
     } catch (error) {
       this.#fail(replica, `seal_update_${this.#errorCode(error)}`);
@@ -2585,6 +2592,7 @@ class RelayDaemonImpl implements RelayDaemon {
     replica.relayImage = null;
     replica.policyInstalled = false;
     replica.policyVersion = null;
+    replica.policyFloorFailureStreak = 0;
     replica.credentialVersion = null;
     replica.resealRequested = false;
     replica.installed.clear();
@@ -2756,6 +2764,7 @@ class RelayDaemonImpl implements RelayDaemon {
 
   #clearFailure(replica: ReplicaRuntime): void {
     replica.failureStreak = 0;
+    replica.policyFloorFailureStreak = 0;
     replica.nextAttemptMono = 0;
     replica.lastError = null;
   }
@@ -2900,6 +2909,7 @@ class RelayDaemonImpl implements RelayDaemon {
       nextAttemptMono: 0,
       failureStreak: 0,
       unknownRelayStreak: 0,
+      policyFloorFailureStreak: 0,
       lastError: null,
       terminal: false,
       retired: false,

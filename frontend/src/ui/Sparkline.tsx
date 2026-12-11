@@ -1,7 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import type { ChartSeries } from './Chart';
+import { lazyDefault } from './lazy';
 
-const SparklinePlot = lazy(() => import('./SparklinePlot'));
+const SparklinePlot = lazyDefault(() => import('./SparklinePlot'));
 
 /** A small curve of a measure over a period, beside the figure that states it; decoration for sighted readers (the
  *  figure and its change carry the meaning). Drawn by Recharts with the charts. */

@@ -12,10 +12,14 @@
   /* A caption keeps the table's width under the cards: in a table laid out as a block it would shrink to its words. */
   .ui-table-wrap.ui-table--stack caption { display: block; padding: var(--space-3) var(--space-4); }
   .ui-table-wrap.ui-table--stack .ui-table td { display: block; min-width: 0; width: auto; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  /* A tight table's gap after a figure column is a table's, not a card's. */
+  .ui-table-wrap.ui-table--stack.ui-table-wrap--tight .ui-table td { padding: 0; }
   .ui-table-wrap.ui-table--stack .ui-table td[data-label]::before { content: attr(data-label); }
   .ui-table-wrap.ui-table--stack .ui-table td[data-label]::before, .ui-table-wrap.ui-table--stack .ui-cell__label { display: block; margin-bottom: 2px; color: var(--text-secondary); font-size: var(--text-meta); font-weight: var(--weight-medium); line-height: var(--leading-ui); }
   /* A column its header defines: the label is an InfoTip (StackedTable.tsx), in the plain label's place and look. */
   .ui-table-wrap.ui-table--stack .ui-table td.ui-cell--defined::before { content: none; }
+  /* The cell that names the record is the card's title: no label over it. */
+  .ui-table-wrap.ui-table--stack .ui-table td.ui-cell--heading::before { content: none; }
   .ui-table-wrap.ui-table--stack .ui-table td:first-child, .ui-table-wrap.ui-table--stack .ui-table td.ui-cell--actions, .ui-table-wrap.ui-table--stack .ui-table td.ui-cell--wide { grid-column: 1 / -1; }
   .ui-table-wrap.ui-table--stack .ui-table td:empty { display: none; }
   /* A foot row (TableFoot) is a line under the last card, its cells across its width. */
@@ -23,9 +27,10 @@
   .ui-table-wrap.ui-table--stack tfoot tr { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-2) var(--space-3); border-top: 1px solid var(--border); border-bottom: 0; }
   .ui-table-wrap.ui-table--stack .ui-table tfoot td { border-top: 0; }
   .ui-table-wrap.ui-table--stack .ui-cell--actions > .ui-inline { justify-content: flex-start; }
-  /* A row menu sits in the card's top corner, beside the first cell. */
-  .ui-table-wrap.ui-table--stack .ui-table td.ui-cell--menu { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; margin: -6px -8px 0 0; }
-  .ui-table-wrap.ui-table--stack .ui-table tr:has(> td.ui-cell--menu) > td:first-child { grid-column: 1; grid-row: 1; }
+  /* A row menu sits in the card's top corner; the first cell keeps the card's width, clear of it. */
+  .ui-table-wrap.ui-table--stack .ui-table tr:has(> td.ui-cell--menu) { position: relative; }
+  .ui-table-wrap.ui-table--stack .ui-table td.ui-cell--menu { position: absolute; top: calc(var(--space-4) - 6px); right: calc(var(--space-4) - 8px); }
+  .ui-table-wrap.ui-table--stack .ui-table tr:has(> td.ui-cell--menu) > td:first-child { padding-right: 2.25rem; }
 }
 /* `cards` (StackedTable.tsx): the phone's cards at any width, for a table its page measured too wide for its frame. The
    same rules as above, but each card's label/value pairs take as many columns of at least 6.5rem as fit, so a wide card
@@ -39,6 +44,8 @@
 .ui-table-wrap.ui-table--cards .ui-table td[data-label]::before { content: attr(data-label); }
 .ui-table-wrap.ui-table--cards .ui-table td[data-label]::before, .ui-table-wrap.ui-table--cards .ui-cell__label { display: block; margin-bottom: 2px; color: var(--text-secondary); font-size: var(--text-meta); font-weight: var(--weight-medium); line-height: var(--leading-ui); }
 .ui-table-wrap.ui-table--cards .ui-table td.ui-cell--defined::before { content: none; }
+.ui-table-wrap.ui-table--cards .ui-table td.ui-cell--heading::before { content: none; }
+.ui-table-wrap.ui-table--cards.ui-table-wrap--tight .ui-table td { padding: 0; }
 .ui-table-wrap.ui-table--cards .ui-table td:first-child, .ui-table-wrap.ui-table--cards .ui-table td.ui-cell--actions, .ui-table-wrap.ui-table--cards .ui-table td.ui-cell--wide { grid-column: 1 / -1; }
 .ui-table-wrap.ui-table--cards .ui-table td:empty { display: none; }
 .ui-table-wrap.ui-table--cards tfoot { display: block; }

@@ -8,3 +8,20 @@
   .ui-sections { grid-template-columns: minmax(0, 1fr); }
   .ui-sections__rail { display: none; }
 }
+.ui-sections__title { margin: 0 0 var(--space-2); padding: 0 10px; color: var(--text); font-size: var(--text-label); font-weight: var(--weight-medium); }
+/* A document (the Docs Quickstart): the text, then its list (OnThisPage) in a column at the end; sections set apart by a
+   rule, their headings at the document's size, as the design team's doc screens set them. */
+.ui-sections--document { grid-template-columns: minmax(0, 1fr) 13rem; gap: var(--space-7); }
+.ui-sections--document.ui-sections--plain { grid-template-columns: minmax(0, 1fr); }
+.ui-sections--document .ui-sections__body > .ui-stack > .ui-section + .ui-section { padding-top: var(--space-8); border-top: 1px solid var(--border); }
+.ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header .ui-section-header__title {
+  font-size: 2.25rem; font-weight: var(--weight-title); line-height: 1.25; letter-spacing: -0.015em;
+}
+.ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header { margin-bottom: var(--space-5); }
+.ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header .ui-section-header__description { font-size: var(--text-body); }
+@media (max-width: 1100px) {
+  .ui-sections--document { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header .ui-section-header__title { font-size: 1.5rem; }
+}

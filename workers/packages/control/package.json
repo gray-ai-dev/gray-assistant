@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./email": "./src/email.ts",
     "./catalog": "./src/catalog.ts",
     "./model-names": "./src/model-names.ts",
     "./standing": "./src/standing.ts",
@@ -25,13 +26,14 @@
   },
   "dependencies": {
     "@gray/attest": "0.0.0",
+    "@gray/client-apps": "0.0.0",
     "@gray/holds": "0.0.0",
     "@gray/json": "0.0.0",
     "@gray/lane": "0.0.0",
     "@gray/protocol": "0.0.0",
     "@gray/relay-connector": "0.0.0",
-    "semver": "7.8.5",
-    "zod": "4.6.6"
+    "semver": "7.8.6",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@gray/conformance": "0.0.0",

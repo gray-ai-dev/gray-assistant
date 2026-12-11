@@ -1,22 +1,18 @@
 /* Cascade layers: element defaults sit in `base`, shared components in `ui`
    (src/ui/ui.css). Unlayered page styles may still adjust layout on top. */
 @layer base, ui;
-@font-face {
-  font-family: "Instrument Sans";
-  src: url("/fonts/instrumentsans/regular.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-}
 :root {
   /* Console typography: Plus Jakarta Sans Variable (OFL, weight 450 body,
      500-600 headings/controls) and Geist Mono Variable (OFL) for code. */
   --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-display: "Instrument Sans", var(--font-sans);
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-page: 1.625rem;
   --text-page-compact: 1.375rem;
   --text-section: 1.125rem;
+  /* The title of a dialog or a sheet (24px/32px). */
+  --text-overlay-title: 1.5rem;
+  --leading-overlay-title: 1.333;
+  --tracking-overlay-title: -0.01em;
   --text-subsection: 1rem;
   --text-body: .875rem;
   --text-identity: 1rem;
@@ -28,6 +24,8 @@
   --tracking-page: -0.02em;
   --page-header-gap: 32px;
   --text-control: .875rem;
+  /* Compact (size="sm") buttons and segmented controls: 13px in the console, the 14px control size elsewhere. */
+  --text-control-sm: .875rem;
   --text-data: .875rem;
   --text-label: .875rem;
   --text-support: .875rem;
@@ -48,6 +46,12 @@
      words ran together (measured in Chromium, 2026-11-02). Adding .1rem brings
      it to .26em at 14px and .27em at 12px; Geist Mono keeps its own spaces. */
   --word-space: .1rem;
+  /* Optical vertical alignment for single-line pills (.ui-badge): both Plus Jakarta
+     Sans and Geist Variable (fonts/geist.css) sit centered with symmetric 2px
+     vertical padding and no dot nudge. */
+  --badge-pad-top: 2px;
+  --badge-pad-bottom: 2px;
+  --badge-dot-offset: 0px;
   font-family: var(--font-sans);
   font-size: 100%;
   /* iOS Safari in landscape inflates block text in wide containers (settings
@@ -73,8 +77,8 @@
   --control-bg: #ffffff;
   --button-bg: #ffffff;
   --button-hover: #e2e6e5;
-  --button-tertiary-bg: #eaedec;
-  --button-tertiary-hover: #dce0df;
+  /* A keycap (SearchInput's shortcut, Keycap): an ink tint, so it reads on a field, a card or the frame. */
+  --keycap-bg: rgb(26 31 30 / 10%);
   --switch-track-off: #dfe3e2;
   --code-bg: #f5f6f5;
   /* Frosted shell gradient stops (consumed by the console frame). */
@@ -96,13 +100,16 @@
   --control-border: #7e8483;
   --focus-color: #1a1f1e;
   --accent: #1a1f1e;
-  --accent-hover: #303635;
+  /* The primary fill with 14% of its own text mixed in. */
+  --accent-hover: #3a3e3e;
   --accent-soft: #dce0df;
   --accent-foreground: #ffffff;
   --accent-brand: #ffe045;
   --accent-brand-foreground: #1a1f1e;
   --accent-brand-border: #7a6600;
   --green: #146736;
+  /* A status mark drawn on the pressed fill (--accent) of a segmented control: 3:1 against it in each theme. */
+  --green-on-accent: #8be09e;
   --amber: #7d4e00;
   --red: #b52f02;
   /* Soft-tinted status pill tokens (WCAG AA >= 4.5:1 text contrast). */
@@ -119,12 +126,11 @@
   --badge-accent-bg: #ffe045;
   --badge-accent-fg: #1a1f1e;
   /* Chart series: ink, then two cyan-grays; status tones for outcomes. A bar at rest is --chart-bar (one under
-     the pointer or picked is --chart-1), a quiet bar in a small strip --chart-bar-quiet; the unusual one is yellow. */
+     the pointer or picked is --chart-1); the unusual one is yellow. */
   --chart-1: #1a1f1e;
   --chart-2: #636968;
   --chart-3: #b8bdbc;
   --chart-bar: #5d6463;
-  --chart-bar-quiet: #9ca5a3;
   --chart-grid: #dde0df;
   /* Status fills for graphics (status strip bars): >= 3:1 against surfaces. */
   --status-ok: #22884c;
@@ -171,8 +177,7 @@
   --control-bg: #181b1a;
   --button-bg: #222625;
   --button-hover: #313736;
-  --button-tertiary-bg: #272c2b;
-  --button-tertiary-hover: #3b4241;
+  --keycap-bg: rgb(255 255 255 / 10%);
   --switch-track-off: #272c2b;
   --code-bg: #1d2120;
   --page-from: #0c1010;
@@ -193,13 +198,14 @@
   --control-border: #88918f;
   --focus-color: #fcd869;
   --accent: #ebeeed;
-  --accent-hover: #d5dad9;
+  --accent-hover: #ced1d0;
   --accent-soft: #3b4241;
   --accent-foreground: #1a1f1e;
   --accent-brand: #fcd869;
   --accent-brand-foreground: #1a1f1e;
   --accent-brand-border: #fcd869;
   --green: #8be09e;
+  --green-on-accent: #125c30;
   --amber: #f5c85c;
   --red: #ffafa0;
   --badge-neutral-bg: #2e3433;
@@ -218,7 +224,6 @@
   --chart-2: #9aa2a0;
   --chart-3: #555c5b;
   --chart-bar: #a3aaa8;
-  --chart-bar-quiet: #5a6462;
   --chart-grid: #2d3332;
   --status-ok: #4ec07d;
   --status-warn: #e3b247;
@@ -229,8 +234,7 @@
   --backdrop: rgb(8 11 11 / 58%);
   color-scheme: dark;
 }
-/* The console's surfaces (inside AppShell): the design team's ladder (ExceteraWebTeam/gray-web, console-ui
-   styles/tokens.scss). Depth comes from fills, not lines: the page gradient under the sidebar, a translucent frame
+/* The console's surfaces (inside AppShell): stepped surface ladder. Depth comes from fills, not lines: the page gradient under the sidebar, a translucent frame
    over it, then opaque cards (--surface: panels, tables, chart and stat cards). Lines are left for row dividers and
    for the edges of controls. Scoped to the shell so the landing page, the relay page and gray-local keep their own
    grounds; menus, dialogs and drawers render outside it and keep the raised :root surfaces.
@@ -239,9 +243,13 @@
 .ui-shell {
   --page-from: #9ba0a0;
   --page-to: #ccd0cf;
-  --frame-from: rgb(255 255 255 / 32%);
+  /* Single-layer frame gradient (0 -> 100lvh, clamped at --frame-to below): matches the design team's frosted top
+     without double-stacking a second translucent layer over --frame-to (which created a visible seam at 100lvh). */
+  --frame-from: rgb(240 241 240 / 77%);
   /* The design file ends the frame at 45%; below the first window that left #bcc0c0 under muted text (3.9:1). */
   --frame-to: rgb(229 231 230 / 66%);
+  /* The docs' frame: a plain sheet (AppShell surface="paper"). */
+  --paper: #ffffff;
   /* The frame's colour where something must cover it opaquely (sticky bars, scroll covers). */
   --bg: #d6d9d8;
   --surface: #f5f6f5;
@@ -262,13 +270,14 @@
   --nav-surface-hover: rgb(255 255 255 / 18%);
   --nav-surface-active: rgb(255 255 255 / 34%);
   --nav-surface-border: transparent;
-  --badge-neutral-bg: #e3e6e5;
-  --badge-info-bg: #dde2e1;
+  /* Translucent ink tints so neutral/info pills read crisply on both opaque cards (#e3e5e4) and the frosted frame. */
+  --badge-neutral-bg: rgb(26 31 30 / 8%);
+  --badge-info-bg: rgb(26 31 30 / 10%);
   --chart-grid: rgb(14 14 14 / 6%);
   /* Quieter than a card: unselected tiles, empty plots. */
   --surface-quiet: rgb(255 255 255 / 30%);
-  /* Type: the design team's two steps (console-ui/src/styles/global.scss). A large light page title over a
-     20px description; 16px prose; 14px data and controls; 13px labels and table headers; 12px metadata and pills. Suisse Intl has two weights, 450 and 500 (fonts/suisse.css). */
+  /* Type scale: a large light page title over a
+     20px description; 16px prose; 14px data and controls; 13px labels and table headers; 12px metadata and pills. Console and landing use Geist Variable (fonts/geist.css). */
   --text-page: clamp(2.25rem, 3vw + 1.125rem, 3.5rem);
   --text-page-compact: 2.25rem;
   --leading-page: 1.14;
@@ -280,6 +289,7 @@
   --text-body: 1rem;
   --leading-body: 1.5;
   --text-label: .8125rem;
+  --text-control-sm: .8125rem;
   /* 28px at desktop widths, 24px on phones, where stat cards sit two to a row. */
   --text-stat: clamp(1.5rem, 1rem + 1vw, 1.75rem);
 }
@@ -289,6 +299,14 @@
    keep the outlined controls. Contrast of text, edges and fills: surface-contrast.test.mjs. */
 :where(.ui-shell, .ui-dialog, .ui-drawer) {
   --field-side: transparent;
+  /* At rest a field is its fill alone, as in the design team's Figma (owner, 2026-12-08: the dark bottom edge read as a
+     black line under every field). The pointer brings a light edge; focus, an error and an open list draw all four
+     sides. Below the 3:1 of WCAG 1.4.11 at rest, the trade-off the design team made for its Toggle (DESIGN.md). */
+  --field-edge: transparent;
+  --field-edge-hover: color-mix(in srgb, var(--control-border) 55%, transparent);
+  /* Field corner radius (4px): at 6px the bottom edge visibly bent up into the
+     corners. */
+  --radius-field: 4px;
   --control-bg: rgb(255 255 255 / 72%);
   --control-hover: rgb(255 255 255 / 92%);
   --button-border: transparent;
@@ -313,6 +331,28 @@
   --button-danger-bg: rgb(0 0 0 / 18%);
   --button-danger-hover: rgb(0 0 0 / 26%);
 }
+/* gray-local keeps outlined controls inside dialogs and drawers too, matching its page surface in light and dark modes.
+   Using `initial` restores ui.css's native outlined/danger/hover fallbacks instead of freezing border colors. */
+:root[data-app="gray-local"] :where(.ui-dialog, .ui-drawer) {
+  --field-side: initial;
+  --field-edge: initial;
+  --field-edge-hover: initial;
+  --radius-field: initial;
+  --control-bg: #ffffff;
+  --control-hover: #e2e6e5;
+  --button-border: initial;
+  --button-bg: #ffffff;
+  --button-hover: #e2e6e5;
+  --button-danger-bg: initial;
+  --button-danger-hover: initial;
+  --segmented-border: initial;
+}
+:root[data-theme="dark"][data-app="gray-local"] :where(.ui-dialog, .ui-drawer) {
+  --control-bg: #181b1a;
+  --control-hover: #272c2b;
+  --button-bg: #222625;
+  --button-hover: #313736;
+}
 /* The sidebar stands on the page gradient itself, darker than the frame: its quieter text steps up to stay at 4.5:1
    on the top of the gradient. */
 .ui-shell__side {
@@ -331,6 +371,7 @@
   --frame-from: rgb(29 32 31);
   /* The design file ends the frame at rgb(100 103 102 / 90%); secondary text there measured 3.9:1, so it stops darker. */
   --frame-to: rgb(62 66 65 / 92%);
+  --paper: #2a2e2d;
   --bg: #2f3332;
   --surface: #4a4f4e;
   --surface-panel: #414645;
@@ -383,6 +424,12 @@ select {
   font: inherit;
   letter-spacing: normal;
   word-spacing: inherit;
+}
+button,
+a,
+[role="button"],
+summary {
+  touch-action: manipulation;
 }
 button,
 a,
@@ -564,15 +611,16 @@ select {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
-/* The logo (components/Brand.tsx): a square mark and the drawn name, both --brand-height tall, the name
-   --brand-height × 47.7 / 148 after the mark as in the design file. In the base layer, so the shell's placements
+/* The logo (components/Brand.tsx): a square 2 · 2 · 2 mark (--brand-height) and the drawn name
+   (--brand-height × 1.0658, shifted +1.42% to keep Lockup.svg's baseline with full g/y descenders inside the box),
+   spaced --brand-height × 37.402 / 100 apart as in the design file. In the base layer, so the shell's placements
    (shell.css, layer ui) size it. */
 @layer base {
 .brand {
   --brand-height: 26px;
   display: flex;
   align-items: center;
-  gap: calc(var(--brand-height) * .322);
+  gap: calc(var(--brand-height) * .374);
   color: var(--text);
   min-height: 40px;
   white-space: nowrap;
@@ -590,9 +638,9 @@ select {
   display: block;
   flex-shrink: 0;
   width: auto;
-  height: var(--brand-height, 24px);
-  aspect-ratio: 349.6 / 148;
-  overflow: visible;
+  height: calc(var(--brand-height, 24px) * 1.0658);
+  aspect-ratio: 283.196 / 106.58;
+  translate: 0 calc(var(--brand-height, 24px) * .0142);
 }
 }
 /* The product pages (OverflowNav): the row takes the room the brand and the account controls leave, and links that

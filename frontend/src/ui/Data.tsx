@@ -7,6 +7,7 @@ import './chart.css';
 import { cx } from './cx';
 import { Skeleton } from './Feedback';
 import { InfoTip } from './InfoTip';
+import { MovingRow } from './motion';
 import { Tooltip } from './Tooltip';
 import { wordsOf } from './words';
 import { useCellDefinition, useColumnDefinition } from './StackedColumns';
@@ -33,7 +34,9 @@ export function DescriptionItem({ label, children }: { label: ReactNode; childre
  *  is good (spend going down is good, requests going up is good), `period` names what it is compared with. */
 export type StatDelta = { change: number | null; better: 'up' | 'down' | 'neither'; period: string;
   /** `points` when `change` is a difference of two rates in percentage points (0.004 for +0.4 pt). */
-  unit?: 'relative' | 'points' };
+  unit?: 'relative' | 'points';
+  /** What an unchanged figure says, in the page's language (default "No change"). */
+  unchangedLabel?: string };
 
 /** A headline number with its label, e.g. a balance. `delta` adds its change against the previous period, `trend` a
  *  sparkline of the same measure over the period. `loading` holds the value's place with a skeleton of its height while
@@ -80,7 +83,7 @@ function StatChange({ delta }: { delta: StatDelta }) {
   const tone = flat || delta.better === 'neither' ? undefined : (up === (delta.better === 'up')) ? 'good' : 'bad';
   const Arrow = up ? ArrowUp : ArrowDown;
   const amount = delta.unit === 'points' ? `${delta.change > 0 ? '+' : '−'}${points.format(Math.abs(delta.change) * 100)} pt` : percent.format(delta.change);
-  return <span className="ui-stat__delta" data-tone={tone}>{!flat && <Arrow size={12} aria-hidden="true" />}{flat ? 'No change' : amount} {delta.period}</span>;
+  return <span className="ui-stat__delta" data-tone={tone}>{!flat && <Arrow size={12} aria-hidden="true" />}{flat ? delta.unchangedLabel ?? 'No change' : amount} {delta.period}</span>;
 }
 
 /** How many stats a group holds, the ones inside fragments counted each. */
@@ -99,7 +102,7 @@ export function StatGroup({ className, children, cards, style, ...rest }: HTMLAt
 
 /** A data table in a bordered, horizontally scrolling frame. Compose it with
  *  `TableHead`, `TableBody`, `TableRow`, `TableHeaderCell` and `TableCell`. */
-export function Table({ label, describedBy, caption, className, children, minWidth, density }: {
+export function Table({ label, describedBy, caption, className, children, minWidth, density, fixed }: {
   /** Accessible name for the scroll region and table. */
   label?: string;
   /** Id of text that explains the table, e.g. a caveat under it. */
@@ -107,6 +110,9 @@ export function Table({ label, describedBy, caption, className, children, minWid
   caption?: ReactNode;
   className?: string;
   children: ReactNode;
+  /** Columns without a set width share what is left equally (`table-layout: fixed`): a comparison of like columns, so
+   *  no column is narrower because its words are shorter. Give the table a `minWidth` so it scrolls instead of squeezing. */
+  fixed?: boolean;
   /** Minimum table width before the frame scrolls, e.g. '44rem'. */
   minWidth?: string;
   /** `tight`: two-thirds of the room between columns, the frame's edges as they are, for a table its page has
@@ -114,7 +120,7 @@ export function Table({ label, describedBy, caption, className, children, minWid
   density?: 'tight';
 }) {
   return <div className={cx('ui-table-wrap', density === 'tight' && 'ui-table-wrap--tight', className)} role="region" aria-label={label} aria-describedby={describedBy} tabIndex={0}>
-    <table className="ui-table" aria-label={label} style={minWidth ? { minWidth } : undefined}>
+    <table className={cx('ui-table', fixed && 'ui-table--fixed')} aria-label={label} style={minWidth ? { minWidth } : undefined}>
       {children}
       {caption && <caption>{caption}</caption>}
     </table>
@@ -129,8 +135,10 @@ export function TableBody({ children }: { children: ReactNode }) { return <tbody
 export function TableFoot({ children }: { children: ReactNode }) { return <tfoot>{children}</tfoot>; }
 /** `inactive` marks a row whose item is switched off (a disabled key): a muted fill; say why in a cell, e.g. a `Badge`. */
 /** A table row. With `href` a click anywhere on the row opens it, except on a control or link inside it or while text
- *  is being selected; keyboard users reach the same address through the row's own link, which the row must have. */
-export function TableRow({ className, inactive, href, onClick, ...rest }: HTMLAttributes<HTMLTableRowElement> & { inactive?: boolean; href?: string }) {
+ *  is being selected; keyboard users reach the same address through the row's own link, which the row must have.
+ *  `moves` is the row's place in a table whose rows are put in a new order (providers ranked again): when it changes
+ *  the row slides there (`Moves`, motion.tsx); the table sits in a `SlideGroup`. */
+export function TableRow({ className, inactive, href, onClick, moves, ...rest }: HTMLAttributes<HTMLTableRowElement> & { inactive?: boolean; href?: string; moves?: number }) {
   const open = href ? (event: MouseEvent<HTMLTableRowElement>) => {
     onClick?.(event);
     if (event.defaultPrevented || event.button !== 0 || (event.target as Element).closest('a, button, input, select, textarea, label, [role="button"]')) return;
@@ -140,7 +148,9 @@ export function TableRow({ className, inactive, href, onClick, ...rest }: HTMLAt
     else if (href.startsWith('/') && !href.startsWith('//')) { history.pushState(null, '', href); window.dispatchEvent(new PopStateEvent('popstate')); }
     else location.assign(href);
   } : onClick;
-  return <tr className={cx(inactive && 'ui-row--inactive', href && 'ui-row--link', className) || undefined} onClick={open} {...rest} />;
+  const classes = cx(inactive && 'ui-row--inactive', href && 'ui-row--link', className) || undefined;
+  if (moves != null) return <MovingRow place={moves} className={classes} onClick={open} {...rest} />;
+  return <tr className={classes} onClick={open} {...rest} />;
 }
 
 type CellLook = {
@@ -153,17 +163,22 @@ type CellLook = {
   wide?: boolean;
   /** Lets a long numeric header wrap so its column is as narrow as its figures, e.g. "Requests for model, 24 h". */
   wrap?: boolean;
+  /** The cell names the row's record (a request ID, a model, a release): in a `StackedTable` card on a phone it is the
+   *  card's title, shown without its label. */
+  heading?: boolean;
+  /** Text that may be one long word (a name or a reference with no space) breaks anywhere rather than widen its column. */
+  long?: boolean;
 };
-const cellClass = ({ kind = 'text', nowrap, top, wide, wrap }: CellLook, className?: string) => cx(kind !== 'text' && `ui-cell--${kind}`, nowrap && 'ui-cell--nowrap', top && 'ui-cell--top', wide && 'ui-cell--wide', wrap && 'ui-cell--wrap', className) || undefined;
+const cellClass = ({ kind = 'text', nowrap, top, wide, wrap, heading, long }: CellLook, className?: string) => cx(kind !== 'text' && `ui-cell--${kind}`, nowrap && 'ui-cell--nowrap', top && 'ui-cell--top', wide && 'ui-cell--wide', wrap && 'ui-cell--wrap', heading && 'ui-cell--heading', long && 'ui-cell--long', className) || undefined;
 
 /**
  * A column header that defines its column (`definition`), for TableHeaderCell and SortableHeaderCell, which show the
  * definition their own way: in a `StackedTable` it is also what each card's label of the column opens on a phone.
  */
-export function HeaderCell({ kind, nowrap, top, wide, wrap, className, scope = 'col', definition, ...rest }: CellLook & Omit<ThHTMLAttributes<HTMLTableCellElement>, 'title'> & { definition?: string }) {
+export function HeaderCell({ kind, nowrap, top, wide, wrap, long, className, scope = 'col', definition, ...rest }: CellLook & Omit<ThHTMLAttributes<HTMLTableCellElement>, 'title'> & { definition?: string }) {
   const ref = useRef<HTMLTableCellElement>(null);
   useColumnDefinition(ref, definition);
-  return <th ref={ref} scope={scope} className={cellClass({ kind, nowrap, top, wide, wrap }, className)} {...rest} />;
+  return <th ref={ref} scope={scope} className={cellClass({ kind, nowrap, top, wide, wrap, long }, className)} {...rest} />;
 }
 /** `title` on a header cell defines the column (an `InfoTip`: the header text opens it on hover, tap or Enter; in a
  *  `StackedTable` on a phone, so does each card's label of the column). On a body cell it is a tooltip, e.g. the full
@@ -173,11 +188,11 @@ export function TableHeaderCell({ title, children, ...rest }: CellLook & ThHTMLA
 }
 /** A body cell. In a `StackedTable` on a phone, a cell with content whose column's header has a definition takes its
  *  `data-label` as an `InfoTip` that opens it, in place of the plain label. */
-export function TableCell({ kind, nowrap, top, wide, wrap, className, title, children, ...rest }: CellLook & TdHTMLAttributes<HTMLTableCellElement> & { 'data-label'?: string }) {
+export function TableCell({ kind, nowrap, top, wide, wrap, heading, long, className, title, children, ...rest }: CellLook & TdHTMLAttributes<HTMLTableCellElement> & { 'data-label'?: string }) {
   const ref = useRef<HTMLTableCellElement>(null);
   const definition = useCellDefinition(ref), label = rest['data-label'];
-  const defined = !!definition && !!label && children != null && children !== false && children !== '';
-  return <Tooltip content={title}><td ref={ref} className={cellClass({ kind, nowrap, top, wide, wrap }, cx(defined && 'ui-cell--defined', className))} {...rest}>
+  const defined = !heading && !!definition && !!label && children != null && children !== false && children !== '';
+  return <Tooltip content={title}><td ref={ref} className={cellClass({ kind, nowrap, top, wide, wrap, heading, long }, cx(defined && 'ui-cell--defined', className))} {...rest}>
     {defined && <span className="ui-cell__label"><InfoTip term={label}>{definition}</InfoTip></span>}
     {children}
   </td></Tooltip>;

@@ -28,16 +28,19 @@
 .ui-charts-tip__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--chart-1); }
 .ui-charts-tip__dot--accent { background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); }
 :where(:root[data-theme="dark"]) .ui-charts-tip__dot--accent { box-shadow: none; }
+.ui-charts-tip__detail { margin: 0; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-meta); font-variant-numeric: tabular-nums; line-height: var(--leading-snug); white-space: nowrap; }
 .ui-charts-tip__value { margin: 0; color: var(--text); font-family: var(--font-mono); font-size: var(--text-code); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; line-height: var(--leading-snug); white-space: nowrap; }
 
 .ui-charts-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--text-secondary); font-size: var(--text-meta); line-height: var(--leading-snug); }
 .ui-charts-legend > li { display: inline-flex; align-items: center; gap: 6px; }
 .ui-charts-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 2px; }
-.ui-charts-swatch--bar { background: #5d6463; }
-:where(:root[data-theme="dark"]) .ui-charts-swatch--bar { background: #8e9795; }
+.ui-charts-swatch--bar { background: var(--chart-bar); }
 .ui-charts-swatch--accent { background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); }
 :where(:root[data-theme="dark"]) .ui-charts-swatch--accent { box-shadow: none; }
-.ui-charts-swatch--previous { background: repeating-linear-gradient(135deg, var(--chart-2), var(--chart-2) 2px, transparent 2px, transparent 4px); box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-charts-swatch--previous { width: 8px; height: 8px; border-radius: 50%; background: var(--chart-1); }
+.ui-charts-swatch--line { width: 14px; height: 2px; border-radius: 1px; background: var(--chart-1); }
+.ui-charts-swatch--dash { width: 14px; height: 2px; border-radius: 0; background: repeating-linear-gradient(90deg, var(--chart-2) 0 4px, transparent 4px 7px); }
+.ui-charts-swatch--area { background: color-mix(in srgb, var(--accent-brand) 55%, transparent); box-shadow: inset 0 2px 0 var(--chart-1); border-radius: 1px; }
 
 /* ---------- SpendBars ---------- */
 .ui-spend-bars__frame { position: relative; min-width: 0; }
@@ -54,73 +57,56 @@
 .ui-spend-bars__bar--unusual { background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); }
 :where(:root[data-theme="dark"]) .ui-spend-bars__bar--unusual { background: var(--accent-brand); box-shadow: none; }
 .ui-spend-bars__slot--active .ui-spend-bars__bar--unusual { background: var(--accent-brand); box-shadow: inset 0 0 0 1.5px var(--text); }
-.ui-spend-bars__prev { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; border-radius: 4px 4px 0 0; border-top: 2px solid var(--text); background: repeating-linear-gradient(135deg, rgb(26 31 30 / 18%), rgb(26 31 30 / 18%) 2px, transparent 2px, transparent 5px); pointer-events: none; transition: height 260ms var(--ease-out), opacity 180ms ease; }
-:where(:root[data-theme="dark"]) .ui-spend-bars__prev { background: repeating-linear-gradient(135deg, rgb(242 244 243 / 24%), rgb(242 244 243 / 24%) 2px, transparent 2px, transparent 5px); }
-.ui-spend-bars__axis { position: relative; height: 20px; margin-top: 8px; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 20px; }
-.ui-spend-bars__tick { position: absolute; top: 0; white-space: nowrap; }
+.ui-spend-bars__prev { position: absolute; left: 50%; bottom: 0; z-index: 1; width: 1.5px; transform: translateX(-50%); background: color-mix(in srgb, var(--chart-1) 45%, transparent); pointer-events: none; transition: height 260ms var(--ease-out); }
+.ui-spend-bars__prev::after { content: ""; position: absolute; top: -4px; left: 50%; width: 8px; height: 8px; border-radius: 50%; background: var(--chart-1); box-shadow: 0 0 0 2px var(--surface); transform: translateX(-50%); }
+.ui-spend-bars__axis, .ui-running__axis { position: relative; height: 20px; margin-top: 8px; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 20px; }
+.ui-spend-bars__tick, .ui-running__tick { position: absolute; top: 0; white-space: nowrap; }
 .ui-spend-bars__tooltip { position: absolute; top: 8px; z-index: 4; pointer-events: none; transition: left 120ms var(--ease-out); }
 .ui-spend-bars__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-top: var(--space-1); }
 .ui-spend-bars__hint { margin: 0; color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-snug); }
 
-/* ---------- ActivityCalendar ---------- */
-.ui-cal { container-type: inline-size; }
-.ui-cal__stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
-.ui-cal__stat { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-quiet, var(--surface-panel)); color: var(--text); font: inherit; text-align: start; transition: background-color 140ms ease; }
-button.ui-cal__stat { cursor: pointer; }
-@media (hover: hover) and (pointer: fine) { button.ui-cal__stat:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); } }
-button.ui-cal__stat:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
-.ui-cal__stat--active { background: var(--surface); box-shadow: inset 0 3px 0 var(--accent-brand); }
-.ui-cal__stat-label { color: var(--text-secondary); font-size: var(--text-meta); line-height: var(--leading-snug); }
-.ui-cal__stat-value { color: var(--text); font-size: var(--text-section); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; line-height: var(--leading-heading); overflow-wrap: anywhere; }
-.ui-cal__body { position: relative; min-width: 0; }
-.ui-cal__grid-wrap { display: flex; align-items: flex-start; min-width: 0; overflow-x: auto; padding-bottom: 2px; }
-.ui-cal__weekdays { display: grid; flex: none; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; line-height: 1; }
-.ui-cal__weekdays > span { display: flex; align-items: center; }
-.ui-cal__grid { display: grid; outline: none; border-radius: 4px; }
-.ui-cal__grid:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 3px; }
-/* WCAG-stepped intensity buckets (light & dark) with bordered empty cells and high-contrast peak day. */
-.ui-cal__cell { display: block; border-radius: 2px; background: #e6e9e8; box-shadow: inset 0 0 0 1px #c3c8c7; cursor: pointer; transition: transform 120ms var(--ease-out), box-shadow 120ms ease; }
-.ui-cal__cell--l1 { background: #b5bdbb; box-shadow: none; }
-.ui-cal__cell--l2 { background: #828b89; box-shadow: none; }
-.ui-cal__cell--l3 { background: #4f5756; box-shadow: none; }
-.ui-cal__cell--l4 { background: #1a1f1e; box-shadow: none; }
-.ui-cal__cell--max { background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); }
-:where(:root[data-theme="dark"]) .ui-cal__cell { background: #272c2b; box-shadow: inset 0 0 0 1px #39403f; }
-:where(:root[data-theme="dark"]) .ui-cal__cell--l1 { background: #47504e; box-shadow: none; }
-:where(:root[data-theme="dark"]) .ui-cal__cell--l2 { background: #737d7b; box-shadow: none; }
-:where(:root[data-theme="dark"]) .ui-cal__cell--l3 { background: #aab3b1; box-shadow: none; }
-:where(:root[data-theme="dark"]) .ui-cal__cell--l4 { background: #ebeeed; box-shadow: none; }
-:where(:root[data-theme="dark"]) .ui-cal__cell--max { background: var(--accent-brand); box-shadow: none; }
-.ui-cal__cell--trace { box-shadow: 0 0 0 1.5px var(--accent-brand-border); }
-:where(:root[data-theme="dark"]) .ui-cal__cell--trace { box-shadow: 0 0 0 1.5px var(--accent-brand); }
-.ui-cal__cell--active { box-shadow: 0 0 0 2px var(--text); }
-.ui-cal__months { position: relative; height: 18px; margin-top: 6px; overflow: hidden; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 18px; }
-.ui-cal__months > span { position: absolute; top: 0; white-space: nowrap; }
-.ui-cal__tooltip { position: absolute; z-index: 4; top: 0; transform: translateY(calc(-100% - 8px)); pointer-events: none; }
-.ui-cal__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-.ui-cal__window { margin: 0; color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-snug); }
-.ui-cal__scale { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-size: var(--text-meta); line-height: 1; }
-.ui-cal__scale-cell { width: 10px; height: 10px; cursor: default; }
+/* ---------- RunningArea ---------- */
+.ui-running__frame { position: relative; min-width: 0; }
+.ui-running__plot { position: relative; outline: none; border-radius: var(--radius); cursor: crosshair; touch-action: pan-y; }
+.ui-running__plot:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 3px; }
+.ui-running__svg { display: block; overflow: visible; }
+.ui-running__grid { stroke: var(--chart-grid); stroke-width: 1; }
+.ui-running__baseline { stroke: var(--border); stroke-width: 1; }
+.ui-running__area { fill: color-mix(in srgb, var(--accent-brand) 38%, transparent); }
+:where(:root[data-theme="dark"]) .ui-running__area { fill: color-mix(in srgb, var(--accent-brand) 22%, transparent); }
+.ui-running__line { fill: none; stroke: var(--chart-1); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.ui-running__previous { fill: none; stroke: var(--chart-2); stroke-width: 1.5; stroke-dasharray: 4 3; stroke-linejoin: round; }
+.ui-running__guide { stroke: var(--chart-2); stroke-width: 1; stroke-dasharray: 2 3; }
+.ui-running__dot { fill: var(--chart-1); stroke: var(--surface); stroke-width: 2; }
+.ui-running__dot--previous { fill: var(--chart-2); }
+.ui-running__value { fill: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
+.ui-running__tooltip { position: absolute; top: 4px; z-index: 4; pointer-events: none; transition: left 120ms var(--ease-out); }
 
-@container (max-width: 600px) {
-  .ui-cal__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-/* ---------- MiniBars & ShareBar ---------- */
-.ui-mini-bars__value { margin: 0; color: var(--text); font-size: 1.75rem; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: var(--leading-heading); }
-.ui-mini-bars__strip { display: flex; align-items: flex-end; gap: 3px; height: 56px; padding-top: 4px; border-bottom: 1px solid var(--border); outline: none; border-radius: 4px 4px 0 0; }
-.ui-mini-bars__strip:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
-.ui-mini-bars__bar { flex: 1 1 0; min-width: 2px; border-radius: 2px 2px 0 0; background: var(--chart-bar-quiet); transition: height 220ms var(--ease-out), background-color 120ms ease; cursor: pointer; }
-.ui-mini-bars__bar--latest { background: var(--chart-bar); }
-.ui-mini-bars__bar--active { background: var(--chart-1); }
-.ui-mini-bars__note { margin: 0; color: var(--text-secondary); font-size: var(--text-meta); line-height: var(--leading-snug); }
-.ui-mini-bars__empty { display: flex; align-items: center; justify-content: center; height: 56px; border: 1px dashed var(--border); border-radius: var(--radius); color: var(--muted); font-size: var(--text-meta); }
-
-.ui-share-bar { display: inline-flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
-.ui-share-bar__track { position: relative; flex: 1 1 auto; min-width: 48px; height: 8px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
-.ui-share-bar__fill { display: block; height: 100%; border-radius: inherit; background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); transition: width 260ms var(--ease-out); }
-:where(:root[data-theme="dark"]) .ui-share-bar__fill { box-shadow: none; }
-.ui-share-bar__pct { flex: none; min-width: 36px; color: var(--text); font-family: var(--font-mono); font-size: var(--text-meta); font-variant-numeric: tabular-nums; text-align: end; }
+/* ---------- TokensDonut ---------- */
+.ui-donut__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); }
+.ui-donut__ring { position: relative; flex: none; width: 136px; height: 136px; }
+.ui-donut__svg { display: block; overflow: visible; border-radius: 50%; outline: none; }
+.ui-donut__svg:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 3px; }
+.ui-donut__track { fill: none; stroke: var(--chart-grid); }
+.ui-donut__arc { fill: none; stroke-width: 20px; cursor: pointer; transition: stroke-width 140ms var(--ease-out), opacity 140ms ease; }
+.ui-donut__arc--ink { stroke: var(--chart-1); }
+.ui-donut__arc--bar { stroke: var(--chart-bar); }
+.ui-donut__arc--light { stroke: var(--chart-3); }
+.ui-donut__arc--hot { stroke-width: 26px; }
+.ui-donut__arc--dim { opacity: 0.35; }
+.ui-donut__centre { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0 30px; pointer-events: none; text-align: center; }
+.ui-donut__total { color: var(--text); font-family: var(--font-mono); font-size: var(--text-subsection); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; line-height: var(--leading-snug); }
+.ui-donut__unit { max-width: 100%; overflow: hidden; color: var(--text-secondary); font-size: var(--text-meta); line-height: var(--leading-snug); text-overflow: ellipsis; white-space: nowrap; }
+.ui-donut__legend { display: grid; flex: 1 1 14rem; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-2) var(--space-4); align-content: center; margin: 0; padding: 0; list-style: none; font-size: var(--text-support); line-height: var(--leading-snug); }
+.ui-donut__legend > li { display: contents; }
+.ui-donut__name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-secondary); }
+.ui-donut__legend-row--hot .ui-donut__name { color: var(--text); font-weight: var(--weight-medium); }
+.ui-donut__value, .ui-donut__share { color: var(--text); font-family: var(--font-mono); font-size: var(--text-code); font-variant-numeric: tabular-nums; text-align: right; }
+.ui-donut__share { color: var(--text-secondary); }
+.ui-donut__swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
+.ui-donut__swatch--ink { background: var(--chart-1); }
+.ui-donut__swatch--bar { background: var(--chart-bar); }
+.ui-donut__swatch--light { background: var(--chart-3); }
 
 @media (max-width: 600px) {
   .ui-charts-card { padding: var(--space-4); }
@@ -130,14 +116,13 @@ button.ui-cal__stat:focus-visible { outline: 2px solid var(--focus-color); outli
   .ui-spend-bars__bar,
   .ui-spend-bars__prev,
   .ui-spend-bars__tooltip,
-  .ui-cal__cell,
-  .ui-mini-bars__bar,
-  .ui-share-bar__fill { transition: none; }
+  .ui-running__tooltip,
+  .ui-donut__arc { transition: none; }
 }
 }
 
 /* The first time a bar chart shows, its bars grow from the axis; not where motion is reduced. */
 @keyframes ui-bar-grow { from { transform: scaleY(0); } }
 @media (prefers-reduced-motion: no-preference) {
-  .ui-spend-bars__bar, .ui-mini-bars__bar { transform-origin: bottom; animation: ui-bar-grow 420ms var(--ease-out) backwards; }
+  .ui-spend-bars__bar { transform-origin: bottom; animation: ui-bar-grow 420ms var(--ease-out) backwards; }
 }

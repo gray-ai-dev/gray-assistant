@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { Suspense, useId, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ToggleGroup } from '@cloudflare/kumo/primitives/toggle-group';
 import { Toggle } from '@cloudflare/kumo/primitives/toggle';
 import { NO_PICK, PICK_REACH, hoverSeries, leaveSeries, pressSeries, seriesLook, shownSeries, type SeriesPick } from './chart-compare';
@@ -6,6 +6,7 @@ import { cx } from './cx';
 import { Tooltip } from './Tooltip';
 import { wordsOf } from './words';
 import './chart.css';
+import { lazyDefault } from './lazy';
 
 export { NO_PICK, type SeriesPick } from './chart-compare';
 
@@ -36,7 +37,7 @@ export function useSeriesPick(): { pick: SeriesPick; onPickChange(next: SeriesPi
 /** Where the pointer is on a comparison's plot, as the plot finds the line nearest it: a series key, or null. */
 export type ChartReach = (x: number, y: number, radius: number) => string | null;
 
-const ChartPlot = lazy(() => import('./ChartPlot'));
+const ChartPlot = lazyDefault(() => import('./ChartPlot'));
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 });
 
 /**

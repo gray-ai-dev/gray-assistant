@@ -15,8 +15,8 @@
 import { get, isObject, parseStrict, type Json } from "@gray/json";
 import { checkSupplyAppCompose, supplyComposeFacts, type SupplyExpectation } from "@gray/lane-compose";
 import { osImageProvenance, type ReleaseList } from "@gray/lane-verify";
-import { sha256 } from "@noble/hashes/sha2";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 /** What the relay's config says a release of its contract must be. */
 export interface ReleaseComposeExpectation {

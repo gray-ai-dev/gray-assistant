@@ -152,11 +152,10 @@ function selectionOf(raw: z.infer<typeof sourceSelectSchema> | undefined, kind: 
 }
 
 /**
- * What a config that still names the `cliproxyapi` kind is told. gray-assistant read CLIProxyAPI's management API
- * itself until 1.6.7; that reader was retired (2026-11-15): Gray names a standard, not an adapter for one software,
- * and the reader followed an interface that is not Gray's (it took an account's proxy from a list that never had one,
- * and sealed a subscription token with nothing in the VM able to refresh it). Every software hands its accounts over
- * the same two ways.
+ * Error detail returned when a config still names the retired legacy third-party source kind.
+ * gray-assistant dropped its built-in third-party management API reader in 1.6.8 (2026-11-15):
+ * Gray defines a single account-source contract rather than per-software adapters, and every
+ * deployment supplies accounts through `file` or `http`.
  */
 export const RETIRED_CLIPROXYAPI_SOURCE =
   'source.kind "cliproxyapi" was retired in gray-assistant 1.6.8: hand the accounts over ' +
