@@ -25,7 +25,7 @@
 import { randomBytes } from "node:crypto";
 import { isValidEgressCredential } from "@gray/relay-connector";
 import { RelayKitError } from "../../errors.ts";
-import { credentialParkReason } from "../../daemon/eligibility.ts";
+import { claudeOAuthRefreshWarning, credentialParkReason } from "../../daemon/eligibility.ts";
 import type { SourceFileConfig, SourceHttpConfig } from "./config-types.ts";
 import { parseAccountsSourceText } from "./file.ts";
 import { fetchJson, fetchText } from "./http-client.ts";
@@ -167,6 +167,8 @@ export async function checkHttpSource(config: SourceHttpConfig, deps: HttpAdapte
     }
     if (expiry !== undefined && expiry <= now) problems.push(`expired ${new Date(expiry).toISOString()}: the software must refresh it before it expires`);
     if (expiry === undefined && account.credentialType === "oauth_access_token") warnings.push("no expires_at_ms: the agent cannot tell an expired sign-in token before the vendor refuses it");
+    const refreshWarning = claudeOAuthRefreshWarning(account.vendor, answer.credential);
+    if (refreshWarning !== null) warnings.push(refreshWarning);
     if (answer.egressPassword !== undefined && account.egress?.username === undefined) problems.push("egress_password without a listed egress username");
     // The sealed proxy takes printable ASCII without spaces, at most 255 characters; an account with another password is
     // left out at the push (`invalid_egress_format`), so it is said here, where the routes are checked.
@@ -221,12 +223,23 @@ export function checkFileSource(config: SourceFileConfig, deps: { readonly readA
   const count = parsed.accounts.length;
   lines.push({ id: "list", status: count === 0 ? "warn" : "ok", message: count === 0 ? "accounts.json lists no account" : `accounts.json lists ${count} account(s) and ${parsed.proxies.length} proxy(ies)` });
   for (const account of parsed.accounts) {
-    if (account.leftOut !== "unknown_proxy") continue;
-    lines.push({
-      id: `proxy:${account.sourceId}`,
-      status: "fail",
-      message: `${account.sourceId} names a proxy the file's \`proxies\` list lacks (unknown_proxy), so it is left out of every push: \`gray-assistant proxies\` lists the ids, \`gray-assistant accounts proxy ${account.sourceId} --proxy <id>\` (or --none) gives it one`,
-    });
+    if (account.leftOut === "unknown_proxy") {
+      lines.push({
+        id: `proxy:${account.sourceId}`,
+        status: "fail",
+        message: `${account.sourceId} names a proxy the file's \`proxies\` list lacks (unknown_proxy), so it is left out of every push: \`gray-assistant proxies\` lists the ids, \`gray-assistant accounts proxy ${account.sourceId} --proxy <id>\` (or --none) gives it one`,
+      });
+      continue;
+    }
+    const read = parsed.credentialOf(account.sourceId);
+    const refreshWarning = read === null ? null : claudeOAuthRefreshWarning(account.vendor, read.credential);
+    if (refreshWarning !== null) {
+      lines.push({
+        id: `oauth_refresh:${account.sourceId}`,
+        status: "warn",
+        message: `${account.sourceId} (${account.vendor}): ${refreshWarning}`,
+      });
+    }
   }
   return done();
 }

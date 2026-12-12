@@ -251,13 +251,14 @@
 .ui-checkbox__mark > svg { display: block; }
 .ui-checkbox__mark:is([data-starting-style], [data-ending-style]) { opacity: 0; scale: .6; }
 .ui-checkbox[data-checked], .ui-checkbox[data-indeterminate] { border-color: var(--accent); background: var(--accent); }
-@media (hover: hover) and (pointer: fine) { .ui-choice__label:hover .ui-checkbox:not([data-checked], [data-indeterminate], [data-disabled]) { border-color: var(--focus-color); } }
+@media (hover: hover) and (pointer: fine) { .ui-choice__label:hover .ui-checkbox:not([data-checked], [data-indeterminate], [data-disabled]) { border-color: var(--text); } }
 @media (prefers-reduced-motion: reduce) { .ui-checkbox__mark:is([data-starting-style], [data-ending-style]) { scale: 1; } }
 .ui-checkbox[data-disabled] { opacity: .45; }
 .ui-checkbox:focus-visible, .ui-switch:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
 
 /* Row variant for full-width selectable Checkbox rows (WCAG AA contrast in light & dark).
-   Inside the console (`--segmented-border: transparent`), rows separate by fill rather than boxed outlines (DESIGN.md Elevation). */
+   Inside the console (`--segmented-border: transparent`), rows separate by fill rather than boxed outlines (DESIGN.md Elevation);
+   hover and the checked state are fills too, as the design team's OptionRow: no ring. */
 .ui-choice--row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: start; width: 100%; min-height: 48px; padding: 12px 16px; border: 1px solid var(--segmented-border, var(--border)); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease; }
 .ui-panel .ui-choice--row { background: var(--surface-panel); }
 .ui-choice--row > .ui-choice__label { min-height: 0; align-items: start; }
@@ -265,16 +266,17 @@
 .ui-choice--row .ui-choice__text { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .ui-choice--row .ui-choice__description { margin: 0; color: var(--text-secondary); font-size: var(--text-support); line-height: var(--leading-snug); overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) {
-  .ui-choice--row:not([data-disabled]):not(:has([data-disabled])):hover { background: var(--surface-subtle); box-shadow: inset 0 0 0 1px var(--strong-border); }
+  .ui-choice--row:not([data-disabled]):not(:has([data-disabled])):hover { background: var(--surface-subtle); }
 }
-.ui-choice--row:not([data-disabled]):not(:has([data-disabled])):has(:is(.ui-checkbox[data-checked], .ui-checkbox[data-indeterminate])) { background: var(--surface-subtle); box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-choice--row:not([data-disabled]):not(:has([data-disabled])):has(:is(.ui-checkbox[data-checked], .ui-checkbox[data-indeterminate])) { background: var(--surface-subtle); }
 .ui-choice--row:has(.ui-checkbox:focus-visible) { outline: 2px solid var(--focus-color); outline-offset: 2px; }
 .ui-choice--row:has(.ui-checkbox:focus-visible) .ui-checkbox:focus-visible { outline: none; }
 .ui-choice--row:is([data-disabled], :has([data-disabled])) { background: var(--muted-surface); box-shadow: none; color: var(--muted); cursor: not-allowed; }
 .ui-choice--row:is([data-disabled], :has([data-disabled])) .ui-choice__description { color: var(--muted); }
 
-/* 40x24 pill switch geometry with WCAG 1.4.11 >= 3:1 off-track boundary. */
-.ui-switch { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; box-sizing: border-box; width: 40px; height: 24px; padding: 2px; border: 1px solid var(--control-border); border-radius: 999px; background: var(--switch-track-off); cursor: inherit; transition: background-color .15s, border-color .15s; }
+/* 40x24 pill switch: a flat filled track with no outline in either state, as the design team's Toggle (its off track
+   #d7d9d9 in light, darker than the card in dark); the white thumb and its shadow mark the off position. */
+.ui-switch { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; box-sizing: border-box; width: 40px; height: 24px; padding: 2px; border: 1px solid transparent; border-radius: 999px; background: var(--switch-track-off); cursor: inherit; transition: background-color .15s, border-color .15s; }
 .ui-switch[data-checked] { border-color: transparent; background: var(--accent); }
 .ui-switch__thumb { width: 18px; height: 18px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgb(14 14 14 / 20%), 0 1px 4px rgb(14 14 14 / 12%); transition: translate 150ms var(--ease-in-out), background-color .15s; }
 :root[data-theme="dark"] .ui-switch:not([data-checked]) .ui-switch__thumb { background: var(--accent); }
@@ -341,21 +343,21 @@
 
 /* OptionCards: the options side by side, each a card its title's link covers (the link's ::after, which also draws the
    keyboard focus around the whole card). In select mode the title is a Base UI radio instead of a link, drawn and
-   stretched the same way. At rest a hairline card and an empty ring; under the pointer a darker edge
-   and ring; the chosen one a 2px ink edge (an inset shadow over the border, so nothing moves) and a filled check. Every
+   stretched the same way. At rest a card and an empty ring; under the pointer a quiet fill and a darker
+   ring; the chosen one a raised fill and a filled check, no edge (the design team's option rows). Every
    card is drawn alike otherwise: a quiet icon tile, dotted facts. A card with an icon keeps it in a rail: the facts'
    marks sit under it and every line of text starts on the title's edge. Footers line up at the cards' feet. */
 .ui-option-cards__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .ui-option-card { --ui-option-rail: 16px; --ui-option-gap: var(--space-2); --ui-option-indent: 0px; position: relative; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; padding: var(--space-5); border: 1px solid var(--segmented-border, var(--border)); border-radius: var(--radius-card); background: var(--surface); transition: border-color .12s ease, box-shadow .12s ease, background-color .12s ease; }
 .ui-option-card--icon { --ui-option-rail: 32px; --ui-option-gap: var(--space-3); --ui-option-indent: calc(var(--ui-option-rail) + var(--ui-option-gap)); }
 @media (hover: hover) and (pointer: fine) {
-  .ui-option-card:hover { box-shadow: inset 0 0 0 1px var(--strong-border); }
+  .ui-option-card:not([data-current]):hover { background: var(--surface-subtle); }
   .ui-option-card:hover .ui-option-card__mark { border-color: var(--muted); }
 }
-/* The chosen card is raised by its fill, with a hairline inset edge and the filled check: depth from fills, not a
-   2px ink frame. In the dark console `--surface-elevated` is the darker root popup fill (#242928), so step up to
+/* The chosen card is raised by its fill and the filled check: depth from fills, no ring, as the design team's option
+   rows. In the dark console `--surface-elevated` is the darker root popup fill (#242928), so step up to
    `--surface-subtle` (#515655) above `--surface` (#4a4f4e) instead of sinking. */
-.ui-option-card[data-current] { box-shadow: inset 0 0 0 1px var(--control-border); background: var(--surface-elevated); }
+.ui-option-card[data-current] { background: var(--surface-elevated); }
 :root[data-theme="dark"] .ui-shell .ui-option-card[data-current] { background: var(--surface-subtle); }
 .ui-option-card__head { display: flex; align-items: flex-start; gap: var(--ui-option-gap); }
 .ui-option-card__icon { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--radius); background: var(--muted-surface); color: var(--text); font-size: 18px; }
@@ -510,12 +512,26 @@
 .ui-table td small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--text-meta); }
 .ui-table td a { overflow-wrap: anywhere; }
 
-.ui-disclosure { min-width: 0; border-top: 1px solid var(--border); }
+.ui-disclosure { min-width: 0; border-top: 1px solid var(--disclosure-rule); }
+/* The rule over each row is an ink tint, so it reads on a card and on the frame alike (--border, a fill's colour,
+   nearly vanished on the light console's cards); under the pointer it and the chevron darken. */
+.ui-disclosure { --disclosure-rule: color-mix(in srgb, var(--text) 14%, transparent); }
 .ui-disclosure--plain { border-top: 0; }
 .ui-disclosure__summary { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; margin: 0; padding: var(--space-2) 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--text-control); font-weight: var(--weight-medium); line-height: var(--leading-ui); text-align: start; cursor: pointer; }
-.ui-disclosure__head { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; color: var(--text); font-size: var(--text-control); font-weight: var(--weight-medium); line-height: var(--leading-ui); }
-.ui-disclosure__toggle { flex: 1; width: auto; justify-content: flex-end; }
-.ui-disclosure__summary > .ui-disclosure__chevron { flex: none; margin-left: auto; color: var(--muted); transform: none; transition: rotate 150ms var(--ease-in-out); }
+.ui-disclosure__head { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; cursor: pointer; color: var(--text); font-size: var(--text-control); font-weight: var(--weight-medium); line-height: var(--leading-ui); }
+.ui-disclosure__toggle { flex: 0 1 auto; width: auto; min-width: 0; }
+/* A row with a definition: the label (the toggle), its definition's button, and the chevron at the row's end. */
+.ui-disclosure__head > .ui-disclosure__chevron { flex: none; margin-left: auto; color: var(--muted); transition: rotate 150ms var(--ease-in-out), color 120ms ease; }
+.ui-disclosure__head:has(> .ui-disclosure__summary:not([data-panel-open])) > .ui-disclosure__chevron { rotate: -90deg; }
+.ui-infotip.ui-disclosure__info { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius); color: var(--muted); text-decoration: none; transition: color 120ms ease, background-color 120ms ease; }
+.ui-infotip.ui-disclosure__info[data-popup-open] { color: var(--text); background: var(--surface-hover); }
+.ui-infotip.ui-disclosure__info:focus-visible { outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) {
+  .ui-disclosure:has(> .ui-disclosure__summary:hover, > .ui-disclosure__head:hover) { --disclosure-rule: color-mix(in srgb, var(--text) 30%, transparent); }
+  :is(.ui-disclosure__summary:hover, .ui-disclosure__head:hover) > .ui-disclosure__chevron { color: var(--text); }
+  .ui-infotip.ui-disclosure__info:hover { color: var(--text); background: var(--surface-hover); }
+}
+.ui-disclosure__summary > .ui-disclosure__chevron { flex: none; margin-left: auto; color: var(--muted); transform: none; transition: rotate 150ms var(--ease-in-out), color 120ms ease; }
 .ui-disclosure__summary:not([data-panel-open]) > .ui-disclosure__chevron { rotate: -90deg; }
 .ui-disclosure__summary:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
 /* The panel follows Base UI's measured height while it opens and closes; it clips its content then, with room for a
@@ -604,7 +620,7 @@
   .ui-checklist__item--done .ui-checklist__detail { white-space: normal; }
 }
 .ui-progress { width: 100%; }
-.ui-progress__track { position: relative; height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-progress__track { position: relative; height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); }
 .ui-progress__bar { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 300ms var(--ease-drawer); }
 .ui-progress[data-indeterminate] .ui-progress__bar { width: 35%; animation: ui-progress-slide 1.4s ease-in-out infinite; }
 @keyframes ui-progress-slide { from { translate: -100% 0; } to { translate: 300% 0; } }
@@ -651,7 +667,9 @@
 .ui-code__pre--wrap code { overflow-wrap: anywhere; }
 /* A command: it wraps at its spaces; a word is one box, and only one longer than the line wraps inside itself. */
 .ui-code__pre--words { white-space: pre-wrap; }
-.ui-code__word { display: inline-block; max-width: 100%; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; text-indent: 0; }
+/* A word of a wrapped command stays whole: a line breaks only at its spaces, never inside a URL at a hyphen; a word
+   longer than the line runs past it and the block scrolls sideways (review of 2026-12-11). */
+.ui-code__word { display: inline-block; vertical-align: top; white-space: pre; text-indent: 0; }
 .ui-code__line { display: block; padding-left: 2ch; text-indent: -2ch; }
 .ui-code__footer { margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); background: var(--muted-surface); color: var(--muted); font-size: var(--text-support); line-height: var(--leading-body); }
 .ui-code--bare { border: 0; border-radius: 0; background: transparent; }
@@ -700,6 +718,9 @@
   .ui-code--line-icon > .ui-code__end { top: var(--space-1); }
   .ui-code--corner-icon > .ui-code__corner + .ui-code__pre { padding-top: calc((var(--control-height-sm) + 2 * var(--space-1) - 1.7 * var(--text-code)) / 2); }
   .ui-code--corner-icon > .ui-code__corner { top: var(--space-1); }
+  /* A one-line command's labelled copy button: at the top right on a phone, where every other block keeps it, rather
+     than after the line, which wrapped it to the bottom. */
+  .ui-code--line:not(.ui-code--line-icon) > .ui-code__end { order: -1; display: flex; flex: 1 0 100%; justify-content: flex-end; padding: var(--space-2) var(--space-2) 0; }
   .ui-notice { flex-wrap: wrap; }
   .ui-notice__actions { width: 100%; margin: 0; padding-left: calc(18px + var(--space-3)); }
   .ui-notice:not(:has(.ui-notice__icon)) .ui-notice__actions { padding-left: 0; }

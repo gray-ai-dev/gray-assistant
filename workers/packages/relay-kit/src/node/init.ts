@@ -30,7 +30,7 @@ import {
   type PairGuardian,
   type PairRefusal,
 } from "@gray/control/stack-pairing";
-import { tunnelName } from "@gray/control/tunnel";
+import { isTunnelZone, tunnelLabelAccepted } from "@gray/control/tunnel";
 import { get, isObject, parseStrict, toJsonString, type Json } from "@gray/json";
 import { BodyTooLargeError, readCappedText } from "@gray/json/read-capped";
 import { isStackRelayImage, osImageProvenance, relayImageRegistry, releaseFreshnessLocation, type ReleaseList } from "@gray/lane-verify";
@@ -592,7 +592,12 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
   // Written out: a phase-2 config has no `tunnel` member (no agent here keeps one), whose origin was the default. The
   // VM's measured identity names this URL (stack-boot.ts), so it stays Gray's record's (the relay tunnel's origin
   // unless the relay named its own).
-  const name = answer.tunnel === null ? null : tunnelName(answer.relay_id, answer.tunnel.zone);
+  // Gray names the relay's tunnel name: its own label, or the opaque `x-<hash>` one Gray registered for it. Any other
+  // name is no answer for this relay (the VM would measure a token URL the rendezvous never routes).
+  const name = answer.tunnel === null ? null : pairedTunnelName(answer.relay_id, answer.tunnel);
+  if (answer.tunnel !== null && name === null) {
+    return { ok: false, reason: "malformed", status, code: null, text: "Gray's answer names a tunnel name that is not this relay's; tell Gray, and pair again with a new code" };
+  }
   const tokenUrl = answer.token_url ?? (name === null ? TOKEN_URL_PLACEHOLDER : `https://${name}`);
   if (tokenUrl === TOKEN_URL_PLACEHOLDER) placeholders.push("stack.token_url");
   // The list and keys the guardian checked the release with, not what the answer names again: they must agree.
@@ -932,4 +937,16 @@ export function initSummary(result: InitWorkspaceResult): Record<string, unknown
     files: [...result.files],
     placeholders: [...result.placeholders],
   };
+}
+
+/**
+ * The relay's tunnel name from Gray's pairing answer: `answer.name` when it is `<label>.<zone>` with the relay's own
+ * label or an opaque one Gray issued (`@gray/control/tunnel` tunnelLabelAccepted), else null. The kit holds no key to
+ * check which opaque label is this relay's; the rendezvous checks it against Gray's registration.
+ */
+export function pairedTunnelName(relayId: string, tunnel: { readonly zone: string; readonly name: string }): string | null {
+  const suffix = `.${tunnel.zone}`;
+  if (!isTunnelZone(tunnel.zone) || !tunnel.name.endsWith(suffix)) return null;
+  const label = tunnel.name.slice(0, -suffix.length);
+  return tunnelLabelAccepted(relayId, label) ? tunnel.name : null;
 }

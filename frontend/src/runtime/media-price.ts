@@ -77,10 +77,10 @@ export const protocolUnit = (protocol: string): BillingUnit | null => protocols[
 const unitOnly = ['open_ai_speech', 'open_ai_translations', 'open_ai_videos'];
 /** Whether an offer must set a default ("*") unit price: an API that settles only in units. */
 export const requiresUnitPrice = (protocol: string) => unitOnly.includes(protocol);
-/** Catalog types for available models, one per protocol modality. */
-export const liveModelTypes = ['All', 'Text', 'Image', 'Audio', 'Video', 'Embeddings'] as const;
-/** Whether any of a model's protocols has the type's modality; 'All' and unknown types match everything. */
-export const matchesModality = (modelProtocols: string[], type: string) => type === 'All' || !(liveModelTypes as readonly string[]).includes(type) || modelProtocols.some(protocol => protocolModality(protocol) === type.toLowerCase());
+/** Catalog types a protocol's modality answers. Vision is no modality: the catalog decides it (catalog.ts `matchesType`). */
+const modalityTypes: readonly string[] = ['Text', 'Image', 'Audio', 'Video', 'Embeddings'];
+/** Whether any of a model's protocols has the type's modality; 'All' and types that are no modality match everything. */
+export const matchesModality = (modelProtocols: string[], type: string) => !modalityTypes.includes(type) || modelProtocols.some(protocol => protocolModality(protocol) === type.toLowerCase());
 
 export const rateFields: { key: RateKey; label: string; modality: 'image' | 'audio'; text: 'input' | 'output' }[] = [
   { key: 'image_input_microusd_per_million', label: 'Image input', modality: 'image', text: 'input' },
@@ -175,6 +175,25 @@ export function routeUnitPrices(route: { media?: MediaRates | null; unit_prices?
   const fallback = route.media?.unit_microusd_per_million;
   return fallback == null ? null : { '*': fallback };
 }
+/**
+ * What a model costs a unit across its routes, when every route bills one unit at a set price (a transcription model by
+ * the second, an image model by the image): the lowest and highest price of any of their selectors, so a list can say
+ * "$0.0001 / second" where a token rate would read $0. Null when a route bills tokens, has no unit price (it is then
+ * billed by the tokens its API reports) or bills another unit.
+ */
+export function unitPriceRange(routes: readonly { protocol: string; media?: MediaRates | null; unit_prices?: Record<string, number> | null }[]): { unit: BillingUnit; min: number; max: number } | null {
+  const unit = routes.length ? protocolUnit(routes[0].protocol) : null;
+  if (!unit) return null;
+  const values: number[] = [];
+  for (const route of routes) {
+    const prices = protocolUnit(route.protocol) === unit ? routeUnitPrices(route) : null;
+    if (!prices) return null;
+    values.push(...Object.values(prices));
+  }
+  return values.length ? { unit, min: Math.min(...values), max: Math.max(...values) } : null;
+}
+/** The unit a list price is per, short: "second", "image", "1M characters", "search unit". */
+export const unitPer = (unit: BillingUnit) => perMillion(unit) ? '1M characters' : units[unit][0];
 /** A catalog route's customer media prices as offer terms: its image and audio token rates and its unit prices by selector. */
 export function routeMediaTerms(route: { media?: MediaRates | null; unit_prices?: Record<string, number> | null }): OfferMedia {
   const media: OfferMedia = {};

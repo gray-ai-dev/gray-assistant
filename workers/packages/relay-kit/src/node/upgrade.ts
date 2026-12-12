@@ -5,7 +5,7 @@
  * and this kit the config schema only gained the optional `chain` member (phase 2), so the move is the names:
  *
  * - the config: `gray-assistant.jsonc`, else `gray-relay.jsonc`; every string member under an old path or retired
- *   production `usefallback.com` origin is rewritten with jsonc-parser's `modify` (comments and layout kept, as
+ *   `usefallback.com` origin or tunnel setting is rewritten with jsonc-parser's `modify` (comments and layout kept, as
  *   `config set` does) and the result must pass the validation `run` and `doctor` apply (`parseRelayConfigText`). The
  *   new file is 0600, the old one kept as a backup.
  * - `compose.yaml`, when an `init --pair` of any kit wrote it: rewritten from `pairedComposeText` (init's template)
@@ -26,6 +26,9 @@ import {
   GRAY_PRODUCTION_RELEASE_ORIGIN,
   isRetiredProductionApiOrigin,
   RETIRED_PRODUCTION_RELEASE_ORIGIN,
+  rewriteRetiredTunnelServer,
+  rewriteRetiredTunnelTokenUrl,
+  rewriteRetiredTunnelZone,
 } from "../chain/trust.ts";
 import { RelayKitError } from "../errors.ts";
 import { COMPOSE_KIT_LINE, INIT_FILES, PAIRED_COMPOSE_FILE, pairedComposeText, STATE_MOUNT } from "../init.ts";
@@ -96,11 +99,14 @@ function renamed(value: string): string | null {
   return null;
 }
 
-/** Rewrite retired production `usefallback.com` origins to `gray.ai` for the known config members only. */
+/** Rewrite retired `usefallback.com` origins and tunnel settings to `gray.ai` for the known config members only. */
 function rewrittenDomain(dottedPath: string, value: string): string | null {
   if (API_ORIGIN_MEMBERS.has(dottedPath)) {
     return isRetiredProductionApiOrigin(value) ? GRAY_PRODUCTION_API_ORIGIN : null;
   }
+  if (dottedPath === "tunnel.server") return rewriteRetiredTunnelServer(value);
+  if (dottedPath === "tunnel.zone") return rewriteRetiredTunnelZone(value);
+  if (dottedPath === "stack.token_url") return rewriteRetiredTunnelTokenUrl(value);
   if (!RELEASE_URL_MEMBERS.has(dottedPath)) return null;
   let parsed: URL;
   try {
@@ -119,7 +125,7 @@ function rewrittenValue(path: JSONPath, value: string): string | null {
   return renamed(value) ?? rewrittenDomain(path.join("."), value);
 }
 
-/** Every string value under an old path or retired production domain, with its JSON path and replacement. */
+/** Every string value under an old path or retired domain, with its JSON path and replacement. */
 function configRewrites(node: Node | undefined, path: JSONPath = [], out: Array<{ path: JSONPath; next: string }> = []): Array<{ path: JSONPath; next: string }> {
   if (node === undefined) return out;
   if (node.type === "string" && typeof node.value === "string") {

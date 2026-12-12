@@ -8,7 +8,7 @@ import './select-field.css';
 
 /**
  * A menu opened from a custom trigger (e.g. the header's workspace switcher) that holds a radio choice group and
- * optional link actions. Base UI Menu (through Kumo) owns opening, focus, arrow keys, typeahead, Escape and ARIA
+ * optional link and button actions. Base UI Menu (through Kumo) owns opening, focus, arrow keys, typeahead, Escape and ARIA
  * roles; `usePopupPositionMethod()` keeps the popup on its trigger whether it sits in the page or a `FixedLayer`.
  */
 export function ChoiceMenu({
@@ -67,6 +67,11 @@ export function ChoiceMenuRadioItem({ value, label, disabled, className, childre
 /** A link action inside a `ChoiceMenu`. */
 export function ChoiceMenuLinkItem({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
   return <BaseMenu.LinkItem href={href} closeOnClick className={cx('select-option', className)}>{children}</BaseMenu.LinkItem>;
+}
+
+/** A button action inside a `ChoiceMenu` (one that opens a dialog, say); the menu closes when it is chosen. */
+export function ChoiceMenuItem({ onClick, disabled, className, children }: { onClick(): void; disabled?: boolean; className?: string; children: ReactNode }) {
+  return <BaseMenu.Item onClick={onClick} disabled={disabled} closeOnClick className={cx('select-option', className)}>{children}</BaseMenu.Item>;
 }
 
 /** A horizontal divider between sections of a `ChoiceMenu`. */

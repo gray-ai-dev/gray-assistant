@@ -4,7 +4,7 @@ import type { RunningAreaProps } from './charts/RunningArea';
 import type { TokensDonutProps } from './charts/TokensDonut';
 import { lazyNamed } from './lazy';
 
-// Lazy-loaded chart chunks: bundles that never render these charts (such as relay-ui and local-ui)
+// Lazy-loaded chart chunks: bundles that never render these charts (such as relay-ui and client-ui)
 // tree-shake them completely through `treeshake.manualPureFunctions: ['lazy']`.
 const SpendBarsImpl = lazyNamed(() => import('./charts/SpendBars'), 'SpendBars');
 const RunningAreaImpl = lazyNamed(() => import('./charts/RunningArea'), 'RunningArea');

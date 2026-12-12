@@ -27,7 +27,7 @@ export { Picker, type PickerChoice } from './Picker';
 export { focusHeading } from './focus';
 export { SortableHeaderCell, RowHeaderCell, type SortDirection } from './TableHeaders';
 export { Menu, MenuCheckboxItem, MenuGroup, MenuItem, MenuLinkItem, MenuSeparator } from './Menu';
-export { ChoiceMenu, ChoiceMenuGroup, ChoiceMenuLinkItem, ChoiceMenuRadioGroup, ChoiceMenuRadioItem, ChoiceMenuSeparator } from './ChoiceMenu';
+export { ChoiceMenu, ChoiceMenuGroup, ChoiceMenuItem, ChoiceMenuLinkItem, ChoiceMenuRadioGroup, ChoiceMenuRadioItem, ChoiceMenuSeparator } from './ChoiceMenu';
 export { OverflowNav, type NavLink } from './OverflowNav';
 export { SideNav, type SideNavItem } from './SideNav';
 export { SectionsLayout } from './SectionsLayout';

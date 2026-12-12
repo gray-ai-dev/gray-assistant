@@ -352,3 +352,14 @@ export const VM_RECLAIMED_FIX = "When you are ready, press Deploy on the VM tab 
  */
 export const LEASE_OVERDUE_FIX = `gray-assistant normally renews it well before then. Past it the VM serves no account. On your machine, in gray-assistant's kit directory, run ${kitRun("doctor")}.`;
 export const LEASE_EXPIRED_FIX = `The VM serves no account until gray-assistant renews it. On your machine, in gray-assistant's kit directory, run ${kitRun("doctor")}.`;
+
+// ------------------------------------------------------------------------------------------------- VM quota note
+
+/** The most characters (code points) the note of a VM quota request holds (the console's `requestQuota`). */
+export const VM_NOTE_MAX_CHARS = 500;
+/** What the console answers for a note past VM_NOTE_MAX_CHARS or with a control character (a line break, a tab). */
+export const VM_NOTE_RULE = "A note is at most 500 characters on one line.";
+/** Whether the console takes `note` as a VM quota request's note: at most VM_NOTE_MAX_CHARS characters, on one line. */
+export function vmNoteAccepted(note: string): boolean {
+  return [...note].length <= VM_NOTE_MAX_CHARS && !/[\u0000-\u001f\u007f]/.test(note);
+}

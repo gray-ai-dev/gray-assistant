@@ -1,12 +1,13 @@
 /* The relay's local page: layout on its own class names only (src/ui/README.md, Rules). Colours, type and controls
    come from the design system. */
 
-/* The brand's display face, as a file of this bundle (the console serves it from its public folder). */
 /* Where the page runs, beside the brand: never mistaken for Gray's website. */
 .relay-ui-where {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  /* With the bar's 16px gap, 26px from the logo: one mark width of clear space (Gray Brand Guideline, pages 4-5). */
+  margin-inline-start: 10px;
 }
 
 /* The relay and its agent, at the end of the bar. */
@@ -76,6 +77,8 @@
   .relay-ui-sign-out { display: none; }
 }
 @media (max-width: 600px) {
+  /* The bar's gap is 8px on a phone. */
+  .relay-ui-where { margin-inline-start: 18px; }
   .relay-ui-relay__id { max-width: 7rem; }
   .relay-ui-group { width: 100%; }
   .relay-ui-push { justify-content: flex-start; }

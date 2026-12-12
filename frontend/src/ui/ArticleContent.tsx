@@ -12,8 +12,10 @@ import { remarkDropComments } from './article-comments';
 import { CodeBlock, type CodeLanguage } from './Code';
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from './Data';
 import { Skeleton } from './Feedback';
+import { StackedColumnsProvider } from './StackedColumns';
 import { InlineCode } from './Text';
 import './article.css';
+import './stacked-table.css';
 
 type Node = NonNullable<ExtraProps['node']>;
 type Child = Node['children'][number];
@@ -43,6 +45,26 @@ function elements(node: Node | undefined, tagName: string): Node[] {
   };
   if (node) walk(node);
   return found;
+}
+
+/** A table of more than two columns becomes a card per row on a phone (StackedTable's look): each body cell takes its
+ *  column's header words as its label (`data-label`), so a column that would sit off the screen is read in place. */
+const STACK_FROM_COLUMNS = 3;
+function rehypeCellLabels() {
+  return (tree: { children: Child[] }) => {
+    const walk = (child: Child) => {
+      if (child.type !== 'element') return;
+      if (child.tagName !== 'table') { child.children.forEach(walk); return; }
+      const headers = elements(elements(child, 'thead')[0], 'th').map(cell => textOf(cell).trim());
+      if (headers.length < STACK_FROM_COLUMNS) return;
+      for (const row of elements(elements(child, 'tbody')[0], 'tr')) {
+        row.children.filter((cell): cell is Node => cell.type === 'element' && cell.tagName === 'td').forEach((cell, index) => {
+          if (headers[index]) cell.properties.dataLabel = headers[index];
+        });
+      }
+    };
+    tree.children.forEach(walk);
+  };
 }
 
 /** A figure at its natural width, never wider than the column; on a narrow screen it keeps a readable size and the
@@ -163,21 +185,28 @@ function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref
         return <CodeBlock className="ui-article__code" code={code ? textOf(code).replace(/\n$/, '') : ''} language={language} copy={false} />;
       },
       table: ({ node, children }) => {
-        // A column needs about 10rem before its sentences break every few words: a wider table scrolls in its frame.
+        // A column needs about 10rem before its sentences break every few words: a wider table scrolls in its frame,
+        // and on a phone (article.css drops the minimum) its rows become cards labelled by the headers.
         const headers = elements(elements(node, 'thead')[0], 'th').map(cell => textOf(cell).trim());
         const columns = headers.length;
-        return <Table className={columns > 1 && !headers[0] ? 'ui-article__table ui-article__table--rows' : 'ui-article__table'} label={[words.table, headers.filter(Boolean).join(', ')].filter(Boolean).join(': ')}
-          minWidth={columns > 2 ? `${columns * 10}rem` : undefined}>{children}</Table>;
+        const stacked = columns >= STACK_FROM_COLUMNS;
+        const table = <Table className={cx('ui-article__table', columns > 1 && !headers[0] && 'ui-article__table--rows', stacked && 'ui-table--stack')}
+          label={[words.table, headers.filter(Boolean).join(', ')].filter(Boolean).join(': ')}
+          minWidth={stacked ? `var(--ui-article-table-min, ${columns * 10}rem)` : undefined}>{children}</Table>;
+        return stacked ? <StackedColumnsProvider>{table}</StackedColumnsProvider> : table;
       },
       thead: ({ children }) => <TableHead>{children}</TableHead>,
       tbody: ({ children }) => <TableBody>{children}</TableBody>,
       tr: ({ children }) => <TableRow>{children}</TableRow>,
       th: ({ children, style }) => <TableHeaderCell style={style}>{children}</TableHeaderCell>,
-      td: ({ children, style }) => <TableCell top style={style}>{children}</TableCell>,
+      td: ({ node, children, style }) => {
+        const label = node?.properties.dataLabel;
+        return <TableCell top style={style} data-label={typeof label === 'string' ? label : undefined}>{children}</TableCell>;
+      },
     };
   }, [headingHref, resolveImage, resolveLink, words]);
 
   return <article ref={root} lang={lang} className={`ui-article ui-article--${lang}`}>
-    <Markdown remarkPlugins={[remarkGfm, remarkDropComments]} rehypePlugins={[rehypeSlug]} components={components}>{markdown}</Markdown>
+    <Markdown remarkPlugins={[remarkGfm, remarkDropComments]} rehypePlugins={[rehypeSlug, rehypeCellLabels]} components={components}>{markdown}</Markdown>
   </article>;
 }

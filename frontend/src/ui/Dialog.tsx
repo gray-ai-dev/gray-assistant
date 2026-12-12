@@ -28,7 +28,7 @@ import './dialog.css';
  * only once (a new key): it closes by its own button or the close button. `titleRef` focuses the title when the
  * dialog's step changes, as a panel's heading takes focus.
  */
-export function Dialog({ open, onOpenChange, title, description, footer, onSubmit, finalFocus, size = 'md', escapable = true, titleRef, closeLabel = 'Close', className, children }: {
+export function Dialog({ open, onOpenChange, title, description, footer, onSubmit, finalFocus, size = 'md', escapable = true, titleRef, closeLabel = 'Close', closeDisabled = false, backdrop = 'dim', className, children }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   title: ReactNode;
@@ -40,6 +40,11 @@ export function Dialog({ open, onOpenChange, title, description, footer, onSubmi
   escapable?: boolean;
   titleRef?: Ref<HTMLHeadingElement>;
   closeLabel?: string;
+  /** The close control shows that the dialog cannot close now (a request it waits for is in flight). */
+  closeDisabled?: boolean;
+  /** `opaque` hides everything under the dialog, other dialogs and sheets included: the sign-in over a session that
+   *  ended, so a page left signed in shows nothing (a new key, a typed form) to whoever is at the screen. */
+  backdrop?: 'dim' | 'opaque';
   className?: string;
   children: ReactNode;
 }) {
@@ -50,8 +55,8 @@ export function Dialog({ open, onOpenChange, title, description, footer, onSubmi
     onOpenChange(next);
   }} disablePointerDismissal>
     <BaseDialog.Portal>
-      <BaseDialog.Backdrop className="ui-dialog-backdrop" />
-      <BaseDialog.Viewport className="ui-dialog-viewport ui-dialog-viewport--form">
+      <BaseDialog.Backdrop className={cx('ui-dialog-backdrop', backdrop === 'opaque' && 'ui-dialog-backdrop--opaque')} />
+      <BaseDialog.Viewport className={cx('ui-dialog-viewport', 'ui-dialog-viewport--form', backdrop === 'opaque' && 'ui-dialog-viewport--opaque')}>
         <BaseDialog.Popup className={cx('ui-dialog', 'ui-dialog--form', size === 'page' && 'ui-dialog--page', size === 'sm' && 'ui-dialog--sm', className)} finalFocus={finalFocus}
           onKeyDownCapture={onKeyDownCapture} render={onSubmit ? <form noValidate onSubmit={event => { event.preventDefault(); onSubmit(event); requestAnimationFrame(showAlert); }} /> : undefined}><FixedLayer>
           <div className="ui-dialog__header">
@@ -59,7 +64,7 @@ export function Dialog({ open, onOpenChange, title, description, footer, onSubmi
               <BaseDialog.Title className="ui-dialog__title" ref={titleRef} tabIndex={titleRef ? -1 : undefined}>{title}</BaseDialog.Title>
               {description != null && <BaseDialog.Description className="ui-dialog__description">{description}</BaseDialog.Description>}
             </div>
-            <BaseDialog.Close render={<IconButton size="sm" variant="secondary" label={closeLabel} icon={<X size={17} aria-hidden="true" />} />} />
+            <BaseDialog.Close render={<IconButton size="sm" variant="secondary" label={closeLabel} disabled={closeDisabled} icon={<X size={17} aria-hidden="true" />} />} />
           </div>
           <div className="ui-dialog__body" ref={bodyRef}>{children}</div>
           {footer && <div className="ui-dialog__footer">{footer}</div>}

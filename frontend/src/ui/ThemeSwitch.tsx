@@ -11,6 +11,7 @@ import {
   type ThemePreference,
 } from './shell-logic';
 import { Tooltip } from './Tooltip';
+import { setThemeColor } from '../runtime/theme-color';
 import './shell.css';
 
 export type { ResolvedTheme, ThemePreference };
@@ -70,7 +71,7 @@ export function useThemePreference(storageKey = 'gray-theme'): {
       // Storage blocked: still apply theme to the document.
     }
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-    if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
+    if (bg) setThemeColor(bg);
   }, [preference, resolved, storageKey]);
 
   const setPreference = useCallback((next: ThemePreference) => {

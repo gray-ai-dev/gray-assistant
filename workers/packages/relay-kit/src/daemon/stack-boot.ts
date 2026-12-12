@@ -5,6 +5,7 @@
  * are the comparisons after it.
  */
 import { isRelayDesignationClaim, type StackBootFacts } from "@gray/lane-verify";
+import { rewriteRetiredTunnelTokenUrl } from "../chain/trust.ts";
 import { tunnelOriginOf } from "../lane-origin.ts";
 import type { StackConfig } from "./config.ts";
 import type { DaemonAttestation, StackIssueRecord } from "./types.ts";
@@ -53,7 +54,15 @@ export async function stackBootDecision(input: {
   if (facts.phase === "empty_slot") return { ok: false, code: "stack_boot_empty_slot" };
   if (facts.phase !== "sealed") return { ok: false, code: "stack_boot_not_sealed" };
   const identity = facts.identity;
-  if (identity.relayId !== input.relayId || identity.tokenUrl !== stack.tokenUrl || identity.publicKey !== input.relayPublicKeyHex) {
+  // Pre-cutover phase-2 VMs measured GRAY_STACK_TOKEN_URL on the retired usefallback.com tunnel zone into RTMR3;
+  // treat the exact retired -> gray.ai tunnel pair as equivalent for phase-2 designation boots so upgrading the kit
+  // before redeploying (or redeploying before upgrading) does not break login, UI sign-in, or debug get.
+  const tokenUrlMatches =
+    identity.tokenUrl === stack.tokenUrl ||
+    (isRelayDesignationClaim(facts.image) &&
+      (rewriteRetiredTunnelTokenUrl(identity.tokenUrl) === stack.tokenUrl ||
+        rewriteRetiredTunnelTokenUrl(stack.tokenUrl) === identity.tokenUrl));
+  if (identity.relayId !== input.relayId || !tokenUrlMatches || identity.publicKey !== input.relayPublicKeyHex) {
     return { ok: false, code: "stack_identity_mismatch" };
   }
   const image = facts.image.image;

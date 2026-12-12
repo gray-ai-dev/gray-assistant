@@ -6,7 +6,7 @@
 .ui-infotip[data-popup-open] { text-decoration-color: currentColor; }
 .ui-infotip:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; border-radius: 2px; }
 .ui-infotip-positioner { z-index: 250; }
-.ui-infotip__popup { max-width: min(18rem, calc(100vw - 16px)); padding: 8px 10px; border: 1px solid var(--control-border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-meta); font-weight: var(--weight-body); line-height: var(--leading-body); text-align: start; white-space: normal; box-shadow: var(--shadow-menu); outline: none; }
+.ui-infotip__popup { max-width: min(18rem, calc(100vw - 16px)); padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-meta); font-weight: var(--weight-body); line-height: var(--leading-body); text-align: start; white-space: normal; box-shadow: var(--shadow-menu); outline: none; }
 .ui-infotip__popup { transform-origin: var(--transform-origin); transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out); }
 .ui-infotip__popup:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
 @media (prefers-reduced-motion: reduce) { .ui-infotip__popup:is([data-starting-style], [data-ending-style]) { transform: none; } }

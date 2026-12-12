@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Popover } from '@cloudflare/kumo/primitives/popover';
+import { cx } from './cx';
 import { usePopupPositionMethod } from './popup';
 import './infotip.css';
 
@@ -8,7 +9,7 @@ import './infotip.css';
  * hovering opens it for a mouse, a tap or Enter opens it on a phone or with a keyboard, so the definition reaches
  * everyone. A Tooltip suits only a visual extra (Base UI's guidance for infotips: a Popover, not a Tooltip).
  */
-export function InfoTip({ term, children, align = 'center' }: {
+export function InfoTip({ term, children, align = 'center', className }: {
   /** What the reader sees, e.g. the column name. */
   term: ReactNode;
   /** The definition. */
@@ -18,10 +19,12 @@ export function InfoTip({ term, children, align = 'center' }: {
    * definition stays open while the pointer is on it (Base UI's safe polygon), so one over a button takes its press.
    */
   align?: 'start' | 'center' | 'end';
+  /** A look of the trigger besides the dotted term, e.g. an icon button beside a row's label (Disclosure). */
+  className?: string;
 }) {
   const positionMethod = usePopupPositionMethod();
   return <Popover.Root>
-    <Popover.Trigger openOnHover delay={300} closeDelay={100} className="ui-infotip">{term}</Popover.Trigger>
+    <Popover.Trigger openOnHover delay={300} closeDelay={100} className={cx('ui-infotip', className)}>{term}</Popover.Trigger>
     <Popover.Portal>
       <Popover.Positioner className="ui-infotip-positioner" positionMethod={positionMethod} align={align} sideOffset={6} collisionPadding={8}>
         <Popover.Popup className="ui-infotip__popup">{children}</Popover.Popup>

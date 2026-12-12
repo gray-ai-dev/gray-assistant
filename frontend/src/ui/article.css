@@ -100,6 +100,8 @@
   .ui-article .ui-table td { color: var(--text); }
   /* A table whose first header is empty is read across: its first column names each row. */
   .ui-article__table--rows .ui-table td:first-child { font-weight: var(--weight-medium); }
+  /* A stacked table (ArticleContent.tsx) on a phone: no minimum width, its rows are cards. */
+  @media (max-width: 600px) { .ui-article__table.ui-table--stack { --ui-article-table-min: 0; } }
   .ui-article :is(h2, h3, h4) + :is(.ui-table-wrap, .ui-code) { margin-top: var(--space-4); }
 
   /* Figures: the image at its natural width, scaled down to the column but never below a readable size (at most

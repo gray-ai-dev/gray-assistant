@@ -2,7 +2,7 @@
 /* Meter, UsageMeter, and ShareBar (Meter.tsx): bars for measures, usage limits, and shares. Part of the ui layer. */
 @layer ui {
 .ui-meter { display: inline-flex; flex: none; align-items: center; width: 5rem; min-width: 0; }
-.ui-meter__track { width: 100%; height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-meter__track { width: 100%; height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); }
 .ui-meter__bar { height: 100%; border-radius: inherit; background: var(--chart-2); }
 .ui-meter[data-tone="danger"] .ui-meter__bar { background: var(--red); }
 .ui-meter[data-tone="strong"] .ui-meter__bar { background: var(--text); }
@@ -10,7 +10,8 @@
 /* A value that changes while the page is open moves to its new width. */
 .ui-meter__bar { transition: width 600ms var(--ease-out); }
 
-/* UsageMeter: readout + 8px bar with >= 3:1 off-track and light-mode yellow fill border contrast (WCAG 1.4.11). */
+/* UsageMeter: readout + 8px bar. A flat track with no outline, as the design team's UsageMeter; the light-mode yellow
+   fill keeps its darker edge so the used part reads against the track. */
 .ui-usage-meter { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: var(--usage-meter-width, none); min-width: 0; }
 .ui-usage-meter__header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px var(--space-3); }
 .ui-usage-meter__title { color: var(--text); font-size: var(--text-control); font-weight: var(--weight-medium); line-height: var(--leading-snug); }
@@ -19,7 +20,7 @@
 .ui-usage-meter--over .ui-usage-meter__used { color: var(--red); }
 .ui-usage-meter__of { color: var(--text-secondary); white-space: pre-wrap; }
 .ui-usage-meter__meter { display: block; width: 100%; }
-.ui-usage-meter__track { width: 100%; height: 8px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-usage-meter__track { width: 100%; height: 8px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); }
 .ui-usage-meter__fill { height: 100%; border-radius: inherit; background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); transition: width 350ms var(--ease-out); }
 :where(:root[data-theme="dark"]) .ui-usage-meter__fill { box-shadow: none; }
 .ui-usage-meter__meter[data-tone="strong"] .ui-usage-meter__fill { background: var(--text); box-shadow: none; }
@@ -32,9 +33,9 @@
   .ui-table--stack .ui-cell--numeric .ui-usage-meter__readout { justify-content: flex-start; }
 }
 
-/* ShareBar: inline proportion bar paired with a tabular percentage readout (WCAG 1.4.11 >= 3:1 contrast). */
+/* ShareBar: inline proportion bar on a flat track, paired with a tabular percentage readout. */
 .ui-share-bar { display: inline-flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
-.ui-share-bar__track { position: relative; flex: 1 1 auto; min-width: 48px; height: 8px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); box-shadow: inset 0 0 0 1px var(--control-border); }
+.ui-share-bar__track { position: relative; flex: 1 1 auto; min-width: 48px; height: 8px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); }
 .ui-share-bar__fill { display: block; height: 100%; border-radius: inherit; background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); transition: width 260ms var(--ease-out); }
 :where(:root[data-theme="dark"]) .ui-share-bar__fill { box-shadow: none; }
 .ui-share-bar__pct { flex: none; min-width: 4.5ch; color: var(--text); font-family: var(--font-mono); font-size: var(--text-meta); font-variant-numeric: tabular-nums; line-height: var(--leading-snug); text-align: end; white-space: nowrap; }

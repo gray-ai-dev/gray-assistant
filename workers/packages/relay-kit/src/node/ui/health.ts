@@ -40,6 +40,7 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
   source_credential: "Check the source's admin token, the account selection and each account's key format.",
   source_accounts: "The source selected no account: check source.select's vendors, tags and ids.",
   parked: "Fix this account's credential on the Accounts page; the line names why it is left out.",
+  oauth_refresh: "Include a refresh_token in this account's credential: Gray cannot renew its OAuth token without one.",
   release_list: "Check the release list URL, this machine's clock and lane.release_public_key; ask Gray whether the list was republished.",
   release_freshness: "Tell Gray: the freshness document beside the release list has stopped updating.",
   origin: "Read the line: a network or TLS problem, a release missing from the signed list, or one your contract does not allow yet (gray-assistant releases list shows each release's state on it).",

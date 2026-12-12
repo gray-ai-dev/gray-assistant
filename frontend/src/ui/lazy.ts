@@ -12,7 +12,7 @@ import { createElement, use, type ComponentType } from 'react';
 // render started the import again and waited for it (2026-12-09, a chunk aborted in a browser test).
 //
 // The makers are marked free of side effects, as React.lazy is, so a bundle that never renders a component drops the
-// module that made it (the relay page and gray-local import ../ui and use few of its parts).
+// module that made it (the relay page and gray-client import ../ui and use few of its parts).
 
 /** Waits before the second and third attempt of a page's import. */
 export const PAGE_IMPORT_RETRY_MS = [400, 1500] as const;

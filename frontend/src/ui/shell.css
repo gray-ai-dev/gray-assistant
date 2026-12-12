@@ -55,6 +55,9 @@
 .ui-shell.ui-shell--paper .ui-topbar {
   background: var(--paper);
 }
+.ui-shell.ui-shell--paper .ui-topbar::before {
+  content: none;
+}
 .ui-shell__banner {
   flex: none;
   min-width: 0;
@@ -101,9 +104,25 @@
   gap: 12px;
   min-height: 64px;
   padding: 8px 20px;
+  /* The bar's own top corners, one pixel inside the frame's border: WebKit composites a blurred layer without the
+     frame's rounded clip, so a square bar would show its corners outside the frame. */
+  border-top-left-radius: calc(var(--radius-panel) - 1px);
+  border-top-right-radius: calc(var(--radius-panel) - 1px);
+}
+/* The bar's frosted fill. The blur is drawn on a layer twice the bar's height, masked to the bar: a blur reads only what
+   lies under its own box, so on the bar itself the rows just above its lower edge stayed sharp and ran into the crumbs.
+   The standard property alone: the build adds -webkit-backdrop-filter for Safari; with both written here the CSS
+   minifier kept only the prefixed one, and Chromium drew no blur at all (build-assets.test.mjs). */
+.ui-topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -100%;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--shell-topbar-bg);
   backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  mask-image: linear-gradient(#000 50%, transparent 50%);
+  pointer-events: none;
 }
 .ui-topbar__start {
   display: flex;
@@ -116,11 +135,11 @@
   flex: none;
 }
 .ui-topbar__brand {
-  --brand-height: 22px;
+  --brand-height: 24px;
   display: inline-flex;
   align-items: center;
   gap: calc(var(--brand-height) * .374);
-  color: var(--text);
+  color: var(--brand-ink);
   text-decoration: none;
   flex: none;
 }
@@ -198,6 +217,12 @@ a.ui-topbar__back:active {
   background: var(--surface-hover);
   color: var(--text);
 }
+/* Inside the crumbs' clipped row: an outer ring would lose its top and bottom, so the ring is drawn inside. */
+.ui-topbar__crumb:focus-visible,
+.ui-topbar__back:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
 .ui-topbar__crumb--current {
   padding: 0 12px;
   background: var(--muted-surface);
@@ -254,11 +279,15 @@ a.ui-topbar__back:active {
   gap: 6px;
   flex: none;
   min-height: 44px;
+  /* Clear space around the logo is at least the mark's width (Gray Brand Guideline, pages 4-5): with the sidebar's
+     12px gap this keeps 24px between the mark and the workspace switcher. */
+  margin-block-end: 4px;
   padding: 0 4px;
 }
 .ui-sidebar--collapsed .ui-sidebar__header {
   flex-direction: column;
-  gap: 6px;
+  /* 6px under the mark inside its 36px box, then 20px: 26px to the expand button, more than the 24px mark. */
+  gap: 20px;
   padding: 0;
 }
 .ui-sidebar__brand-wrap {
@@ -268,7 +297,7 @@ a.ui-topbar__back:active {
   min-width: 0;
 }
 .ui-sidebar__brand {
-  --brand-height: 22px;
+  --brand-height: 24px;
   display: inline-flex;
   align-items: center;
   gap: calc(var(--brand-height) * .374);
@@ -276,7 +305,7 @@ a.ui-topbar__back:active {
   min-height: 32px;
   padding: 2px 6px 2px 4px;
   border-radius: var(--radius);
-  color: var(--text);
+  color: var(--brand-ink);
   text-decoration: none;
 }
 .ui-sidebar__brand:hover {
@@ -287,6 +316,14 @@ a.ui-topbar__back:active {
   width: 40px;
   height: 36px;
   padding: 0;
+}
+/* The brand's 6px end padding, the wrap's 8px gap and 10px here: 24px from the wordmark to the Operator badge. */
+.ui-sidebar__ops-badge {
+  margin-inline-start: 10px;
+}
+/* The mobile menu's header holds the logo (main.tsx drawerHeader): 24px to the screen's edge, as in the sidebar. */
+.ui-drawer--start .ui-drawer__header:has(.ui-sidebar__brand) {
+  padding-inline-start: var(--space-6);
 }
 .ui-sidebar--collapsed .ui-sidebar__brand .brand-wordmark,
 .ui-sidebar--collapsed .ui-sidebar__ops-badge {
@@ -922,6 +959,7 @@ a.ui-topbar__back:active {
   .ui-topbar {
     padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px;
     gap: 6px;
+    border-radius: 0;
   }
   /* A phone's app bar: the workspace's name and the caret that says it opens a list, on no fill, so the switcher reads
      as a menu and not as a second page button beside the crumb. The building mark gives way to the name. */

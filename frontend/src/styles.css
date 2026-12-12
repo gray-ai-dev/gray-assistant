@@ -2,10 +2,10 @@
    (src/ui/ui.css). Unlayered page styles may still adjust layout on top. */
 @layer base, ui;
 :root {
-  /* Console typography: Plus Jakarta Sans Variable (OFL, weight 450 body,
-     500-600 headings/controls) and Geist Mono Variable (OFL) for code. */
-  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Typography for the console, the landing, the relay page and gray-client: Geist Variable and Geist Mono Variable
+     (SIL OFL 1.1), bundled by fonts/geist.css, which each entry imports. */
+  --font-sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-page: 1.625rem;
   --text-page-compact: 1.375rem;
   --text-section: 1.125rem;
@@ -41,13 +41,8 @@
   --weight-heading: 500;
   --weight-strong: 600;
   --weight-title: 500;
-  /* Plus Jakarta Sans's word space is .143em, 2px at 14px: about half of a
-     text face's usual .25-.28em beside wider letters, so at text sizes the
-     words ran together (measured in Chromium, 2026-11-02). Adding .1rem brings
-     it to .26em at 14px and .27em at 12px; Geist Mono keeps its own spaces. */
-  --word-space: .1rem;
-  /* Optical vertical alignment for single-line pills (.ui-badge): both Plus Jakarta
-     Sans and Geist Variable (fonts/geist.css) sit centered with symmetric 2px
+  --word-space: normal;
+  /* Optical vertical alignment for single-line pills (.ui-badge): Geist Variable sits centered with symmetric 2px
      vertical padding and no dot nudge. */
   --badge-pad-top: 2px;
   --badge-pad-bottom: 2px;
@@ -79,7 +74,8 @@
   --button-hover: #e2e6e5;
   /* A keycap (SearchInput's shortcut, Keycap): an ink tint, so it reads on a field, a card or the frame. */
   --keycap-bg: rgb(26 31 30 / 10%);
-  --switch-track-off: #dfe3e2;
+  /* The design team's Toggle off track (#d7d9d9): a flat fill, no outline. */
+  --switch-track-off: #d7d9d9;
   --code-bg: #f5f6f5;
   /* Frosted shell gradient stops (consumed by the console frame). */
   --page-from: #d4d8d7;
@@ -91,6 +87,8 @@
   --nav-surface-hover: rgb(255 255 255 / 46%);
   --nav-surface-active: rgb(255 255 255 / 78%);
   --nav-surface-border: rgb(26 31 30 / 10%);
+  /* The logo's ink: pure black in light, pure white in dark (Gray Brand Guideline, page 7). Text keeps --text. */
+  --brand-ink: #000000;
   --text: #1a1f1e;
   --text-secondary: #494e4d;
   --muted: #525857;
@@ -132,12 +130,29 @@
   --chart-3: #b8bdbc;
   --chart-bar: #5d6463;
   --chart-grid: #dde0df;
+  /* The brand's data-visualisation palette (Gray Brand Guideline, Data visualization): seven olive and seven neutral
+     tones, for charts and graphs only, never for the interface around them. */
+  --viz-olive-1: #70681c;
+  --viz-olive-2: #777565;
+  --viz-olive-3: #9b9880;
+  --viz-olive-4: #b1ae92;
+  --viz-olive-5: #c6c3a4;
+  --viz-olive-6: #d9cd67;
+  --viz-olive-7: #eaecda;
+  --viz-gray-1: #363636;
+  --viz-gray-2: #525253;
+  --viz-gray-3: #64635b;
+  --viz-gray-4: #8e8e8e;
+  --viz-gray-5: #a2a2a2;
+  --viz-gray-6: #b7b7b7;
+  --viz-gray-7: #c5c5c5;
   /* Status fills for graphics (status strip bars): >= 3:1 against surfaces. */
   --status-ok: #22884c;
   --status-warn: #9c6806;
   --status-bad: #c73a22;
   /* Elevation shadows and modal backdrop. */
-  --shadow-menu: 0 10px 28px 0 rgb(14 14 14 / 16%), 0 1px 3px 0 rgb(14 14 14 / 8%);
+  /* Menus, lists and popovers: the design team's one shadow, which with a hairline edge is all that lifts them. */
+  --shadow-menu: 0 10px 28px 0 rgb(14 14 14 / 28%);
   --shadow-dialog: 0 16px 40px rgb(14 14 14 / 18%), 0 2px 6px rgb(14 14 14 / 8%);
   --shadow-drawer: -12px 0 36px rgb(14 14 14 / 14%);
   --backdrop: rgb(26 31 30 / 34%);
@@ -189,6 +204,7 @@
   --nav-surface-hover: rgb(255 255 255 / 7%);
   --nav-surface-active: rgb(255 255 255 / 12%);
   --nav-surface-border: rgb(242 244 243 / 12%);
+  --brand-ink: #ffffff;
   --text: #f2f4f3;
   --text-secondary: #c6cbca;
   --muted: #a8b0ae;
@@ -196,14 +212,15 @@
   --border: #323837;
   --strong-border: #88918f;
   --control-border: #88918f;
-  --focus-color: #fcd869;
+  /* The brand's one yellow in both modes (Gray Brand Guideline, Color modes): #FFE045. */
+  --focus-color: #ffe045;
   --accent: #ebeeed;
   --accent-hover: #ced1d0;
   --accent-soft: #3b4241;
   --accent-foreground: #1a1f1e;
-  --accent-brand: #fcd869;
+  --accent-brand: #ffe045;
   --accent-brand-foreground: #1a1f1e;
-  --accent-brand-border: #fcd869;
+  --accent-brand-border: #ffe045;
   --green: #8be09e;
   --green-on-accent: #125c30;
   --amber: #f5c85c;
@@ -218,7 +235,7 @@
   --badge-danger-fg: #ffc8b8;
   --badge-info-bg: #343c3b;
   --badge-info-fg: #f2f4f3;
-  --badge-accent-bg: #fcd869;
+  --badge-accent-bg: #ffe045;
   --badge-accent-fg: #1a1f1e;
   --chart-1: #ebeeed;
   --chart-2: #9aa2a0;
@@ -228,7 +245,7 @@
   --status-ok: #4ec07d;
   --status-warn: #e3b247;
   --status-bad: #ef6e61;
-  --shadow-menu: 0 10px 28px 0 rgb(0 0 0 / 48%), 0 1px 3px 0 rgb(0 0 0 / 30%);
+  --shadow-menu: 0 10px 28px 0 rgb(0 0 0 / 45%);
   --shadow-dialog: 0 16px 44px rgb(0 0 0 / 55%);
   --shadow-drawer: -12px 0 40px rgb(0 0 0 / 45%);
   --backdrop: rgb(8 11 11 / 58%);
@@ -236,13 +253,15 @@
 }
 /* The console's surfaces (inside AppShell): stepped surface ladder. Depth comes from fills, not lines: the page gradient under the sidebar, a translucent frame
    over it, then opaque cards (--surface: panels, tables, chart and stat cards). Lines are left for row dividers and
-   for the edges of controls. Scoped to the shell so the landing page, the relay page and gray-local keep their own
+   for the edges of controls. Scoped to the shell so the landing page, the relay page and gray-client keep their own
    grounds; menus, dialogs and drawers render outside it and keep the raised :root surfaces.
    Contrast is measured, not assumed: scripts/ui-contrast.mjs checks every text token against these fills, the
    frame composited over both ends of the page gradient (npm test). */
 .ui-shell {
-  --page-from: #9ba0a0;
-  --page-to: #ccd0cf;
+  /* Light gray under the sidebar, where the black logo sits (Gray Brand Guideline, pages 18-19: black logo on light
+     gray, never on mid gray). */
+  --page-from: #d4d8d7;
+  --page-to: #e5e8e7;
   /* Single-layer frame gradient (0 -> 100lvh, clamped at --frame-to below): matches the design team's frosted top
      without double-stacking a second translucent layer over --frame-to (which created a visible seam at 100lvh). */
   --frame-from: rgb(240 241 240 / 77%);
@@ -295,7 +314,7 @@
 }
 /* Controls in the console and in its dialogs and drawers (which render at the document root): a field is a fill
    with a bottom edge (ui.css reads --field-side for its other three sides), a secondary button is an ink tint with no
-   outline, a segmented control is its track alone. Elsewhere (landing, relay page, gray-local, menus) the fallbacks
+   outline, a segmented control is its track alone. Elsewhere (landing, relay page, gray-client, menus) the fallbacks
    keep the outlined controls. Contrast of text, edges and fills: surface-contrast.test.mjs. */
 :where(.ui-shell, .ui-dialog, .ui-drawer) {
   --field-side: transparent;
@@ -322,6 +341,17 @@
   --control-bg: var(--surface-subtle);
   --control-hover: var(--surface-hover);
 }
+/* A field on a card. The light card (#f5f6f5) is nearly the field's own fill, so the fill alone vanished there
+   (1.06:1). On a card a field takes the design team's baseline, as their Field draws it (inset 0 -1px 0 #8a8e8d,
+   #a7aaaa in dark); on the frame it stays a fill alone (owner, 2026-12-08). surface-contrast.test.mjs holds the
+   baseline to 3:1 against the field. */
+.ui-shell :where(.ui-panel, .ui-settings, .ui-chart-card, .ui-option-card) {
+  --field-edge: #8a8e8d;
+  --field-edge-hover: var(--text-secondary);
+}
+:root[data-theme="dark"] .ui-shell :where(.ui-panel, .ui-settings, .ui-chart-card, .ui-option-card) {
+  --field-edge: #a7aaaa;
+}
 :root[data-theme="dark"] :where(.ui-shell, .ui-dialog, .ui-drawer) {
   /* Darker than the card, so the edge and the placeholder keep their contrast on the lightest card. */
   --control-bg: rgb(0 0 0 / 16%);
@@ -331,9 +361,9 @@
   --button-danger-bg: rgb(0 0 0 / 18%);
   --button-danger-hover: rgb(0 0 0 / 26%);
 }
-/* gray-local keeps outlined controls inside dialogs and drawers too, matching its page surface in light and dark modes.
+/* gray-client keeps outlined controls inside dialogs and drawers too, matching its page surface in light and dark modes.
    Using `initial` restores ui.css's native outlined/danger/hover fallbacks instead of freezing border colors. */
-:root[data-app="gray-local"] :where(.ui-dialog, .ui-drawer) {
+:root[data-app="gray-client"] :where(.ui-dialog, .ui-drawer) {
   --field-side: initial;
   --field-edge: initial;
   --field-edge-hover: initial;
@@ -347,7 +377,7 @@
   --button-danger-hover: initial;
   --segmented-border: initial;
 }
-:root[data-theme="dark"][data-app="gray-local"] :where(.ui-dialog, .ui-drawer) {
+:root[data-theme="dark"][data-app="gray-client"] :where(.ui-dialog, .ui-drawer) {
   --control-bg: #181b1a;
   --control-hover: #272c2b;
   --button-bg: #222625;
@@ -621,7 +651,7 @@ select {
   display: flex;
   align-items: center;
   gap: calc(var(--brand-height) * .374);
-  color: var(--text);
+  color: var(--brand-ink);
   min-height: 40px;
   white-space: nowrap;
 }

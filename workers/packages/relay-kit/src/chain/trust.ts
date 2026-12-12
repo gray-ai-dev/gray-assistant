@@ -21,6 +21,7 @@
  *
  * Pure: no `node:*`, no network.
  */
+import { RETIRED_TUNNEL_ZONES } from "@gray/control/tunnel";
 import { getAddress, isAddress } from "viem";
 import { BASE_CHAIN_ID, BASE_DSTACK_KMS } from "./app-auth.ts";
 
@@ -36,6 +37,20 @@ export const RETIRED_PRODUCTION_API_ORIGINS: readonly string[] = Object.freeze([
 /** Retired production release-list origin and its `gray.ai` replacement. */
 export const RETIRED_PRODUCTION_RELEASE_ORIGIN = "https://releases.usefallback.com";
 export const GRAY_PRODUCTION_RELEASE_ORIGIN = "https://releases.gray.ai";
+
+/** Retired Gray relay-tunnel rendezvous servers and their `gray.ai` replacements. */
+export const RETIRED_TUNNEL_SERVERS: Readonly<Record<string, string>> = Object.freeze({
+  "tunnel.usefallback.com:443": "tunnel.gray.ai:443",
+  "tunnel-staging.usefallback.com:443": "tunnel-staging.gray.ai:443",
+});
+
+/** Re-export of `@gray/control/tunnel`'s canonical retired Gray relay-tunnel zone map. */
+export { RETIRED_TUNNEL_ZONES };
+
+/** Single lower-case DNS LDH label (RFC 1123 §2.1), matching `@gray/control/tunnel`. */
+const TUNNEL_LDH_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/** Printable ASCII only, checked before `.toLowerCase()` so Unicode lookalikes (e.g. U+212A Kelvin) cannot fold to ASCII. */
+const PRINTABLE_ASCII = /^[\x21-\x7e]+$/u;
 
 /** All recognized production Gray origins held strictly to production's release keys (never staging's). */
 export const GRAY_PRODUCTION_API_ORIGINS: readonly string[] = Object.freeze([
@@ -68,6 +83,64 @@ export function isRetiredProductionApiOrigin(origin: string): boolean {
     parsed.origin === origin.toLowerCase() &&
     RETIRED_PRODUCTION_API_ORIGINS.includes(parsed.origin)
   );
+}
+
+/**
+ * Rewrite a retired Gray tunnel rendezvous server (`tunnel.usefallback.com:443` or
+ * `tunnel-staging.usefallback.com:443`, ASCII case-insensitive) to its `gray.ai` replacement, or null.
+ */
+export function rewriteRetiredTunnelServer(server: string): string | null {
+  if (!PRINTABLE_ASCII.test(server)) return null;
+  const lower = server.toLowerCase();
+  return Object.hasOwn(RETIRED_TUNNEL_SERVERS, lower) ? (RETIRED_TUNNEL_SERVERS[lower] as string) : null;
+}
+
+/**
+ * Rewrite a retired Gray tunnel zone (`provider.usefallback.com` or `provider-staging.usefallback.com`,
+ * exact lower-case zone matching `isTunnelZone`) to its `gray.ai` replacement, or null.
+ */
+export function rewriteRetiredTunnelZone(zone: string): string | null {
+  return Object.hasOwn(RETIRED_TUNNEL_ZONES, zone) ? (RETIRED_TUNNEL_ZONES[zone] as string) : null;
+}
+
+/**
+ * Rewrite a retired Gray tunnel hostname (`<label>.provider.usefallback.com` or
+ * `<label>.provider-staging.usefallback.com`, single lower-case non-R-LDH label matching `tunnelLabel`)
+ * to its `gray.ai` replacement, or null.
+ */
+function rewriteRetiredTunnelName(hostname: string): string | null {
+  const dot = hostname.indexOf(".");
+  if (dot <= 0) return null;
+  const label = hostname.slice(0, dot);
+  const zone = hostname.slice(dot + 1);
+  if (!TUNNEL_LDH_LABEL.test(label) || label.slice(2, 4) === "--" || !Object.hasOwn(RETIRED_TUNNEL_ZONES, zone)) return null;
+  return `${label}.${RETIRED_TUNNEL_ZONES[zone]}`;
+}
+
+/**
+ * Rewrite a retired Gray tunnel `stack.token_url` (`https://<label>.provider.usefallback.com` or
+ * `https://<label>.provider-staging.usefallback.com`, exact ASCII https origin with no path, trailing slash,
+ * port, or credentials) to its `gray.ai` replacement, or null.
+ */
+export function rewriteRetiredTunnelTokenUrl(value: string): string | null {
+  if (!PRINTABLE_ASCII.test(value)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.port !== "" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.origin !== value.toLowerCase()
+  ) {
+    return null;
+  }
+  const nextHost = rewriteRetiredTunnelName(parsed.hostname);
+  return nextHost === null ? null : `https://${nextHost}`;
 }
 
 /** One environment's release-list keys (environments.json `release_public_key`, `release_freshness_public_key`). */

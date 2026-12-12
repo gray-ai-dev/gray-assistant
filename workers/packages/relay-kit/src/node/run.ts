@@ -473,6 +473,8 @@ export async function startRelay(options: RunRelayOptions): Promise<RunningRelay
         log: (event) => logLine(options.io, event),
         stderr: options.io.stderr,
         nowMs: tunnelNow,
+        // An opaque relay's login carries a ticket for the rendezvous's host (no entry takes that audience).
+        ...(tunnelTicket === undefined ? {} : { ticket: () => tunnelTicket({ origin: `https://${tunnelConfig.server.host}`, entry: `https://${tunnelConfig.server.host}`, relayId: config.daemon.relayId }) }),
         ...(options.tunnelSeams === undefined ? {} : { seams: options.tunnelSeams }),
       });
       const running = tunnel;

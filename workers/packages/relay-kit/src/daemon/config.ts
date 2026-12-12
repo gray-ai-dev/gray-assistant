@@ -78,7 +78,7 @@
  * (`acceptPairingReleases`); every later release waits `delay_days` as before.
  */
 import { STACK_AGENT_UI_ORIGIN_PATTERN } from "@gray/control/stack-agent";
-import { isTunnelZone, TUNNEL_LOGIN_MAX_LIFETIME_MS, tunnelName } from "@gray/control/tunnel";
+import { isTunnelZone, OPAQUE_TUNNEL_LABEL_PATTERN, TUNNEL_LOGIN_MAX_LIFETIME_MS, tunnelLabel, tunnelNameOf } from "@gray/control/tunnel";
 import { isObject } from "@gray/json";
 import { isStackRelayImage, releaseFreshnessLocation } from "@gray/lane-verify";
 import { MAX_CREDENTIAL_LEASE_SECONDS, RESOURCE_ID } from "@gray/relay-connector";
@@ -190,6 +190,8 @@ export interface TunnelConfig {
   /** frps's control endpoint, `host:port` (the rendezvous shares 443 between its clients and the relays' names). */
   readonly server: { readonly host: string; readonly port: number };
   readonly zone: string;
+  /** The relay's label: the opaque one Gray issued (`tunnel.label`), else its own (`@gray/control/tunnel` tunnelLabel). */
+  readonly label: string;
   /** `<label>.<zone>` (`@gray/control/tunnel` tunnelName). */
   readonly name: string;
   /** `https://<name>`, the agent's public origin through the tunnel. */
@@ -513,6 +515,9 @@ const tunnelSchema = z
   .object({
     server: serverSchema,
     zone: z.string().refine(isTunnelZone, "a lower-case DNS name of two or more labels"),
+    // The opaque label Gray issued this relay (`@gray/control/tunnel` mintOpaqueTunnelLabel), as Gray's pairing answer
+    // names it; the relay's name is then `<label>.<zone>`. Absent: the relay id's own label (tunnelLabel).
+    label: z.string().regex(OPAQUE_TUNNEL_LABEL_PATTERN, "x- and 32 lower-case hex digits").optional(),
     server_ca: pathSchema.optional(),
     dns_server: z.string().regex(/^[0-9.]{7,15}:[0-9]{1,5}$/, "an IPv4 host:port").optional(),
     acme: z
@@ -917,8 +922,9 @@ export const TUNNEL_DEFAULTS = Object.freeze({
 
 /** The `tunnel` section's cross-member rules; refusals name members, never values. */
 function tunnelConfigOf(tunnel: z.infer<typeof tunnelSchema>, relayId: string, stateFile: string): TunnelConfig {
-  const name = tunnelName(relayId, tunnel.zone);
-  if (name === null) throw new RelayKitError("usage", "invalid daemon config: relay_id has no tunnel name under tunnel.zone");
+  const label = tunnel.label ?? tunnelLabel(relayId);
+  const name = label === null ? null : tunnelNameOf(label, tunnel.zone);
+  if (label === null || name === null) throw new RelayKitError("usage", "invalid daemon config: relay_id has no tunnel name under tunnel.zone");
   const tlsPort = tunnel.tls_port ?? TUNNEL_DEFAULTS.tlsPort;
   const adminPort = tunnel.admin_port ?? TUNNEL_DEFAULTS.adminPort;
   if (tlsPort === adminPort) throw new RelayKitError("usage", "invalid daemon config: tunnel.tls_port and tunnel.admin_port are one port");
@@ -926,6 +932,7 @@ function tunnelConfigOf(tunnel: z.infer<typeof tunnelSchema>, relayId: string, s
   return {
     server: tunnel.server,
     zone: tunnel.zone,
+    label,
     name,
     origin: `https://${name}`,
     serverCaFile: tunnel.server_ca ?? null,

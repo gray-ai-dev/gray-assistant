@@ -1,7 +1,7 @@
 import { Children, Fragment, isValidElement, useRef, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from 'react';
 import { Collapsible } from '@cloudflare/kumo/primitives/collapsible';
 import { Progress as BaseProgress } from '@cloudflare/kumo/primitives/progress';
-import { ArrowDown, ArrowUp, CaretDown, Check, X } from '../components/icons';
+import { ArrowDown, ArrowUp, CaretDown, Check, Info, X } from '../components/icons';
 import { Sparkline } from './Sparkline';
 import './chart.css';
 import { cx } from './cx';
@@ -213,12 +213,17 @@ export function Disclosure({ summary, info, children, plain, className, open, de
   defaultOpen?: boolean;
   onOpenChange?(open: boolean): void;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   return <Collapsible.Root className={cx('ui-disclosure', plain && 'ui-disclosure--plain', className)} open={open} defaultOpen={defaultOpen} onOpenChange={next => onOpenChange?.(next)}>
     {info == null
       ? <Collapsible.Trigger className="ui-disclosure__summary">{summary}<CaretDown className="ui-disclosure__chevron" size={14} aria-hidden="true" /></Collapsible.Trigger>
-      : <div className="ui-disclosure__head">
-          <InfoTip term={summary} align="start">{info}</InfoTip>
-          <Collapsible.Trigger className="ui-disclosure__summary ui-disclosure__toggle" aria-label={typeof summary === 'string' ? summary : 'Toggle section'}><CaretDown className="ui-disclosure__chevron" size={14} aria-hidden="true" /></Collapsible.Trigger>
+      // The label stays the toggle, as in a row without a definition; the definition is a small button after it. A
+      // press on the rest of the row (the space, the chevron) toggles too, so the whole row acts alike; not one inside
+      // the open definition, whose click reaches here through React's portal but sits outside the row.
+      : <div className="ui-disclosure__head" onClick={event => { const target = event.target as Element; if (event.currentTarget.contains(target) && !target.closest('button')) trigger.current?.click(); }}>
+          <Collapsible.Trigger ref={trigger} className="ui-disclosure__summary ui-disclosure__toggle">{summary}</Collapsible.Trigger>
+          <InfoTip className="ui-disclosure__info" align="start" term={<><Info size={14} aria-hidden="true" /><span className="ui-sr-only">{typeof summary === 'string' ? `About ${summary}` : 'About this section'}</span></>}>{info}</InfoTip>
+          <CaretDown className="ui-disclosure__chevron" size={14} aria-hidden="true" />
         </div>}
     <Collapsible.Panel className="ui-disclosure__panel" hiddenUntilFound><div className="ui-disclosure__body">{children}</div></Collapsible.Panel>
   </Collapsible.Root>;

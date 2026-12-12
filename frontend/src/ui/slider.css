@@ -4,7 +4,7 @@
 @layer ui {
 .ui-slider { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0; height: var(--control-height); }
 .ui-slider__control { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; height: 100%; touch-action: none; user-select: none; cursor: pointer; }
-.ui-slider__track { position: relative; width: 100%; height: 6px; border-radius: 999px; background: var(--switch-track-off); box-shadow: inset 0 0 0 1px var(--control-border); user-select: none; }
+.ui-slider__track { position: relative; width: 100%; height: 6px; border-radius: 999px; background: var(--switch-track-off); user-select: none; }
 .ui-slider__fill { border-radius: inherit; background: var(--accent); user-select: none; transition: width 220ms var(--ease-out), inset-inline-start 220ms var(--ease-out); }
 .ui-slider__thumb { box-sizing: border-box; width: 18px; height: 18px; border: 2px solid var(--accent); border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px rgb(14 14 14 / 18%); user-select: none; transition: scale 120ms var(--ease-out), inset-inline-start 220ms var(--ease-out); }
 .ui-slider__thumb:has(:focus-visible) { outline: 2px solid var(--focus-color); outline-offset: 2px; }

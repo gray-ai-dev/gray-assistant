@@ -82,19 +82,23 @@ export function computeAxisTickIndices(n: number, plotWidth: number, scrolls = f
   if (scrolls) {
     const step = Math.max(2, Math.min(7, Math.ceil(n / 6)));
     const indices: number[] = [];
-    for (let i = 0; i < n - Math.ceil(step / 2); i += step) indices.push(i);
-    if (indices[indices.length - 1] !== n - 1) indices.push(n - 1);
+    for (let i = n - 1; i >= 0; i -= step) indices.unshift(i);
     return indices;
   }
 
-  const targetCount = Math.max(2, Math.min(n, Math.floor(safeWidth / 150) + 1, 6));
-  const out = new Set<number>();
-  for (let k = 0; k < targetCount; k++) {
-    const idx = Math.round((k * (n - 1)) / (targetCount - 1));
-    out.add(Math.max(0, Math.min(n - 1, idx)));
-  }
-  return [...out].sort((a, b) => a - b);
+  // Every day when each label has room, up to a fortnight (a week fits a phone); otherwise every `step`-th day
+  // counted back from the last, so the labelled days are evenly spaced and the latest day is always one of them
+  // (rounding a fixed count of ticks skipped days unevenly: Oct 1, 2, 4, 5, 7 over a week).
+  const fit = Math.max(2, Math.floor(safeWidth / AXIS_LABEL_SPACING) + 1);
+  if (n <= Math.min(fit, 14)) return Array.from({ length: n }, (_, i) => i);
+  const step = Math.ceil((n - 1) / Math.max(1, Math.min(fit, 7) - 1));
+  const indices: number[] = [];
+  for (let i = n - 1; i >= 0; i -= step) indices.unshift(i);
+  return indices;
 }
+
+/** The least room, in CSS pixels, an X-axis day label takes ("Oct 30" at the axis's 12px, with space around it). */
+export const AXIS_LABEL_SPACING = 48;
 
 /**
  * Clamps a floating tooltip's left offset inside `[pad, containerWidth - tooltipWidth - pad]`
@@ -255,8 +259,9 @@ export function computeSpendBarsLayout(
     if (n === 1) {
       return { index: 0, x: bars[0].centerX, label: formatDayShort(clean[0].date, options.months), align: 'middle' };
     }
-    const isFirst = pos === 0;
-    const isLast = pos === arr.length - 1;
+    // Only the plot's first and last days sit at its edges; a labelled day inside is centred on its bar.
+    const isFirst = pos === 0 && idx === 0;
+    const isLast = pos === arr.length - 1 && idx === n - 1;
     return {
       index: idx,
       x: isFirst ? 0 : isLast ? plotWidth : bars[idx].centerX,
@@ -391,7 +396,7 @@ export function computeRunningLayout(
     index: idx,
     x: points[idx].x,
     label: formatDayShort(points[idx].date, options.months),
-    align: n === 1 ? 'middle' : pos === 0 ? 'start' : pos === arr.length - 1 ? 'end' : 'middle',
+    align: n === 1 ? 'middle' : pos === 0 && idx === 0 ? 'start' : pos === arr.length - 1 && idx === n - 1 ? 'end' : 'middle',
   }));
   return {
     empty: false,

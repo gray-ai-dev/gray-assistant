@@ -1,7 +1,7 @@
 // The console's motion (DESIGN.md Interaction states): Motion (motion.dev) for the selection marks that slide between
 // choices and for the rows of a list put in a new order, and what decides it is reduced. Nothing moves where the
 // reader asks for less motion: the mark jumps, a row jumps, sections and bars appear at once. The animation features
-// load in their own chunk (`LazyMotion`), so the pages that bundle these primitives (the relay's and gray-local's)
+// load in their own chunk (`LazyMotion`), so the pages that bundle these primitives (the relay's and gray-client's)
 // carry only Motion's small core; until they arrive a mark or a row jumps.
 import { useState, useSyncExternalStore, type HTMLAttributes, type ReactNode } from 'react';
 import { AnimatePresence, LayoutGroup, LazyMotion } from 'motion/react';

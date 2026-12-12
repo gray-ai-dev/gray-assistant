@@ -1,4 +1,4 @@
-import { ed25519VerifyHex, sha256BareHex, utf8Bytes } from "@gray/attest";
+import { bytesToLowerHex, ed25519VerifyHex, lowerHexBytes, sha256BareHex, utf8Bytes } from "@gray/attest";
 import { z } from "zod";
 import { LANE_RELAY_ID_PATTERN } from "./endpoint.ts";
 
@@ -8,7 +8,9 @@ import { LANE_RELAY_ID_PATTERN } from "./endpoint.ts";
  * terminating TLS. This file is the contract the three parties share:
  *
  * - the relay's name: `tunnelLabel(relay_id)` under the relays zone, the same in relay-kit (which asks for the
- *   certificate), the console (which publishes the relay's label) and the rendezvous (which routes it);
+ *   certificate), the console (which publishes the relay's label) and the rendezvous (which routes it); a relay the
+ *   console marks opaque uses the label the console mints for it (`mintOpaqueTunnelLabel`), and the other two follow
+ *   the label the console published;
  * - the login gray-assistant signs with the relay key and sends as the tunnel client's metadata, which the rendezvous's
  *   plugin verifies before the relay may claim its name (`verifyTunnelLogin`);
  * - the agent status's `tunnel` word.
@@ -33,17 +35,64 @@ export const TUNNEL_DERIVED_LABEL_PREFIX = "x-";
 export const TUNNEL_LABEL_DOMAIN = "gray-tunnel-label/v1";
 
 /**
- * The relay's DNS label under the relays zone, or null for a string that is no relay id. A relay id that is a
+ * An opaque label: `x-` and 32 lower-case hex digits (34 octets, an LDH label). Every derived label (`tunnelLabel`) has
+ * this form too, so the form alone says only "no readable id here".
+ */
+export const OPAQUE_TUNNEL_LABEL_PATTERN = /^x-[0-9a-f]{32}$/;
+
+/** The opaque-label key: 32 bytes as 64 lower-case hex digits (`openssl rand -hex 32`). */
+export const TUNNEL_LABEL_KEY_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * A relay's opaque label: `x-` and the first 32 hex digits of HMAC-SHA256(key, `gray-tunnel-label/v1\n` || id), or null
+ * for a string that is no relay id or a key that is not `TUNNEL_LABEL_KEY_PATTERN`.
+ *
+ * The relay's name, and the certificate it asks for (which Certificate Transparency logs publish), then never spells the
+ * relay id, and someone who knows the id cannot compute the label without the key. Only the console holds the key and
+ * mints labels; it publishes each relay's label in the relay's tunnel registration and pairing answer, and the
+ * rendezvous and relay-kit take the label from there (`tunnelLabelAccepted`).
+ *
+ * The key never rotates: a new key gives every opaque relay a new name, which breaks the token URL its VM measured at
+ * deploy and every link to it.
+ */
+export async function mintOpaqueTunnelLabel(relayId: string, keyHex: string): Promise<string | null> {
+  const keyBytes = TUNNEL_LABEL_KEY_PATTERN.test(keyHex) ? lowerHexBytes(keyHex) : null;
+  if (!LANE_RELAY_ID_PATTERN.test(relayId) || keyBytes === null) return null;
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, utf8Bytes(`${TUNNEL_LABEL_DOMAIN}\n${relayId}`)));
+  return `${TUNNEL_DERIVED_LABEL_PREFIX}${bytesToLowerHex(mac.subarray(0, 16))}`;
+}
+
+/** Whether `label` is the opaque label `keyHex` mints for `relayId` (`mintOpaqueTunnelLabel`); false without a valid key. */
+export async function isOpaqueTunnelLabelFor(relayId: string, label: string, keyHex: string): Promise<boolean> {
+  if (!OPAQUE_TUNNEL_LABEL_PATTERN.test(label)) return false;
+  return (await mintOpaqueTunnelLabel(relayId, keyHex)) === label;
+}
+
+/**
+ * The relay's own DNS label under the relays zone, or null for a string that is no relay id. A relay id that is a
  * lower-case LDH label is its own label. Every other id (upper case, `_`, `.`, `:`, more than 63 characters) gets
  * `x-` and the first 32 hex digits of SHA-256(`gray-tunnel-label/v1\n` || id), so two relays never share a name:
  * - an id starting `x-` is never its own label, so no relay can pick an id equal to another's derived label;
  * - nor is an R-LDH label (hyphens in the third and fourth places, RFC 5890 §2.3.1), which includes the `xn--`
  *   A-labels a browser shows as Unicode: a relay's name must read in the address bar as it is.
+ * A relay the console marks opaque uses its minted label instead (`mintOpaqueTunnelLabel`).
  */
 export function tunnelLabel(relayId: string): string | null {
   if (!LANE_RELAY_ID_PATTERN.test(relayId)) return null;
   if (LDH_LABEL.test(relayId) && !relayId.startsWith(TUNNEL_DERIVED_LABEL_PREFIX) && relayId.slice(2, 4) !== "--") return relayId;
   return `${TUNNEL_DERIVED_LABEL_PREFIX}${sha256BareHex(utf8Bytes(`${TUNNEL_LABEL_DOMAIN}\n${relayId}`)).slice(0, 32)}`;
+}
+
+/**
+ * Whether a party without the key (the rendezvous, relay-kit) takes `label` as the one the console issued `relayId`:
+ * its own label (`tunnelLabel`), or an opaque one (`OPAQUE_TUNNEL_LABEL_PATTERN`). Any other label, a readable one in
+ * particular, is refused. Which opaque label belongs to which relay is the console's to say: it mints from the relay id,
+ * and the rendezvous takes the label only from the console's registration for that relay id.
+ */
+export function tunnelLabelAccepted(relayId: string, label: string): boolean {
+  const own = tunnelLabel(relayId);
+  return own !== null && (label === own || OPAQUE_TUNNEL_LABEL_PATTERN.test(label));
 }
 
 /**
@@ -121,8 +170,19 @@ export function isTunnelZone(zone: string): boolean {
 /** The relay's name, `<label>.<zone>`; null for a relay id with no label or a zone that is none. */
 export function tunnelName(relayId: string, zone: string): string | null {
   const label = tunnelLabel(relayId);
-  return label === null || !isTunnelZone(zone) ? null : `${label}.${zone}`;
+  return label === null ? null : tunnelNameOf(label, zone);
 }
+
+/** `<label>.<zone>` for a label the console issued (its own or a minted one); null for a zone that is none or a label that is no LDH label. */
+export function tunnelNameOf(label: string, zone: string): string | null {
+  return LDH_LABEL.test(label) && isTunnelZone(zone) ? `${label}.${zone}` : null;
+}
+
+/** Retired Gray relay-tunnel zones replaced by `provider.gray.ai` and `provider-staging.gray.ai`. */
+export const RETIRED_TUNNEL_ZONES: Readonly<Record<string, string>> = Object.freeze({
+  "provider.usefallback.com": "provider.gray.ai",
+  "provider-staging.usefallback.com": "provider-staging.gray.ai",
+});
 
 /** The first line of the signed login: what the signature is for, so it can be read as nothing else. */
 export const TUNNEL_LOGIN_DOMAIN = "gray-tunnel-login/v1";
@@ -147,6 +207,21 @@ export const TUNNEL_LOGIN_METAS = {
   nonce: "gray_nonce",
   signature: "gray_signature",
 } as const;
+
+/**
+ * The login's optional ticket meta: a console-signed tunnel ticket (`@gray/control/tunnel-ticket`, purpose `assistant`,
+ * audience the rendezvous's host) that an opaque relay's agent fetches before each login. The rendezvous sends it on
+ * with its registry read, the one read the console answers for such a relay. It is outside the signed login: the
+ * console signed it, and it names the relay.
+ */
+export const TUNNEL_LOGIN_TICKET_META = "gray_ticket";
+
+/** The login's ticket (`TUNNEL_LOGIN_TICKET_META`), or null when there is none or it is not a ticket's shape. */
+export function tunnelLoginTicket(metas: unknown): string | null {
+  if (typeof metas !== "object" || metas === null) return null;
+  const value = (metas as Record<string, unknown>)[TUNNEL_LOGIN_TICKET_META];
+  return typeof value === "string" && /^[A-Za-z0-9_.-]{1,1024}$/.test(value) ? value : null;
+}
 
 export interface TunnelLogin {
   readonly relay_id: string;
@@ -201,12 +276,13 @@ export function tunnelLoginRelayId(metas: unknown): string | null {
 
 /**
  * Verify a login against the relay's Ed25519 key (its stack endpoints' lane record, `signing_public_key`, 64 hex),
- * the rendezvous's zone and clock. The relay may claim exactly `tunnelName(relay_id, zone)`; `publicKeyHex` null is a
- * relay the registry does not have.
+ * the rendezvous's zone and clock. The relay may claim exactly `<label>.<zone>`, where `label` is the one its registration
+ * names (`tunnelRegistrationSchema`), else `tunnelLabel(relay_id)`; a registered label neither the relay's own nor
+ * opaque (`tunnelLabelAccepted`) is refused as `name_mismatch`. `publicKeyHex` null is a relay the registry does not have.
  */
 export async function verifyTunnelLogin(
   metas: unknown,
-  options: { readonly publicKeyHex: string | null; readonly zone: string; readonly nowMs: number },
+  options: { readonly publicKeyHex: string | null; readonly zone: string; readonly nowMs: number; readonly label?: string },
 ): Promise<TunnelLoginVerdict> {
   const parsed = metasSchema.safeParse(metas);
   if (!parsed.success) return { ok: false, code: "malformed" };
@@ -218,9 +294,10 @@ export async function verifyTunnelLogin(
     nonce: parsed.data[TUNNEL_LOGIN_METAS.nonce],
   };
   if (options.publicKeyHex === null) return { ok: false, code: "unknown_relay" };
-  const label = tunnelLabel(login.relay_id);
-  const name = tunnelName(login.relay_id, options.zone);
-  if (label === null || name === null || login.name !== name) return { ok: false, code: "name_mismatch" };
+  const label = options.label ?? tunnelLabel(login.relay_id);
+  if (label === null || !tunnelLabelAccepted(login.relay_id, label) || !isTunnelZone(options.zone)) return { ok: false, code: "name_mismatch" };
+  const name = `${label}.${options.zone}`;
+  if (login.name !== name) return { ok: false, code: "name_mismatch" };
   if (login.expires_ms <= login.issued_ms || login.expires_ms - login.issued_ms > TUNNEL_LOGIN_MAX_LIFETIME_MS) return { ok: false, code: "lifetime" };
   if (login.issued_ms > options.nowMs + TUNNEL_LOGIN_MAX_FUTURE_MS) return { ok: false, code: "not_yet_valid" };
   if (login.expires_ms <= options.nowMs) return { ok: false, code: "expired" };

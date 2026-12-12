@@ -1,5 +1,7 @@
 import { protocolModality, type Modality } from './media-price.ts';
+import { ungroupDigits } from '../ui/number.ts';
 import { isEndpointOriginChange } from '../../../workers/packages/control/src/endpoint-origin.ts';
+import { utf8Length } from '../../../workers/packages/control/src/text.ts';
 
 export { isEndpointOriginChange };
 
@@ -108,7 +110,7 @@ export function followNativePath(path: string, before: PathInputs, after: PathIn
  * path sends nothing (`invalid_target`).
  */
 export function validNativePath(path: string): boolean {
-  return path.startsWith('/') && !path.startsWith('//') && new TextEncoder().encode(path).length <= 2048
+  return path.startsWith('/') && !path.startsWith('//') && utf8Length(path) <= 2048
     && !/[\p{Cc}?#\\%{}]/u.test(path) && !path.split('/').some(part => part === '.' || part === '..');
 }
 /**
@@ -242,10 +244,10 @@ export function modelIdError(id: string): string | null {
 export const PROMPT_OVERHEAD_TOKENS = { default: 4096, max: 65_536 };
 /** The allowance as typed: null when blank, which is the default; an error when it is not a whole number in range. */
 export function parsePromptOverhead(text: string): number | null {
-  const value = text.trim().replaceAll(',', '');
-  if (!value) return null;
+  const value = ungroupDigits(text.trim());
+  if (value === '') return null;
   const tokens = Number(value);
-  if (!/^\d+$/.test(value) || tokens < PROMPT_OVERHEAD_TOKENS.default || tokens > PROMPT_OVERHEAD_TOKENS.max) {
+  if (value === null || !/^\d+$/.test(value) || tokens < PROMPT_OVERHEAD_TOKENS.default || tokens > PROMPT_OVERHEAD_TOKENS.max) {
     throw new Error(`Enter a hidden prompt allowance from ${PROMPT_OVERHEAD_TOKENS.default.toLocaleString('en-US')} to ${PROMPT_OVERHEAD_TOKENS.max.toLocaleString('en-US')} tokens, or leave it empty.`);
   }
   return tokens;
@@ -269,10 +271,10 @@ export const promptOverheadOf = (config: { prompt_overhead_tokens?: number | nul
 export const OUTPUT_OVERHEAD_TOKENS = { min: 1, max: 65_536 };
 /** The output allowance as typed: null when blank, which declares none; an error when it is not a whole number in range. */
 export function parseOutputOverhead(text: string): number | null {
-  const value = text.trim().replaceAll(',', '');
-  if (!value) return null;
+  const value = ungroupDigits(text.trim());
+  if (value === '') return null;
   const tokens = Number(value);
-  if (!/^\d+$/.test(value) || tokens < OUTPUT_OVERHEAD_TOKENS.min || tokens > OUTPUT_OVERHEAD_TOKENS.max) {
+  if (value === null || !/^\d+$/.test(value) || tokens < OUTPUT_OVERHEAD_TOKENS.min || tokens > OUTPUT_OVERHEAD_TOKENS.max) {
     throw new Error(`Enter an output allowance from ${OUTPUT_OVERHEAD_TOKENS.min.toLocaleString('en-US')} to ${OUTPUT_OVERHEAD_TOKENS.max.toLocaleString('en-US')} tokens, or leave it empty.`);
   }
   return tokens;

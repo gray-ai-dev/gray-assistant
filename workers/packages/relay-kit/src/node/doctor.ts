@@ -44,7 +44,7 @@ import { STACK_ID_PATTERN } from "@gray/control";
 import { stackInstanceAnswerSchema, type StackInstanceAnswer } from "@gray/control/stack-provision";
 import { relayKeyFingerprint } from "@gray/control/stack-pairing";
 import { RELAY_UNKNOWN_RETRY_MS, STACK_ACCOUNT_ID_RULE } from "../daemon/daemon.ts";
-import { credentialFormatHint, credentialParkReason, metadataParkReason, planAccount } from "../daemon/eligibility.ts";
+import { claudeOAuthRefreshWarning, credentialFormatHint, credentialParkReason, metadataParkReason, planAccount } from "../daemon/eligibility.ts";
 import { PULL_TOKEN_CHALLENGE_PATH, pullTokenCredentialProblem } from "../daemon/pull-token.ts";
 import { RELEASE_STATUS_PATH, verifyReleaseStatusText } from "../daemon/release-status.ts";
 import { fetchReleaseList, ReleaseListError, type VerifiedReleaseList } from "../daemon/releases.ts";
@@ -1031,6 +1031,10 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
             doctor.add(`parked:${planned.accountId}`, "warn", `${planned.accountId} (${account.vendor}) parked: ${reason}${hint}`);
           } else {
             readable += 1;
+            const refreshWarning = claudeOAuthRefreshWarning(account.vendor, read.credential);
+            if (refreshWarning !== null) {
+              doctor.add(`oauth_refresh:${planned.accountId}`, "warn", `${planned.accountId} (${account.vendor}): ${refreshWarning}`);
+            }
           }
         } catch {
           parked += 1;

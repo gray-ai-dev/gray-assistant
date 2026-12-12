@@ -13,7 +13,7 @@
 .ui-chart__swatch[data-tone="danger"] { background: var(--red); }
 .ui-chart__plot { min-width: 0; font-variant-numeric: tabular-nums; }
 .ui-chart__plot :focus { outline: none; }
-.ui-chart__readout { display: flex; flex-direction: column; gap: 2px; min-width: 10rem; padding: 8px 10px; border: 1px solid var(--control-border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-meta); line-height: var(--leading-ui); box-shadow: var(--shadow-menu); }
+.ui-chart__readout { display: flex; flex-direction: column; gap: 2px; min-width: 10rem; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-meta); line-height: var(--leading-ui); box-shadow: var(--shadow-menu); }
 .ui-chart__readout-title { font-weight: var(--weight-medium); }
 .ui-chart__readout-value { margin-left: auto; padding-left: 16px; font-variant-numeric: tabular-nums; }
 
@@ -55,7 +55,9 @@
 .ui-stat__delta[data-tone="bad"] { color: var(--red); }
 .ui-stat__delta > svg { flex: none; }
 /* At the foot of the card, so the trends in one row line up whatever sits above them. */
-.ui-stat__trend { height: 32px; margin-top: auto; }
+/* Across the card's width: a selectable card lines its contents up at the start (align-items: flex-start), which left
+   the sparkline's chart, sized by its box, at no width at all. */
+.ui-stat__trend { align-self: stretch; height: 32px; margin-top: auto; }
 /* Cards sit closer, and two to a row on a phone, so the key figures fit one screen. */
 .ui-stat-group.ui-stat-group--cards { --stat-gap: var(--space-4); --stat-min: 9rem; align-items: stretch; }
 .ui-stat-group--cards > .ui-stat { position: relative; padding: var(--space-4) var(--space-5); border-radius: var(--radius); background: var(--surface); }
@@ -69,8 +71,11 @@
 }
 .ui-stat--interactive:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
 .ui-stat--selected { position: relative; }
+/* The card clips its top rule to its own rounded corners (the 4px rule is lower than the 6px radius, so a rule with
+   its own radius left square ends past the arc). An outline (the focus ring) is not clipped. */
+.ui-stat-group--cards > :is(.ui-stat--interactive, .ui-stat--selected) { overflow: clip; }
 .ui-stat-group--cards > .ui-stat--selected { background: var(--surface); }
-.ui-stat__rule { position: absolute; top: 0; left: 0; right: 0; height: 4px; border-radius: var(--radius) var(--radius) 0 0; background: var(--accent-brand); box-shadow: inset 0 -1px 0 var(--accent-brand-border); pointer-events: none; }
+.ui-stat__rule { position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--accent-brand); box-shadow: inset 0 -1px 0 var(--accent-brand-border); pointer-events: none; }
 :root[data-theme="dark"] .ui-stat__rule { box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .ui-stat--interactive { transition: none; } .ui-stat--interactive:active { transform: none; } }
 /* Two to a row leaves an odd card alone at the end; the first, the headline figure, takes the whole row instead. */
@@ -85,9 +90,13 @@
 .ui-breakdown__value { color: var(--text); font-size: var(--text-control); font-variant-numeric: tabular-nums; line-height: var(--leading-ui); text-align: end; }
 .ui-breakdown__share { margin-left: 6px; color: var(--muted); font-size: var(--text-meta); }
 .ui-breakdown__meter { grid-column: 1 / -1; }
-/* A row's share as a bar at rest (--chart-bar) on a filled track, no outline, as the charts draw their bars. */
+/* A row's share as a brand-yellow bar on a filled track, as the design team's share bars (the brand's one yellow is for
+   the figures that matter most); in light mode its darker edge keeps it readable on the light track (ShareBar does
+   the same). The rest and muted rows stay gray, a failed one red. */
 .ui-breakdown__track { height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted-surface); }
-.ui-breakdown__bar { height: 100%; border-radius: inherit; background: var(--chart-bar); transition: width 300ms var(--ease-drawer); }
+.ui-breakdown__bar { height: 100%; border-radius: inherit; background: var(--accent-brand); box-shadow: inset 0 0 0 1px var(--accent-brand-border); transition: width 300ms var(--ease-drawer); }
+:where(:root[data-theme="dark"]) .ui-breakdown__bar { box-shadow: none; }
+.ui-breakdown__row:is([data-rest], [data-muted]) .ui-breakdown__bar, [data-tone="danger"] .ui-breakdown__bar { box-shadow: none; }
 .ui-breakdown__row[data-rest] .ui-breakdown__bar { background: var(--chart-3); }
 .ui-breakdown__row[data-muted] .ui-breakdown__label, .ui-breakdown__row[data-muted] .ui-breakdown__value { color: var(--muted); }
 .ui-breakdown__row[data-muted] .ui-breakdown__bar { background: var(--chart-3); }

@@ -18,7 +18,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { connect as tlsConnect } from "node:tls";
 import { bytesToLowerHex, ed25519Sign } from "@gray/attest";
-import { tunnelLabel, tunnelLoginMessage, tunnelLoginMetas, type TunnelState } from "@gray/control/tunnel";
+import { TUNNEL_LOGIN_TICKET_META, tunnelLabel, tunnelLabelAccepted, tunnelLoginMessage, tunnelLoginMetas, type TunnelState } from "@gray/control/tunnel";
 import { parsePlain } from "@gray/json";
 import { readCappedText } from "@gray/json/read-capped";
 import type { TunnelConfig } from "../../daemon/config.ts";
@@ -285,11 +285,20 @@ export async function startTunnel(options: {
   readonly log: (event: DaemonLogEvent) => void;
   readonly stderr: (line: string) => void;
   readonly nowMs: () => number;
+  /**
+   * A fresh rendezvous ticket (`@gray/control/tunnel` TUNNEL_LOGIN_TICKET_META), asked for before each login of a relay
+   * whose label is not its own (an opaque one): Gray answers the rendezvous's read of such a relay only with it. Null
+   * or absent: the login goes without one and the rendezvous refuses it, and the next start asks again.
+   */
+  readonly ticket?: () => Promise<string | null>;
   readonly seams?: TunnelSeams;
 }): Promise<RunningTunnel> {
   const { config } = options;
-  const label = tunnelLabel(options.relayId);
-  if (label === null) throw new Error("the relay_id has no tunnel label");
+  // The label the config resolved (its own or the opaque one Gray issued): the name it logs in with and asks a
+  // certificate for. Which opaque label is this relay's is Gray's to say: the rendezvous checks it against Gray's registration.
+  const label = config.label;
+  if (!tunnelLabelAccepted(options.relayId, label)) throw new Error("the relay_id has no tunnel label");
+  const opaque = label !== tunnelLabel(options.relayId);
   const paths = tunnelPaths(config);
   mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
   const spawnChild = options.seams?.spawn ?? ((command, args, env) => nodeSpawn(command, [...args], { env, stdio: ["ignore", "pipe", "pipe"] }));
@@ -324,7 +333,10 @@ export async function startTunnel(options: {
     "frpc",
     async () => {
       const nowMs = options.nowMs();
-      const metas = await signedTunnelMetas({ relayId: options.relayId, name: config.name, seed: options.seed, nowMs, lifetimeMs: config.loginLifetimeMs });
+      const signed = await signedTunnelMetas({ relayId: options.relayId, name: config.name, seed: options.seed, nowMs, lifetimeMs: config.loginLifetimeMs });
+      const ticket = opaque && options.ticket !== undefined ? await options.ticket().catch(() => null) : null;
+      if (opaque && ticket === null) options.log({ level: "warn", event: "tunnel_ticket_missing", name: config.name });
+      const metas = ticket === null ? signed : { ...signed, [TUNNEL_LOGIN_TICKET_META]: ticket };
       writeTunnelFiles({ config, paths, frpc: frpcConfigValue({ config, label, paths, metas, adminPassword }), caddy: null });
       loginIssuedMs = nowMs;
       const child = spawn(config.frpcPath, ["-c", paths.frpcConfig], baseEnv);

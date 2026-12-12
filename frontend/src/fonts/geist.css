@@ -1,0 +1,5 @@
+/* The typeface of every page the frontend builds: Geist Variable and Geist Mono Variable (SIL OFL 1.1), bundled
+   as files of each build so no page loads fonts from a CDN under its CSP. Imported by main.tsx (console and landing),
+   client-ui/main.tsx (gray-client) and relay-ui/main.tsx (the relay page); the font stacks are in styles.css. */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";

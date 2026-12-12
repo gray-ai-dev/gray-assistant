@@ -5,6 +5,9 @@
 .ui-dialog-backdrop { position: fixed; inset: 0; z-index: 210; min-height: 100dvh; background: var(--backdrop); backdrop-filter: blur(2px); transition: opacity 200ms var(--ease-out); }
 .ui-dialog-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
 .ui-dialog-viewport { position: fixed; inset: 0; z-index: 211; display: grid; place-items: center; padding: var(--space-4); overflow-y: auto; }
+/* `backdrop="opaque"`: nothing under it shows, sheets, popovers and other dialogs included (they sit at 200-250). */
+.ui-dialog-backdrop--opaque { z-index: 260; background: var(--bg); backdrop-filter: none; }
+.ui-dialog-viewport--opaque { z-index: 261; }
 .ui-dialog { display: flex; flex-direction: column; gap: var(--space-2); width: min(100%, 26rem); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-section); background: var(--surface-elevated); color: var(--text); box-shadow: var(--shadow-dialog); outline: none; }
 /* A dialog belongs to the page, not to the control that opened it: it grows from its own centre. Quick in, quicker
    out; with reduced motion it only fades. */

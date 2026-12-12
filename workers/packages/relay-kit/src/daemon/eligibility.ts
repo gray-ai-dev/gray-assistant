@@ -91,6 +91,20 @@ export function credentialFormatHint(vendor: Vendor, type: string): string {
   return `the value does not have the ${vendor} ${type} format (the integration standard, section 8)`;
 }
 
+/** The warning `claudeOAuthRefreshWarning` gives: the contract only, since the check does not know the VM's software. */
+export const CLAUDE_OAUTH_NO_REFRESH_WARNING =
+  "the credential has no refresh_token, so Gray cannot renew this oauth_access_token before it expires; include a refresh_token in the credential";
+
+/**
+ * Warning text when an Anthropic OAuth access token lacks a refresh token: without one it cannot be renewed
+ * before it expires. Returns null for API keys, sign-in accounts, other vendors, or tokens that carry a refresh token.
+ */
+export function claudeOAuthRefreshWarning(vendor: Vendor, credential: Credential): string | null {
+  if (vendor !== "anthropic" || credential.type !== "oauth_access_token") return null;
+  if (typeof credential.refresh_token === "string" && credential.refresh_token.trim().length > 0) return null;
+  return CLAUDE_OAUTH_NO_REFRESH_WARNING;
+}
+
 interface ParkedEntry {
   readonly vendor: Vendor;
   readonly reason: ParkReason;

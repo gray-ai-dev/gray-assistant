@@ -6,6 +6,7 @@
 import { endpointProtocolLabel } from './endpoint-protocols.ts';
 import { COMPATIBLE_VENDORS, compatibleRows, type CompatibleVendor } from './lane-vendors.ts';
 import type { Status } from './provider-status.ts';
+import { utf8Length } from '../../../workers/packages/control/src/text.ts';
 
 export type StackVendor = 'anthropic' | 'openai' | 'chatgpt_codex' | CompatibleVendor;
 export const STACK_VENDORS: readonly StackVendor[] = ['anthropic', 'openai', 'chatgpt_codex', ...COMPATIBLE_VENDORS.map(v => v.id)];
@@ -424,7 +425,7 @@ export const SETTINGS_MAX_BYTES = 64 * 1024;
 /** The longest limit window: 7 days, the subscriptions' weekly limits (@gray/control LANE_STACK_WINDOW_MAX_SECONDS). */
 export const WINDOW_MAX_SECONDS = 7 * 86_400;
 
-export const utf8Length = (text: string) => new TextEncoder().encode(text).length;
+export { utf8Length };
 /** A credential version: 0 lets the lane take any sealed version. */
 export const credentialText = (version: number) => version === 0 ? 'Any version' : `Version ${version}`;
 /** The first 12 digits of a hash (after its `sha256:` when it names one), for a cell; the whole hash goes in its tooltip and copy button. */

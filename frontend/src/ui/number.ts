@@ -10,6 +10,17 @@ export function compactsCleanly(value: number) {
   return Math.abs(value) >= 1000 && three.format(value) === exact.format(value);
 }
 
+/**
+ * Typed digits with their thousands separators removed: "32,768" -> "32768", "1,250.50" -> "1250.50". A comma is read
+ * only in strict groups of three after a first group of one to three digits that does not start with 0; any other comma
+ * ("12,50", "1,2345", "1,000,", "0,125", "012,500") gives null, because dropping it would turn a decimal comma into a
+ * number 100 or 1,000 times larger. Text without a comma is returned unchanged for the caller's own format check.
+ */
+export function ungroupDigits(text: string): string | null {
+  if (!text.includes(',')) return text;
+  return /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(text) ? text.replaceAll(',', '') : null;
+}
+
 /** A count or limit as text: "600", "1.2K", "1M", "1T" when nothing is lost, otherwise every digit with thousands
  *  separators ("32,768"). `NumberInput` shows the same text while it is not being edited. */
 export function formatCount(value: number) {
