@@ -3,15 +3,20 @@
 // the words for their values, and the forms' conversions to the bodies the API takes. A relay runs its own software
 // as a private image in Gray's confidential VM; this panel holds what the VM serves it, never a secret (S29). Pure data
 // and functions, so `node --test` loads it directly.
+import type { KmsLeaseOutcome } from '../../../workers/packages/lane-wire/src/stack-health.ts';
+import type { PoolPairState, RelayPoolState } from '../../../workers/packages/dark-pool/src/rfq-constants.ts';
 import { endpointProtocolLabel } from './endpoint-protocols.ts';
 import { COMPATIBLE_VENDORS, compatibleRows, type CompatibleVendor } from './lane-vendors.ts';
+import type { Locale } from './locale.ts';
 import type { Status } from './provider-status.ts';
 import { utf8Length } from '../../../workers/packages/control/src/text.ts';
+import { formatZoneOffset } from '../ui/time.ts';
 
 export type StackVendor = 'anthropic' | 'openai' | 'chatgpt_codex' | CompatibleVendor;
 export const STACK_VENDORS: readonly StackVendor[] = ['anthropic', 'openai', 'chatgpt_codex', ...COMPATIBLE_VENDORS.map(v => v.id)];
 export const VENDOR_LABEL: Readonly<Record<StackVendor, string>> = { anthropic: 'Anthropic', openai: 'OpenAI', chatgpt_codex: 'ChatGPT Codex', ...compatibleRows(v => v.name) };
-export const vendorLabel = (vendor: string | null) => vendor && vendor in VENDOR_LABEL ? VENDOR_LABEL[vendor as StackVendor] : vendor ?? 'Unknown vendor';
+export const vendorLabel = (vendor: string | null, lang: Locale = 'en') =>
+  vendor && vendor in VENDOR_LABEL ? VENDOR_LABEL[vendor as StackVendor] : vendor ?? (lang === 'zh' ? '未知供应商' : 'Unknown vendor');
 
 export type StackWindow = { seconds: number; max_requests: number; max_tokens: number };
 /** `expires_ms` is null when the relay set no expiry for its registry token (relay standard v1.7). */
@@ -22,9 +27,27 @@ export type StackRestartRequest = {
   issued_ms: number; received_ms: number; status: 'pending' | 'done' | 'failed' | 'superseded'; settled_ms: number | null; detail: string | null;
 };
 /** What the panel reads of the relay's health: the VM's latest report, with the image this boot runs (S55). */
-export type StackVmHealth = { vm: { reported_ms: number; relay_image: string | null } | null };
+export type StackVmHealth = { vm: {
+  reported_ms: number; relay_image: string | null;
+  /** relay-stack-health.ts `KmsLease` / `VmRefusals` (Brief 23); absent from older consoles. */
+  kms_lease?: { serving: boolean; lease_until_s: number | null; last_check_s: number | null; last_outcome: KmsLeaseOutcome | null; refused_reason: string | null; last_error?: string | null } | null;
+  vm_refusals?: { total: number; by: { reason: string; route_class: string; count: number }[] } | null;
+} | null };
+/** A deployment's place in one buyer's private pool (the console's relay record, lane-stack/contract.ts `private_pool`). */
+export type StackPrivatePool = {
+  rfq_id: string | null;
+  /** Being checked, every model ready (the pool starts at go_live_at_ms), serving, or out of it. */
+  state: RelayPoolState;
+  go_live_at_ms: number | null;
+  sla_deadline_ms: number | null;
+  models: { model: string; protocol: string }[];
+  pairs: { model: string; protocol: string; state: PoolPairState }[];
+};
+
 export type StackRelay = {
   relay_id: string; token_url: string | null; registry: string | null; image: string | null;
+  /** Reserved for a private pool (Brief 9 P0-C): its prices are the pool's, and its setup ends at ready. */
+  private_pool?: StackPrivatePool | null;
   settings: Record<string, unknown>;
   /** Who inserts the relay's appended texts (relay standard v1.7): its container, or Gray's entry in the VM. */
   appends_by: AppendsBy;
@@ -99,6 +122,71 @@ export type StackEjection = {
 };
 /** The title over an ejection, the same on Overview and in the alert (@gray/control RELAY_ALERT_WORDS.relay_ejected). */
 export const EJECTION_TITLE = 'Gray took your deployment out of routing';
+export const ejectionTitle = (lang: Locale = 'en') => lang === 'zh' ? 'Gray 已将您的部署移出路由' : EJECTION_TITLE;
+
+/** Localizes a relay ejection/violation reason when its code is known (workers/console/src/lane-stack/ejection.ts). */
+export function ejectionReasonText(
+  ejection: { readonly code?: string | null; readonly field?: string | null; readonly reason?: string | null },
+  lang: Locale = 'en',
+): string {
+  const fallback = ejection.reason ?? '';
+  if (lang !== 'zh') return fallback;
+  switch (ejection.code) {
+    case 'stack_rewrite_refused':
+      return `您的软件修改了请求中的 ${ejection.field ?? '受保护字段'}。该字段用于保护客户，因此 Gray 运行时拒绝了此修改。`;
+    case 'stack_header_refused':
+      return `您的软件发送了仅允许 Gray 设置的请求头 ${ejection.field ?? '（未命名）'}，因此 Gray 运行时拒绝了该请求。`;
+    case 'body_mismatch':
+      return '您的软件返回的响应正文与供应商实际返回的响应不一致。';
+    case 'event_mismatch':
+    case 'event_unrecorded':
+    case 'event_hold_bound':
+      return '您的软件在流式响应中返回了供应商在该位置未发送的事件。';
+    default: {
+      const rewrite = /^Your software changed (.+?) in a request\./.exec(fallback);
+      if (rewrite) return `您的软件修改了请求中的 ${rewrite[1]}。该字段用于保护客户，因此 Gray 运行时拒绝了此修改。`;
+      const header = /^Your software sent the header (.+?), which only Gray may set/.exec(fallback);
+      if (header) return `您的软件发送了仅允许 Gray 设置的请求头 ${header[1]}，因此 Gray 运行时拒绝了该请求。`;
+      if (fallback.startsWith('Your software returned an answer whose body differs')) return '您的软件返回的响应正文与供应商实际返回的响应不一致。';
+      if (fallback.startsWith('Your software returned a streamed answer with an event')) return '您的软件在流式响应中返回了供应商在该位置未发送的事件。';
+      return fallback;
+    }
+  }
+}
+
+/** Localizes an ejection/violation fix sentence in ZH while preserving any configured contact address/URL. */
+export function ejectionFixText(
+  fix: string | null | undefined,
+  contact?: { readonly text: string } | null,
+  lang: Locale = 'en',
+): string {
+  const raw = fix ?? '';
+  if (lang !== 'zh' || !raw) return raw;
+  const baseFix = '请修复您的软件，确保保留所有受保护字段并原样透传供应商的响应。';
+  if (raw.startsWith('Gray recorded it and did not take your deployment out of routing.')) {
+    return `Gray 已记录此事，暂未将您的部署移出路由。${baseFix}`;
+  }
+  const contactMatch = / at (.+?) to restore your relay\./.exec(raw);
+  const target = contact?.text || contactMatch?.[1];
+  if (target) return `${baseFix}修复后请联系 Gray（${target}）以恢复部署路由。`;
+  if (raw.includes('Gray reviews every ejection')) return `${baseFix}Gray 会复核每一次移出路由记录，并与您联系。`;
+  if (raw.startsWith('Fix your software so it keeps the protected fields')) return baseFix;
+  return raw;
+}
+
+/** Localizes common server-generated restart request detail lines in ZH. */
+export function restartDetailText(detail: string | null | undefined, lang: Locale = 'en'): string {
+  const raw = detail ?? '';
+  if (lang !== 'zh' || !raw) return raw;
+  const exact: Readonly<Record<string, string>> = {
+    'Replaced by a newer request of the relay.': '已被此部署的较新请求替代。',
+    'The VM got no pull token: the token service was offline.': 'VM 未获取到拉取令牌：令牌服务离线。',
+    'The VM got no pull token.': 'VM 未获取到拉取令牌。',
+    'The relay VM was deleted before the request ran.': '该请求执行前部署 VM 已被删除。',
+    'The VM is not running.': 'VM 当前未运行。',
+  };
+  return exact[raw] ?? raw;
+}
 /** The reasons Gray refused a pairing attempt with one of the relay's codes (@gray/control/stack-pairing PAIR_REFUSALS). */
 export type PairingRefusalReason = 'used' | 'expired' | 'replaced' | 'signature' | 'key_taken' | 'key_mismatch' | 'locked' | 'guardian_unavailable' | 'guardian_invalid';
 /** The relay record's `pairing`: the latest code (never its value), the key Gray holds, the latest refused attempt, and why no code can be made now. */
@@ -133,6 +221,8 @@ export type StackAccount = {
 export type OwnCallOp = 'limits' | 'models';
 export const OWN_CALL_OPS: readonly OwnCallOp[] = ['limits', 'models'];
 export const OWN_CALL_LABEL: Readonly<Record<OwnCallOp, string>> = { limits: 'Read rate limits', models: 'List models' };
+const OWN_CALL_LABEL_ZH: Readonly<Record<OwnCallOp, string>> = { limits: '读取速率限制', models: '获取模型列表' };
+export const ownCallLabel = (op: OwnCallOp, lang: Locale = 'en') => (lang === 'zh' ? OWN_CALL_LABEL_ZH : OWN_CALL_LABEL)[op];
 /** The relay record's `own_calls`: per operation, seconds between egress's runs for each account; null Gray's default for the vendor, 0 off. */
 export type OwnCalls = { every_seconds: Record<OwnCallOp, number | null> };
 export const OWN_CALLS_DEFAULT: OwnCalls = { every_seconds: { limits: null, models: null } };
@@ -177,6 +267,8 @@ export const PROXY_TYPES: readonly ProxyType[] = ['http', 'https', 'socks5', 'so
 export const PROXY_TYPE_LABEL: Readonly<Record<ProxyType, string>> = { http: 'HTTP', https: 'HTTPS', socks5: 'SOCKS5', socks5h: 'SOCKS5h' };
 /** A type as the form offers it: SOCKS5h says what the h is. */
 export const PROXY_TYPE_OPTION: Readonly<Record<ProxyType, string>> = { ...PROXY_TYPE_LABEL, socks5h: 'SOCKS5h: the proxy resolves host names' };
+const PROXY_TYPE_OPTION_ZH: Readonly<Record<ProxyType, string>> = { ...PROXY_TYPE_LABEL, socks5h: 'SOCKS5h：由代理解析主机名' };
+export const proxyTypeOption = (type: ProxyType, lang: Locale = 'en') => (lang === 'zh' ? PROXY_TYPE_OPTION_ZH : PROXY_TYPE_OPTION)[type];
 /** `last_checks`: the newest answered connection check towards each vendor, newest first. */
 export type StackProxy = { proxy_id: string; type: ProxyType; host: string; port: number; credential_version: number; created_ms: number; updated_ms: number; accounts: number; last_checks?: StackProxyCheck[] };
 /**
@@ -232,7 +324,59 @@ export type StackList = { relays: StackRelay[]; kit?: StackKit | null; standard_
  * With a provider setup code (`setup`), the agent claims it first and then sets the relay up on Gray itself through
  * relay-stack.md (register, pair, pin, models, prices, VM), so one paste covers the whole flow.
  */
-export function buildInstructions(kit: StackKit, standardUrl: string | null, setup?: { code: string; until: string; guideUrl: string } | null): string {
+/** A relay a private pool connected (`buildInstructions`): its relay_id and the models with their APIs the pool requests. */
+export type PoolRelay = { relayId: string; models: readonly { model: string; protocol: string }[] };
+
+/** The pool a relay serves, for its agent instructions; null for a public relay. */
+export const poolRelayOf = (relay: Pick<StackRelay, 'relay_id' | 'private_pool'>): PoolRelay | null =>
+  relay.private_pool ? { relayId: relay.relay_id, models: relay.private_pool.models } : null;
+
+export function buildInstructions(kit: StackKit, standardUrl: string | null, setup?: { code: string; until: string; guideUrl: string } | null, pool?: PoolRelay | null, lang: Locale = 'en'): string {
+  if (lang === 'zh') {
+    if (setup && pool) {
+      const models = pool.models.map(m => `${m.model} (${m.protocol})`).join('、');
+      return [
+        '请将当前目录中的软件适配至 Gray 集成标准，构建可在 Gray 机密 VM 中运行的私有 Docker 镜像，然后将其配置到 Gray 上用于专属算力池。',
+        '',
+        `1. 首先请按照 ${setup.guideUrl} 第 1 步的说明，优先认领一次性供应商配置码 ${setup.code}（有效期至 ${setup.until}，限用一次）。`,
+        `2. 如果我已经有通过 Gray 一致性工具测试并推送的镜像，请向我询问其摘要（digest），然后直接从第 5 步继续。否则请将 Gray 工具包从 ${kit.url} 下载到本仓库外的新目录中，校验其 SHA-256 为 ${kit.sha256}（使用 sha256sum，或在 macOS 上使用 shasum -a 256），若不一致请立即停止；校验通过后解压到该目录。`,
+        `3. 阅读工具包中的 AGENTS.md（位于解压后的 deploy/relay/kit/AGENTS.md）${standardUrl ? `以及其中指向的标准文档 ${standardUrl}` : ''}。按阶段 1 至 3 对当前软件进行适配：自行按标准改造代码、通过 Gray 一致性测试工具${kit.conformance_image ? `（镜像 ${kit.conformance_image}，对应 AGENTS.md 中的 gray-conformance）` : ''}，并将镜像推送到我的私有镜像仓库。`,
+        '4. 切勿向任何地方发送凭据、令牌或密钥，也不要将其打入镜像或打印输出。若推送镜像需要登录仓库，请在不读取密码文件的前提下使用 docker login --password-stdin 登录，或提示我手动登录。',
+        `5. 一致性测试通过且镜像推送完成后，请按照 ${setup.guideUrl} 从第 3 步起及其“Private-pool relays”章节继续：该部署已为算力池预注册，请使用 relay_id ${pool.relayId}，不要另行注册。请按指南在独立的空目录中完成配置；若我机器上还运行着其他 Gray 部署，请勿修改、升级或重新配对它们的目录与工具包，也绝对不要在 Gray 提供的命令中添加 --force。请列出以下模型（无需设置报价，价格由算力池统一决定）：${models}。向我询问可用于接收此部署通知的电子邮箱（若 Gray 向其发送 6 位验证码，请向我索取并提交）；然后按摘要固定镜像，在本地配对 gray-assistant，连接仅服务此算力池的账户，在同一次 apply 中向 Gray 申请 VM，并持续查看状态的 private_pool 步骤直到变为 ready。完成后即可停止：此时你的工作已结束，算力池将在 go_live_at 自动启动；请按指南结束配置并向我汇报部署名称、模型列表及算力池启动时间。每次查看指南中的状态时，先读取其中消息并向我转述 Gray 的通知内容，转述后按指南将其标记为已读。如果仅允许在单一目录写入文件，请先将 HOME 指向该目录内的子目录。切勿向我索要账户密钥。`,
+      ].join('\n');
+    }
+    if (setup) {
+      return [
+        '请将当前目录中的软件适配至 Gray 集成标准，构建可在 Gray 机密 VM 中运行的私有 Docker 镜像，然后在 Gray 上完成部署配置。',
+        '',
+        `1. 首先请按照 ${setup.guideUrl} 第 1 步的说明，优先认领一次性供应商配置码 ${setup.code}（有效期至 ${setup.until}，限用一次）。`,
+        `2. 将 Gray 工具包从 ${kit.url} 下载到本仓库外的新目录中，校验其 SHA-256 为 ${kit.sha256}（使用 sha256sum，或在 macOS 上使用 shasum -a 256），若不一致请立即停止；校验通过后解压到该目录。`,
+        `3. 阅读工具包中的 AGENTS.md（位于解压后的 deploy/relay/kit/AGENTS.md）${standardUrl ? `以及其中指向的标准文档 ${standardUrl}` : ''}。按阶段 1 至 3 对当前软件进行适配：自行按标准改造代码、通过 Gray 一致性测试工具${kit.conformance_image ? `（镜像 ${kit.conformance_image}，对应 AGENTS.md 中的 gray-conformance）` : ''}，并将镜像推送到我的私有镜像仓库。`,
+        '4. 切勿向任何地方发送凭据、令牌或密钥，也不要将其打入镜像或打印输出。若推送镜像需要登录仓库，请在不读取密码文件的前提下使用 docker login --password-stdin 登录，或提示我手动登录。',
+        `5. 一致性测试通过且镜像推送完成后，请按照 ${setup.guideUrl} 从第 3 步继续：向我询问部署名称、可用于接收此部署通知的电子邮箱（发布提议、流量窗口、VM 及账户异常均会发往该邮箱；若 Gray 向其发送 6 位验证码，请向我索取并提交）以及 Gray 新版本等待我否决的发布延迟时间；以只读方式读取该软件已配置的模型与价格，结合指南中的 relay-models.json 确定 Gray 模型 ID 与参考价格，草拟完整的模型表格（Gray 模型 ID、供应商、供应商侧模型名、价格），一次性展示给我确认（我可能会统一调价或删减行）后再提交；随后注册部署、按摘要固定镜像、在本地配对 gray-assistant、连接该软件的账户、添加已确认的模型与价格、向 Gray 申请 VM 并等待 Gray 审批。每次查看指南中的状态时，先读取其中消息并向我转述 Gray 的通知（如待批准的发布、可执行 Deploy 的提示或异常问题），转述后按指南将其标记为已读，避免重复播报。若部署在 Gray 上已存在，指南的状态会提示仍需完成的步骤（例如旧配对需重新配对 gray-assistant）。如果仅允许在单一目录写入文件，请先将 HOME 指向该目录内的子目录。切勿向我索要账户密钥。`,
+      ].join('\n');
+    }
+    return [
+      '请将当前目录中的软件适配至 Gray 集成标准，构建可在 Gray 机密 VM 中运行的私有 Docker 镜像。',
+      '',
+      `1. 将 Gray 工具包从 ${kit.url} 下载到本仓库外的新目录中，校验其 SHA-256 为 ${kit.sha256}（使用 sha256sum，或在 macOS 上使用 shasum -a 256），若不一致请立即停止；校验通过后解压到该目录。`,
+      `2. 阅读工具包中的 AGENTS.md（位于解压后的 deploy/relay/kit/AGENTS.md）${standardUrl ? `以及其中指向的标准文档 ${standardUrl}` : ''}。按阶段 1 至 3 对当前软件进行适配：自行按标准改造代码、通过 Gray 一致性测试工具${kit.conformance_image ? `（镜像 ${kit.conformance_image}，对应 AGENTS.md 中的 gray-conformance）` : ''}，并将镜像推送到我的私有镜像仓库。`,
+      '3. 切勿向任何地方发送凭据、令牌或密钥，也不要将其打入镜像或打印输出。若推送镜像需要登录仓库，请在不读取密码文件的前提下使用 docker login --password-stdin 登录，或提示我手动登录。',
+      '4. 一致性测试通过并推送镜像后，请告知我其按摘要引用的镜像地址（registry/path@sha256:...）及一致性测试结果。我会将该引用粘贴到 Gray 控制台的“固定镜像”步骤中。',
+    ].join('\n');
+  }
+  if (setup && pool) {
+    const models = pool.models.map(m => `${m.model} (${m.protocol})`).join(', ');
+    return [
+      'Port the software in the current directory to Gray\'s integration standard, as a private Docker image that runs in Gray\'s confidential VM, then set it up on Gray for a private pool.',
+      '',
+      `1. First claim the one-time provider setup code ${setup.code} (valid until ${setup.until}, single use) as ${setup.guideUrl} step 1 says, before anything else.`,
+      `2. If I already have an image pushed that passed Gray's conformance tool, ask me for its digest and go on at step 5 with it. Otherwise download Gray's kit from ${kit.url} into a new directory outside this repository. Check that its SHA-256 is ${kit.sha256} (sha256sum, or shasum -a 256 on macOS) and stop if it is not. Then unpack it there.`,
+      `3. Read the kit's AGENTS.md (deploy/relay/kit/AGENTS.md in the unpacked kit)${standardUrl ? ` and the standard it points to, ${standardUrl}` : ''}. Follow its stages 1 to 3 on the software here: port it to the standard yourself, pass Gray's conformance tool${kit.conformance_image ? ` (the image ${kit.conformance_image}, where AGENTS.md says gray-conformance)` : ''}, and push the image to my private registry.`,
+      '4. Never send a credential, token or key anywhere, never put one in the image, and never print one. If pushing needs a registry login, log in with docker login --password-stdin from the registry-password file without reading it, or ask me to log in.',
+      `5. When conformance passes on the pushed image, follow ${setup.guideUrl} from step 3 and its section "Private-pool relays". The deployment is already registered for the pool: use relay_id ${pool.relayId} and do not register another. Set it up in a new, empty directory of its own, as the guide says; if my machine runs other Gray deployments, leave their directories and kits as they are (do not upgrade, pair or change them), and never add --force to a command Gray gives. List these models, each without offer (the pool sets the prices): ${models}. Ask me for an e-mail address Gray may write to about this deployment (if Gray sends it a 6-digit code, ask me for it and apply it); then pin the image by digest, pair gray-assistant on my machine, connect accounts that serve this pool only, ask Gray for the VM in the same apply, and follow the status's private_pool step until it says ready. Then stop: your part is done, and the pool starts at its go_live_at without you; end the setup as the guide says and tell me the deployment, its models and when the pool starts. Every time you read the guide's status, read its messages first and tell me what Gray says in them; once you told me, mark them seen as the guide says. If you may write only in one directory, point HOME at a directory inside it first. Never ask me for an account key.`,
+    ].join('\n');
+  }
   if (setup) {
     return [
       'Port the software in the current directory to Gray\'s integration standard, as a private Docker image that runs in Gray\'s confidential VM, then set it up on Gray.',
@@ -268,60 +412,24 @@ export const stackHref = (relayId?: string, tab?: string) => `/provider/stack${r
  * console's translation rules send theirs the same way). A write against a version that moved on is refused with 412.
  */
 export const ifMatch = (version: number): Record<string, string> => ({ 'If-Match': `"${version}"` });
-/** A write refused because the relay changed after the version it named was read (412 lane_stack_version_conflict). */
-export const isStale = (error: unknown) => (error as { status?: unknown } | null)?.status === 412;
-/**
- * Single-flight write runner with per-run ownership tokens: blocks synchronous re-entry while a run is active, and
- * ensures an invalidated run (e.g. a React StrictMode mount-1 effect whose cleanup ran) never clears a newer run's
- * lock or overwrites its busy/error/stale state when settling.
- */
-export function createWriteRunner(hooks: {
-  setBusy(busy: boolean): void;
-  setError(error: string): void;
-  setStale(stale: boolean): void;
-  errorMessage(error: unknown): string;
-  withStepUp?: <T>(work: () => Promise<T>) => Promise<T>;
-  isCancelled?: (error: unknown) => boolean;
-}) {
-  let active: symbol | null = null;
-  return {
-    reset() {
-      active = null;
-      hooks.setBusy(false);
-    },
-    async run(work: () => Promise<void>): Promise<boolean> {
-      if (active !== null) return false;
-      const token = Symbol();
-      active = token;
-      hooks.setBusy(true); hooks.setError(''); hooks.setStale(false);
-      try {
-        await (hooks.withStepUp ? hooks.withStepUp(work) : work());
-        return active === token;
-      } catch (e) {
-        if (active === token) {
-          if (hooks.isCancelled?.(e)) return false;
-          if (isStale(e)) hooks.setStale(true); else hooks.setError(hooks.errorMessage(e));
-        }
-        return false;
-      } finally {
-        if (active === token) {
-          active = null;
-          hooks.setBusy(false);
-        }
-      }
-    },
-  };
-}
-/** A relay deletion refused while an endpoint is enabled, a VM still exists, an enforced ejection is open, or a prepaid VM charge is settling (409). */
+/** A relay deletion refused while an endpoint is enabled, a VM still exists, an enforced ejection is open, a prepaid VM charge is settling, or the relay has unpaid VM hours (409). */
 export const RELAY_IN_USE = 'lane_stack_relay_in_use';
-/** The four machine-readable `error.cause` values on `409 lane_stack_relay_in_use` (store.ts `deleteRelay`). */
+/** The five machine-readable `error.cause` values on `409 lane_stack_relay_in_use` (store.ts `deleteRelay`). */
 export const RELAY_DELETE_IN_USE = {
   endpoints: 'An endpoint that uses this deployment is enabled, so the lane may still be serving it. Disable the deployment’s endpoints on Endpoints, then delete it.',
   live_vm: 'This deployment still has a VM. Delete the VM on the VM tab first, then delete the deployment.',
   open_ejection: 'Gray took this deployment out of routing after a rule violation, so it cannot be deleted until Gray restores it.',
   pending_vm_charge: 'A prepaid VM charge is still settling for this deployment. Wait a minute for it to finish, then delete the deployment.',
+  unpaid_vm_debt: 'This deployment has unpaid VM hours. Deploy it again to pay for them (the charge includes those hours), then delete the VM and the deployment.',
 } as const;
 export type RelayDeleteInUseCause = keyof typeof RELAY_DELETE_IN_USE;
+const RELAY_DELETE_IN_USE_ZH: Readonly<Record<RelayDeleteInUseCause, string>> = {
+  endpoints: '使用此部署的某个端点仍处于启用状态，通道可能仍在为其提供服务。请先在“接口端点”中禁用该部署的端点，然后再删除部署。',
+  live_vm: '此部署仍有关联的 VM。请先在“VM”标签页删除 VM，然后再删除部署。',
+  open_ejection: 'Gray 因检测到违规修改已将此部署移出路由，在 Gray 恢复前无法删除。',
+  pending_vm_charge: '此部署有一笔预付费 VM 扣款仍在结算中。请等待一分钟结算完成后再删除部署。',
+  unpaid_vm_debt: '此部署有未结清的 VM 运行时长费用。请重新部署以结清费用（下次扣款会包含该部分时长），然后再删除 VM 和部署。',
+};
 /** Generic fallback when an unknown or omitted `cause` is received on `409 lane_stack_relay_in_use`. */
 export const RELAY_DELETE_IN_USE_FALLBACK = 'This deployment is still in use and cannot be deleted yet.';
 /**
@@ -329,7 +437,21 @@ export const RELAY_DELETE_IN_USE_FALLBACK = 'This deployment is still in use and
  * Switches strictly on `cause` (never matching English text), falling back to the server message or a
  * safe generic message when `cause` is unrecognized or absent.
  */
-export function relayDeleteInUseMessage(cause: string | undefined, serverMessage?: string | null): string {
+export function relayDeleteInUseMessage(cause: string | undefined, serverMessage?: string | null, lang: Locale = 'en'): string {
+  if (lang === 'zh') {
+    switch (cause) {
+      case 'endpoints':
+      case 'live_vm':
+      case 'open_ejection':
+      case 'pending_vm_charge':
+      case 'unpaid_vm_debt':
+        return RELAY_DELETE_IN_USE_ZH[cause];
+      default: {
+        const text = (serverMessage ?? '').trim();
+        return text || '此部署仍在使用中，暂无法删除。';
+      }
+    }
+  }
   switch (cause) {
     case 'endpoints':
       return RELAY_DELETE_IN_USE.endpoints;
@@ -339,6 +461,8 @@ export function relayDeleteInUseMessage(cause: string | undefined, serverMessage
       return RELAY_DELETE_IN_USE.open_ejection;
     case 'pending_vm_charge':
       return RELAY_DELETE_IN_USE.pending_vm_charge;
+    case 'unpaid_vm_debt':
+      return RELAY_DELETE_IN_USE.unpaid_vm_debt;
     default: {
       const text = (serverMessage ?? '').trim();
       return text || RELAY_DELETE_IN_USE_FALLBACK;
@@ -376,6 +500,7 @@ export function relayRegistrationConflict(
   derived: string,
   custom: string | null,
   used: ReadonlySet<string>,
+  lang: Locale = 'en',
 ): { readonly nextRefused: string; readonly suggested: string; readonly nextCustom: string | null; readonly message: string } | null {
   if (code !== RELAY_EXISTS && code !== RELAY_ID_OWNED_BY_ANOTHER_WORKSPACE) return null;
   const nextUsed = new Set(used);
@@ -389,14 +514,18 @@ export function relayRegistrationConflict(
       nextRefused: relayId,
       suggested,
       nextCustom,
-      message: `Deployment ID ${relayId} belonged to another workspace and has been retired. Try ${suggested}.`,
+      message: lang === 'zh'
+        ? `部署 ID ${relayId} 曾属于其他工作区且已停用。请尝试使用 ${suggested}。`
+        : `Deployment ID ${relayId} belonged to another workspace and has been retired. Try ${suggested}.`,
     };
   }
   return {
     nextRefused: relayId,
     suggested,
     nextCustom,
-    message: `This workspace has a deployment ${relayId} already. Try ${suggested}.`,
+    message: lang === 'zh'
+      ? `此工作区已存在名为 ${relayId} 的部署。请尝试使用 ${suggested}。`
+      : `This workspace has a deployment ${relayId} already. Try ${suggested}.`,
   };
 }
 /** Where anyone reads the texts a relay may append, on the model API's host (no session or key). */
@@ -412,11 +541,23 @@ export const POSITION_LABEL: Readonly<Record<AppendPosition, string>> = {
   instructions_before: 'Before the instructions',
   instructions_after: 'After the instructions',
 };
+const POSITION_LABEL_ZH: Readonly<Record<AppendPosition, string>> = {
+  system_start: '系统提示词开头',
+  system_end: '系统提示词末尾',
+  instructions_before: '指令之前',
+  instructions_after: '指令之后',
+};
+export const positionLabel = (pos: AppendPosition, lang: Locale = 'en') => (lang === 'zh' ? POSITION_LABEL_ZH : POSITION_LABEL)[pos];
 /** Which client APIs each position applies to (@gray/lane protocol.ts). */
 export const POSITION_APIS: Readonly<Record<AppendPosition, string>> = {
   system_start: 'Anthropic Messages', system_end: 'Anthropic Messages',
   instructions_before: 'OpenAI Chat and Responses', instructions_after: 'OpenAI Chat and Responses',
 };
+const POSITION_APIS_ZH: Readonly<Record<AppendPosition, string>> = {
+  system_start: 'Anthropic Messages', system_end: 'Anthropic Messages',
+  instructions_before: 'OpenAI Chat 与 Responses', instructions_after: 'OpenAI Chat 与 Responses',
+};
+export const positionApis = (pos: AppendPosition, lang: Locale = 'en') => (lang === 'zh' ? POSITION_APIS_ZH : POSITION_APIS)[pos];
 export const APPEND_POSITIONS = Object.keys(POSITION_LABEL) as AppendPosition[];
 /** An appended text's bound: everything one request may have appended (@gray/lane DEFAULT_MAX_TOTAL_BYTES). */
 export const APPEND_MAX_BYTES = 8192;
@@ -427,7 +568,8 @@ export const WINDOW_MAX_SECONDS = 7 * 86_400;
 
 export { utf8Length };
 /** A credential version: 0 lets the lane take any sealed version. */
-export const credentialText = (version: number) => version === 0 ? 'Any version' : `Version ${version}`;
+export const credentialText = (version: number, lang: Locale = 'en') =>
+  version === 0 ? (lang === 'zh' ? '任意版本' : 'Any version') : (lang === 'zh' ? `版本 ${version}` : `Version ${version}`);
 /** The first 12 digits of a hash (after its `sha256:` when it names one), for a cell; the whole hash goes in its tooltip and copy button. */
 export function shortHash(hash: string) {
   const prefix = hash.startsWith('sha256:') ? 'sha256:' : '', hex = hash.slice(prefix.length);
@@ -452,18 +594,20 @@ export const VENDOR_PUBLISHER: Readonly<Record<StackVendor, string>> = { anthrop
 /** The vendor's name suggested for a Gray model ID (vendor-model-name.ts, which the console's relay-models.json shares). */
 export { stackServes, vendorModelName, vendorRetired } from './vendor-model-name.ts';
 /** `PUT …/models`'s body; throws the sentence to show for a field left empty. */
-export function modelInput(form: ModelForm): { vendor: StackVendor; requested_model: string; upstream_model: string } {
+export function modelInput(form: ModelForm, lang: Locale = 'en'): { vendor: StackVendor; requested_model: string; upstream_model: string } {
   const requested = form.model.trim(), upstream = form.upstream.trim();
-  if (!requested) throw new Error('Choose the Gray model customers call.');
-  if (!upstream) throw new Error('Give the vendor’s name for the model, the one your accounts call.');
+  if (!requested) throw new Error(lang === 'zh' ? '请选择客户调用的 Gray 模型。' : 'Choose the Gray model customers call.');
+  if (!upstream) throw new Error(lang === 'zh' ? '请填写供应商侧的模型名称（即您的账户调用的名称）。' : 'Give the vendor’s name for the model, the one your accounts call.');
   return { vendor: form.vendor, requested_model: requested, upstream_model: upstream };
 }
 
 const UNITS = [['day', 86_400], ['hour', 3600], ['minute', 60], ['second', 1]] as const;
+const UNITS_ZH: Readonly<Record<(typeof UNITS)[number][0], string>> = { day: '天', hour: '小时', minute: '分钟', second: '秒' };
 /** A window's length in the largest unit that holds it whole: "5 hours", "7 days", "90 minutes". */
-export function windowName(seconds: number) {
+export function windowName(seconds: number, lang: Locale = 'en') {
   const [unit, size] = UNITS.find(([, size]) => seconds % size === 0) ?? UNITS[3];
   const n = seconds / size;
+  if (lang === 'zh') return `${n.toLocaleString('en-US')} ${UNITS_ZH[unit]}`;
   return `${n.toLocaleString('en-US')} ${unit}${n === 1 ? '' : 's'}`;
 }
 /** Why a proxy check failed, in words (@gray/lane-wire PROXY_CHECK_CODES). */
@@ -478,30 +622,47 @@ export const CHECK_FAILURE: Readonly<Record<string, string>> = {
   tls_failed: 'The vendor’s TLS handshake failed or its certificate did not verify.',
   timeout: 'No answer in time.',
 };
+export const CHECK_FAILURE_ZH: Readonly<Record<string, string>> = {
+  credential_missing: '通道尚无此代理的凭据。请在使用此代理的账户通过 gray-assistant 上传后再进行检查。',
+  proxy_unreachable: 'VM 无法连接到该代理。请使用公网地址：不允许使用私有或内网地址（如 10.x、192.168.x、127.x）。',
+  proxy_auth_failed: '代理拒绝了用户名和密码。',
+  proxy_refused: '代理拒绝建立通往供应商的隧道。',
+  upstream_unreachable: '代理无法连接至供应商。',
+  tls_failed: '与供应商的 TLS 握手失败，或证书校验未通过。',
+  timeout: '请求超时未响应。',
+};
 /** A check's state and what it found, in words. */
-export function checkResult(check: Pick<StackProxyCheck, 'vendor' | 'state' | 'outcome' | 'code' | 'latency_ms'>): { status: Status; detail: string } {
-  if (check.state === 'expired') return { status: { label: 'No answer', tone: 'warning' }, detail: 'Your VM did not answer in time. Is it running? Run the check again.' };
-  if (check.outcome === null) return { status: { label: 'Pending', tone: 'info' }, detail: 'Waiting for your VM to run it.' };
-  if (check.outcome === 'ok') return { status: { label: 'OK', tone: 'success' }, detail: `Reached ${VENDOR_LABEL[check.vendor]}${check.latency_ms == null ? '' : ` in ${check.latency_ms.toLocaleString('en-US')} ms`}.` };
-  return { status: { label: 'Failed', tone: 'danger' }, detail: (check.code && CHECK_FAILURE[check.code]) ?? `The check failed (${check.code ?? 'no reason given'}).` };
+export function checkResult(check: Pick<StackProxyCheck, 'vendor' | 'state' | 'outcome' | 'code' | 'latency_ms'>, lang: Locale = 'en'): { status: Status; detail: string } {
+  const zh = lang === 'zh';
+  if (check.state === 'expired') return { status: { label: zh ? '无响应' : 'No answer', tone: 'warning' }, detail: zh ? '您的 VM 未按时响应。请确认它是否在运行，然后重新检查。' : 'Your VM did not answer in time. Is it running? Run the check again.' };
+  if (check.outcome === null) return { status: { label: zh ? '检查中' : 'Pending', tone: 'info' }, detail: zh ? '正在等待您的 VM 执行检查。' : 'Waiting for your VM to run it.' };
+  if (check.outcome === 'ok') return { status: { label: zh ? '正常' : 'OK', tone: 'success' }, detail: zh ? `已成功连通 ${VENDOR_LABEL[check.vendor]}${check.latency_ms == null ? '' : `（延迟 ${check.latency_ms.toLocaleString('en-US')} ms）`}。` : `Reached ${VENDOR_LABEL[check.vendor]}${check.latency_ms == null ? '' : ` in ${check.latency_ms.toLocaleString('en-US')} ms`}.` };
+  return { status: { label: zh ? '失败' : 'Failed', tone: 'danger' }, detail: (check.code && (zh ? CHECK_FAILURE_ZH[check.code] : CHECK_FAILURE[check.code])) ?? (zh ? `检查失败（${check.code ?? '未给出原因'}）。` : `The check failed (${check.code ?? 'no reason given'}).`) };
 }
 
 /** A limit's use: "120 of 500", or "120 · no limit" for a maximum of 0. */
-export const usedText = (used: number, max: number) => max === 0 ? `${used.toLocaleString('en-US')} · no limit` : `${used.toLocaleString('en-US')} of ${max.toLocaleString('en-US')}`;
+export const usedText = (used: number, max: number, lang: Locale = 'en') =>
+  max === 0 ? `${used.toLocaleString('en-US')} · ${lang === 'zh' ? '无限制' : 'no limit'}` : lang === 'zh' ? `${used.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}` : `${used.toLocaleString('en-US')} of ${max.toLocaleString('en-US')}`;
 
 // ---------------------------------------------------------------------------
 // Form values → request bodies. Each conversion throws an Error whose message the form shows.
 
 const ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const ID_RULE = '1 to 128 letters, digits and . _ : -';
-function checkId(value: string, what: string) {
-  if (!ID_PATTERN.test(value)) throw new Error(`${what}: use ${ID_RULE}.`);
+const ID_RULE_ZH = '1 到 128 个字符，支持字母、数字以及 . _ : -';
+function checkId(value: string, what: string, lang: Locale = 'en') {
+  if (!ID_PATTERN.test(value)) throw new Error(lang === 'zh' ? `${what}：请使用 ${ID_RULE_ZH}。` : `${what}: use ${ID_RULE}.`);
   return value;
 }
 /** A whole number typed in a field ('' is `empty`), from `min`. */
-function whole(text: string, what: string, { min = 0, max = Number.MAX_SAFE_INTEGER, empty }: { min?: number; max?: number; empty?: number } = {}) {
+function whole(text: string, what: string, { min = 0, max = Number.MAX_SAFE_INTEGER, empty, lang = 'en' }: { min?: number; max?: number; empty?: number; lang?: Locale } = {}) {
   const value = text.replace(/,/g, '').trim();
   if (value === '' && empty !== undefined) return empty;
+  if (lang === 'zh') {
+    const range = max <= 1_000_000 ? `（范围 ${min.toLocaleString('en-US')} 至 ${max.toLocaleString('en-US')}）` : min > 0 ? `（不小于 ${min}）` : '';
+    if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) throw new Error(`${what}必须是整数${range}。`);
+    return Number(value);
+  }
   // A bound far beyond any real value (a u32) is not worth naming.
   const range = max <= 1_000_000 ? ` from ${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}` : min > 0 ? ` from ${min}` : '';
   if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) throw new Error(`${what} is a whole number${range}.`);
@@ -531,16 +692,21 @@ export const accountBody = (a: StackAccount, change: Partial<AccountInput> = {})
   status: a.status, proxy_id: a.proxy_id, credential_version: a.credential_version, ...keptOf(a), ...change,
 });
 /** The account form's body; `windows` are the account's as stored (they are edited under Limits), and so is `kept`. */
-export function accountInput(form: AccountForm, windows: StackWindow[], kept: AccountKept = keptOf(undefined)): { id: string; input: AccountInput } {
-  const id = checkId(form.id.trim(), 'Account ID');
+export function accountInput(form: AccountForm, windows: StackWindow[], kept: AccountKept = keptOf(undefined), lang: Locale = 'en'): { id: string; input: AccountInput } {
+  const zh = lang === 'zh';
+  const id = checkId(form.id.trim(), zh ? '账户 ID' : 'Account ID', lang);
   const labels = labelList(form.labels);
-  if (!labels.every(label => ID_PATTERN.test(label)) || new Set(labels).size !== labels.length) throw new Error(`Labels: each is ${ID_RULE}, with no label twice.`);
+  if (!labels.every(label => ID_PATTERN.test(label)) || new Set(labels).size !== labels.length) {
+    throw new Error(zh ? `标签：每项需符合 ${ID_RULE_ZH}，且不能重复。` : `Labels: each is ${ID_RULE}, with no label twice.`);
+  }
   return {
     id,
     input: {
       vendor: form.vendor, labels, models: [...new Set(form.models)],
-      weight: whole(form.weight, 'Weight', { min: 1, max: 4_294_967_295 }), max_concurrency: whole(form.concurrency, 'Concurrency', { min: 1, max: 4_294_967_295 }),
-      windows, status: form.status, proxy_id: form.proxy || null, credential_version: whole(form.credentialVersion, 'Credential version', { empty: 0 }),
+      weight: whole(form.weight, zh ? '权重' : 'Weight', { min: 1, max: 4_294_967_295, lang }),
+      max_concurrency: whole(form.concurrency, zh ? '并发数' : 'Concurrency', { min: 1, max: 4_294_967_295, lang }),
+      windows, status: form.status, proxy_id: form.proxy || null,
+      credential_version: whole(form.credentialVersion, zh ? '凭据版本' : 'Credential version', { empty: 0, lang }),
       ...kept,
     },
   };
@@ -549,6 +715,9 @@ export function accountInput(form: AccountForm, windows: StackWindow[], kept: Ac
 export type WindowUnit = 'seconds' | 'minutes' | 'hours' | 'days';
 export const WINDOW_UNITS: readonly WindowUnit[] = ['minutes', 'hours', 'days', 'seconds'];
 const UNIT_SECONDS: Readonly<Record<WindowUnit, number>> = { seconds: 1, minutes: 60, hours: 3600, days: 86_400 };
+const WINDOW_UNIT_LABEL_ZH: Readonly<Record<WindowUnit, string>> = { seconds: '秒', minutes: '分钟', hours: '小时', days: '天' };
+export const windowUnitLabel = (unit: WindowUnit, lang: Locale = 'en') =>
+  lang === 'zh' ? WINDOW_UNIT_LABEL_ZH[unit] : unit.charAt(0).toUpperCase() + unit.slice(1);
 export type WindowForm = { length: string; unit: WindowUnit; requests: string; tokens: string };
 export const blankWindow: WindowForm = { length: '', unit: 'hours', requests: '', tokens: '' };
 export function windowForm(w: StackWindow): WindowForm {
@@ -558,14 +727,19 @@ export function windowForm(w: StackWindow): WindowForm {
 /** A typed window's length in seconds, or null while it is not a whole number. */
 export const windowSeconds = (form: Pick<WindowForm, 'length' | 'unit'>) => /^\d+$/.test(form.length.replace(/,/g, '').trim()) ? Number(form.length.replace(/,/g, '').trim()) * UNIT_SECONDS[form.unit] : null;
 /** The windows typed: lengths from 1 second to 7 days, each length once; a blank maximum is none (0). */
-export function windowsInput(forms: WindowForm[]): StackWindow[] {
+export function windowsInput(forms: WindowForm[], lang: Locale = 'en'): StackWindow[] {
+  const zh = lang === 'zh';
   const windows = forms.map((form, index) => {
-    const what = forms.length > 1 ? `Window ${index + 1}: ` : '';
-    const seconds = whole(form.length, `${what}Length`, { min: 1 }) * UNIT_SECONDS[form.unit];
-    if (seconds > WINDOW_MAX_SECONDS) throw new Error(`${what}A window is at most 7 days long.`);
-    return { seconds, max_requests: whole(form.requests, `${what}Max requests`, { empty: 0 }), max_tokens: whole(form.tokens, `${what}Max tokens`, { empty: 0 }) };
+    const what = forms.length > 1 ? (zh ? `窗口 ${index + 1}：` : `Window ${index + 1}: `) : '';
+    const seconds = whole(form.length, `${what}${zh ? '时长' : 'Length'}`, { min: 1, lang }) * UNIT_SECONDS[form.unit];
+    if (seconds > WINDOW_MAX_SECONDS) throw new Error(zh ? `${what}单个窗口最长不能超过 7 天。` : `${what}A window is at most 7 days long.`);
+    return {
+      seconds,
+      max_requests: whole(form.requests, `${what}${zh ? '最大请求数' : 'Max requests'}`, { empty: 0, lang }),
+      max_tokens: whole(form.tokens, `${what}${zh ? '最大 Token 数' : 'Max tokens'}`, { empty: 0, lang }),
+    };
   });
-  if (new Set(windows.map(w => w.seconds)).size !== windows.length) throw new Error('Two windows have the same length; give each window its own length.');
+  if (new Set(windows.map(w => w.seconds)).size !== windows.length) throw new Error(zh ? '存在两个相同长度的窗口；请为每个窗口设置不同的长度。' : 'Two windows have the same length; give each window its own length.');
   return windows;
 }
 
@@ -594,15 +768,16 @@ export function bulkSettingsInput(fields: {
   concurrency: string;
   setWindows: boolean;
   windows: WindowForm[];
-}): BulkSettingsBody {
+}, lang: Locale = 'en'): BulkSettingsBody {
+  const zh = lang === 'zh';
   const body: BulkSettingsBody = { account_ids: fields.accountIds };
   if (fields.setModels && fields.vendor) body.models = [...new Set(fields.offered.length ? fields.models : labelList(fields.modelsText))];
-  if (body.models && !body.models.length) throw new Error('Choose at least one model, or uncheck “Replace their upstream models”.');
-  if (fields.weight.trim()) body.weight = whole(fields.weight, 'Weight', { min: 1, max: 4_294_967_295 });
-  if (fields.concurrency.trim()) body.max_concurrency = whole(fields.concurrency, 'Concurrency', { min: 1, max: 4_294_967_295 });
-  if (fields.setWindows) body.windows = windowsInput(fields.windows);
+  if (body.models && !body.models.length) throw new Error(zh ? '请至少选择一个模型，或取消勾选“替换其上游模型”。' : 'Choose at least one model, or uncheck “Replace their upstream models”.');
+  if (fields.weight.trim()) body.weight = whole(fields.weight, zh ? '权重' : 'Weight', { min: 1, max: 4_294_967_295, lang });
+  if (fields.concurrency.trim()) body.max_concurrency = whole(fields.concurrency, zh ? '并发数' : 'Concurrency', { min: 1, max: 4_294_967_295, lang });
+  if (fields.setWindows) body.windows = windowsInput(fields.windows, lang);
   if (body.models === undefined && body.weight === undefined && body.max_concurrency === undefined && body.windows === undefined) {
-    throw new Error('Change at least one setting, or cancel.');
+    throw new Error(zh ? '请至少修改一项设置，或点击取消。' : 'Change at least one setting, or cancel.');
   }
   return body;
 }
@@ -611,26 +786,30 @@ export type ProxyInput = { type: ProxyType; host: string; port: number; credenti
 export type ProxyForm = { id: string; type: ProxyType; host: string; port: string; credentialVersion: string };
 export const blankProxy: ProxyForm = { id: '', type: 'socks5', host: '', port: '', credentialVersion: '0' };
 export const proxyForm = (p: StackProxy): ProxyForm => ({ id: p.proxy_id, type: p.type, host: p.host, port: String(p.port), credentialVersion: String(p.credential_version) });
-export function proxyInput(form: ProxyForm): { id: string; input: ProxyInput } {
-  const id = checkId(form.id.trim(), 'Proxy ID'), host = form.host.trim();
+export function proxyInput(form: ProxyForm, lang: Locale = 'en'): { id: string; input: ProxyInput } {
+  const zh = lang === 'zh';
+  const id = checkId(form.id.trim(), zh ? '代理 ID' : 'Proxy ID', lang), host = form.host.trim();
   // The sidecar's own rule (@gray/relay-connector isValidEgressHost) is the server's; this catches a pasted URL.
-  if (!host || /[\s/@[\]]/.test(host) || host.includes('://')) throw new Error('Host: a name or an IP address, without a scheme, user, port or path.');
-  return { id, input: { type: form.type, host, port: whole(form.port, 'Port', { min: 1, max: 65_535 }), credential_version: whole(form.credentialVersion, 'Credential version', { empty: 0 }) } };
+  if (!host || /[\s/@[\]]/.test(host) || host.includes('://')) throw new Error(zh ? '主机地址：请填写域名或 IP 地址，不要包含协议、用户名、端口或路径。' : 'Host: a name or an IP address, without a scheme, user, port or path.');
+  return { id, input: { type: form.type, host, port: whole(form.port, zh ? '端口' : 'Port', { min: 1, max: 65_535, lang }), credential_version: whole(form.credentialVersion, zh ? '凭据版本' : 'Credential version', { empty: 0, lang }) } };
 }
 
 export type AppendInput = { position: AppendPosition; text: string };
 export type AppendForm = { id: string; position: AppendPosition; text: string };
 export const blankAppend: AppendForm = { id: '', position: 'system_end', text: '' };
 export const appendForm = (a: StackAppend): AppendForm => ({ id: a.append_id, position: a.position, text: a.text });
-export function appendInput(form: AppendForm): { id: string; input: AppendInput } {
-  const id = checkId(form.id.trim(), 'Text ID');
-  if (form.text === '') throw new Error('Write the text to append.');
-  if (utf8Length(form.text) > APPEND_MAX_BYTES) throw new Error(`The text is ${utf8Length(form.text).toLocaleString('en-US')} bytes; the limit is ${APPEND_MAX_BYTES.toLocaleString('en-US')}.`);
+export function appendInput(form: AppendForm, lang: Locale = 'en'): { id: string; input: AppendInput } {
+  const zh = lang === 'zh';
+  const id = checkId(form.id.trim(), zh ? '文本 ID' : 'Text ID', lang);
+  if (form.text === '') throw new Error(zh ? '请填写要追加的文本内容。' : 'Write the text to append.');
+  if (utf8Length(form.text) > APPEND_MAX_BYTES) throw new Error(zh ? `当前文本大小为 ${utf8Length(form.text).toLocaleString('en-US')} 字节，已超过 ${APPEND_MAX_BYTES.toLocaleString('en-US')} 字节的上限。` : `The text is ${utf8Length(form.text).toLocaleString('en-US')} bytes; the limit is ${APPEND_MAX_BYTES.toLocaleString('en-US')}.`);
   return { id, input: { position: form.position, text: form.text } };
 }
 
 export type AppendsBy = 'relay' | 'gray';
 export const APPENDS_BY_LABEL: Record<AppendsBy, string> = { relay: 'Your software', gray: 'Gray, before your software' };
+const APPENDS_BY_LABEL_ZH: Record<AppendsBy, string> = { relay: '您的软件', gray: 'Gray（在您的软件处理之前）' };
+export const appendsByLabel = (by: AppendsBy, lang: Locale = 'en') => (lang === 'zh' ? APPENDS_BY_LABEL_ZH : APPENDS_BY_LABEL)[by];
 
 /** The relay's own record. The lane app ID, origin and KMS key are Gray's (set by Gray's operators), not in it. */
 export type RelayInput = { token_url: string | null; registry: string | null; image: string | null; settings: Record<string, unknown>; appends_by: AppendsBy; own_calls: OwnCalls };
@@ -659,28 +838,34 @@ export const relayForm = (r: StackRelay): RelayForm => ({
   ownCalls: { limits: ownCallForm(r.own_calls?.every_seconds.limits), models: ownCallForm(r.own_calls?.every_seconds.models) },
 });
 /** The form's cadences: null for Gray's default, 0 for off, else whole seconds within OWN_CALL_BOUNDS. */
-export function ownCallsInput(form: Record<OwnCallOp, OwnCallForm>): OwnCalls {
+export function ownCallsInput(form: Record<OwnCallOp, OwnCallForm>, lang: Locale = 'en'): OwnCalls {
+  const zh = lang === 'zh';
   const one = (op: OwnCallOp) => {
     const { mode, seconds } = form[op];
     if (mode === 'default') return null;
     if (mode === 'off') return 0;
     const { min, max } = OWN_CALL_BOUNDS[op], value = seconds.replace(/,/g, '').trim();
-    if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) throw new Error(`${OWN_CALL_LABEL[op]} every: a whole number of seconds from ${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}, or choose Off.`);
+    if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) {
+      throw new Error(zh
+        ? `${ownCallLabel(op, 'zh')}间隔：请填写 ${min.toLocaleString('en-US')} 至 ${max.toLocaleString('en-US')} 之间的整数秒，或选择关闭。`
+        : `${OWN_CALL_LABEL[op]} every: a whole number of seconds from ${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}, or choose Off.`);
+    }
     return Number(value);
   };
   return { every_seconds: { limits: one('limits'), models: one('models') } };
 }
 /** The relay's own record; blank fields are not named yet (null). The server holds the exact rules (@gray/control stack.ts). */
-export function relayInput(form: RelayForm): RelayInput {
+export function relayInput(form: RelayForm, lang: Locale = 'en'): RelayInput {
+  const zh = lang === 'zh';
   const token_url = optional(form.tokenUrl), registry = optional(form.registry), image = optional(form.image);
-  if (token_url !== null && !/^https:\/\/[^/?#\s]+\/?$/.test(token_url)) throw new Error('Pull-token service: an https origin such as https://tokens.example.com, without a path, or leave it empty to use the tunnel.');
-  if (registry !== null && /[/\s@]|:\/\//.test(registry)) throw new Error('Registry: a host name with an optional port, as docker login takes it, without a scheme or path.');
-  if (image !== null && !/@sha256:[0-9a-f]{64}$/.test(image)) throw new Error('Image: pin it by digest, <repository>@sha256:<64 hex digits>.');
+  if (token_url !== null && !/^https:\/\/[^/?#\s]+\/?$/.test(token_url)) throw new Error(zh ? '拉取令牌服务：请填写 https 源站（如 https://tokens.example.com），不要带路径；若使用隧道请留空。' : 'Pull-token service: an https origin such as https://tokens.example.com, without a path, or leave it empty to use the tunnel.');
+  if (registry !== null && /[/\s@]|:\/\//.test(registry)) throw new Error(zh ? '镜像仓库：请填写主机名（可带端口），格式与 docker login 相同，不要包含协议或路径。' : 'Registry: a host name with an optional port, as docker login takes it, without a scheme or path.');
+  if (image !== null && !/@sha256:[0-9a-f]{64}$/.test(image)) throw new Error(zh ? '镜像：必须按摘要固定，格式为 <repository>@sha256:<64位十六进制>。' : 'Image: pin it by digest, <repository>@sha256:<64 hex digits>.');
   let settings: unknown;
-  try { settings = JSON.parse(form.settings.trim() || '{}'); } catch { throw new Error('Settings: not valid JSON.'); }
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Settings: a JSON object, {…}.');
-  if (utf8Length(JSON.stringify(settings)) > SETTINGS_MAX_BYTES) throw new Error('Settings: at most 64 KiB.');
-  return { token_url, registry, image, settings: settings as Record<string, unknown>, appends_by: form.appendsBy, own_calls: ownCallsInput(form.ownCalls) };
+  try { settings = JSON.parse(form.settings.trim() || '{}'); } catch { throw new Error(zh ? '设置：不是有效的 JSON。' : 'Settings: not valid JSON.'); }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error(zh ? '设置：必须是一个 JSON 对象（{…}）。' : 'Settings: a JSON object, {…}.');
+  if (utf8Length(JSON.stringify(settings)) > SETTINGS_MAX_BYTES) throw new Error(zh ? '设置：大小不能超过 64 KiB。' : 'Settings: at most 64 KiB.');
+  return { token_url, registry, image, settings: settings as Record<string, unknown>, appends_by: form.appendsBy, own_calls: ownCallsInput(form.ownCalls, lang) };
 }
 
 // ---------------------------------------------------------------------------
@@ -706,6 +891,10 @@ export type UsageRange = '1h' | 'today' | 'yesterday' | '7d';
 export const USAGE_RANGES: readonly { value: UsageRange; label: string }[] = [
   { value: '1h', label: 'Last hour' }, { value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: '7d', label: 'Last 7 days' },
 ];
+const USAGE_RANGES_ZH: readonly { value: UsageRange; label: string }[] = [
+  { value: '1h', label: '最近 1 小时' }, { value: 'today', label: '今天' }, { value: 'yesterday', label: '昨天' }, { value: '7d', label: '最近 7 天' },
+];
+export const usageRanges = (lang: Locale = 'en') => (lang === 'zh' ? USAGE_RANGES_ZH : USAGE_RANGES);
 const HOUR = 3_600_000;
 /** The reader's midnight `back` days before the day holding `now`. */
 export function dayStart(now: number, back = 0) {
@@ -725,13 +914,14 @@ export type UsageSpan = {
   /** "vs previous hour", "vs yesterday at this time". */
   versus: string;
 };
-export function usageSpan(range: UsageRange, now: number): UsageSpan {
+export function usageSpan(range: UsageRange, now: number, lang: Locale = 'en'): UsageSpan {
   const today = dayStart(now), sinceMidnight = now - today;
+  const zh = lang === 'zh';
   switch (range) {
-    case '1h': return { from: now - HOUR, to: now, previous: { from: now - 2 * HOUR, to: now - HOUR }, bucket: null, partial: false, period: 'the last hour', versus: 'vs the hour before' };
-    case 'today': return { from: today, to: now, previous: { from: dayStart(now, 1), to: dayStart(now, 1) + sinceMidnight }, bucket: 'hour', partial: true, period: 'today so far', versus: 'vs yesterday at this time' };
-    case 'yesterday': return { from: dayStart(now, 1), to: today - 1, previous: { from: dayStart(now, 2), to: dayStart(now, 1) - 1 }, bucket: 'hour', partial: false, period: 'yesterday', versus: 'vs the day before' };
-    case '7d': return { from: dayStart(now, 6), to: now, previous: { from: dayStart(now, 13), to: dayStart(now, 7) + sinceMidnight }, bucket: 'day', partial: true, period: 'the last 7 days', versus: 'vs the 7 days before' };
+    case '1h': return { from: now - HOUR, to: now, previous: { from: now - 2 * HOUR, to: now - HOUR }, bucket: null, partial: false, period: zh ? '最近 1 小时' : 'the last hour', versus: zh ? '较前 1 小时' : 'vs the hour before' };
+    case 'today': return { from: today, to: now, previous: { from: dayStart(now, 1), to: dayStart(now, 1) + sinceMidnight }, bucket: 'hour', partial: true, period: zh ? '今日至今' : 'today so far', versus: zh ? '较昨日同时段' : 'vs yesterday at this time' };
+    case 'yesterday': return { from: dayStart(now, 1), to: today - 1, previous: { from: dayStart(now, 2), to: dayStart(now, 1) - 1 }, bucket: 'hour', partial: false, period: zh ? '昨日' : 'yesterday', versus: zh ? '较前一日' : 'vs the day before' };
+    case '7d': return { from: dayStart(now, 6), to: now, previous: { from: dayStart(now, 13), to: dayStart(now, 7) + sinceMidnight }, bucket: 'day', partial: true, period: zh ? '最近 7 天' : 'the last 7 days', versus: zh ? '较前 7 天' : 'vs the 7 days before' };
   }
 }
 /** The usage read of `[from, to]`, by hour with `bucket`. The server counts the minute that holds `to`, so a whole day
@@ -744,8 +934,7 @@ export const usageDays = (now: number) => Array.from({ length: 7 }, (_, index) =
 export const coversSpan = (usage: StackUsage, from: number) => usage.from_ms <= from - (from % 60_000);
 /** The reader's time zone as charts and ranges name it: "GMT+8". */
 export function timeZoneLabel(now: number) {
-  const offset = new Intl.DateTimeFormat('en-US', { timeZoneName: 'shortOffset' }).formatToParts(new Date(now)).find(part => part.type === 'timeZoneName')?.value;
-  return !offset ? 'local time' : offset === 'GMT' || offset === 'GMT+0' ? 'UTC' : offset;
+  return formatZoneOffset(now);
 }
 
 export type UsageTotals = { requests: number; completed: number; input: number; output: number; cacheRead: number; cacheWrite: number; durationMs: number | null };
@@ -851,10 +1040,16 @@ export const accountsSplitFrom = (income: StackIncome): number | null | undefine
 // gray-assistant
 
 /** Names in a sentence: "a", "a and b", "a, b and c". */
-export const listText = (names: readonly string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+export const listText = (names: readonly string[], lang: Locale = 'en') =>
+  names.length < 2 ? names.join('') : lang === 'zh' ? names.join('、') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 /** What the commands need from Gray (the lane instance's values) and does not have yet, by name. */
-export function missingInstance(relay: Pick<StackRelay, 'app_id' | 'lane_origin' | 'kms_ca_pubkey'>): string[] {
-  return [[relay.lane_origin, 'lane origin'], [relay.app_id, 'app ID'], [relay.kms_ca_pubkey, 'KMS CA key']].filter(([value]) => value === null).map(([, name]) => name as string);
+export function missingInstance(relay: Pick<StackRelay, 'app_id' | 'lane_origin' | 'kms_ca_pubkey'>, lang: Locale = 'en'): string[] {
+  const zh = lang === 'zh';
+  return [
+    [relay.lane_origin, zh ? '通道源站' : 'lane origin'],
+    [relay.app_id, zh ? 'App ID' : 'app ID'],
+    [relay.kms_ca_pubkey, zh ? 'KMS CA 公钥' : 'KMS CA key'],
+  ].filter(([value]) => value === null).map(([, name]) => name as string);
 }
 /** The token types a vendor's accounts take: an API key for OpenAI and the OpenAI-compatible vendors, an OAuth access token for ChatGPT Codex, either for Anthropic. */
 const TOKEN_TYPE: Readonly<Record<StackVendor, string>> = { anthropic: '<api_key|oauth_access_token>', openai: 'api_key', chatgpt_codex: 'oauth_access_token', ...compatibleRows(() => 'api_key') };
@@ -884,12 +1079,21 @@ export function pushTokenCommands({ relayId, accountId, vendor, laneOrigin, appI
 
 /** A restart request's reason and status in the panel's words, with each status's badge tone. */
 export const RESTART_REASONS: Record<StackRestartRequest['reason'], string> = { rollout: 'Rollout', rollback: 'Rollback', restart: 'Restart' };
+const RESTART_REASONS_ZH: Record<StackRestartRequest['reason'], string> = { rollout: '滚动发布', rollback: '回滚', restart: '重启' };
+export const restartReasonLabel = (reason: StackRestartRequest['reason'], lang: Locale = 'en') => (lang === 'zh' ? RESTART_REASONS_ZH : RESTART_REASONS)[reason];
 export const RESTART_STATUSES: Record<StackRestartRequest['status'], { label: string; tone: 'info' | 'success' | 'danger' | 'neutral' }> = {
   pending: { label: 'Waiting for Gray', tone: 'info' },
   done: { label: 'Restarted', tone: 'success' },
   failed: { label: 'Failed', tone: 'danger' },
   superseded: { label: 'Superseded', tone: 'neutral' },
 };
+const RESTART_STATUSES_ZH: Record<StackRestartRequest['status'], { label: string; tone: 'info' | 'success' | 'danger' | 'neutral' }> = {
+  pending: { label: '等待 Gray 处理', tone: 'info' },
+  done: { label: '已重启', tone: 'success' },
+  failed: { label: '失败', tone: 'danger' },
+  superseded: { label: '已被替代', tone: 'neutral' },
+};
+export const restartStatus = (status: StackRestartRequest['status'], lang: Locale = 'en') => (lang === 'zh' ? RESTART_STATUSES_ZH : RESTART_STATUSES)[status];
 
 /**
  * The image the VM runs, from its latest report (S55): `none` before any report, `unreported` from a lane that does not
@@ -906,10 +1110,11 @@ export function runningImage(health: StackVmHealth | null | undefined, registere
 }
 
 /** Human-readable summary of a route's accepted_clients policy for the Models table. */
-export function acceptedClientsSummary(accepted: readonly string[] | null | undefined, labels: ReadonlyMap<string, string>): string {
-  if (!accepted || accepted.length === 0) return 'All clients';
+export function acceptedClientsSummary(accepted: readonly string[] | null | undefined, labels: ReadonlyMap<string, string>, lang: Locale = 'en'): string {
+  if (!accepted || accepted.length === 0) return lang === 'zh' ? '所有客户端' : 'All clients';
   const names = accepted.map(id => labels.get(id) ?? id);
-  return names.length <= 2 ? names.join(', ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+  const sep = lang === 'zh' ? '、' : ', ';
+  return names.length <= 2 ? names.join(sep) : `${names.slice(0, 2).join(sep)} +${names.length - 2}`;
 }
 
 /** Canonicalizes a MultiSelectField selection to the API's accepted_clients payload (empty -> null). */

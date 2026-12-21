@@ -37,6 +37,53 @@ export function resolveMoneyInputParts<P = string, S = string>({
   return { prefix, suffix: resolvedSuffix };
 }
 
+/** Explicit selection mode for `PresetAmountField`: a named preset or custom input. */
+export type AmountPresetMode =
+  | { readonly kind: 'preset'; readonly preset: number }
+  | { readonly kind: 'custom' };
+
+const PLAIN_DECIMAL_RE = /^(\d+)(?:\.(\d+))?$/;
+
+/**
+ * Matches a plain non-negative amount string (`"25"`, `"25.0"`, `"25.00"`) against whole-unit `presets` without
+ * floating-point drift. Incomplete or non-matching strings (`""`, `"25."`, `"25.50"`, `"5"`) return `null`.
+ */
+export function matchAmountPreset(raw: string, presets: readonly number[]): number | null {
+  const trimmed = raw.trim();
+  const match = PLAIN_DECIMAL_RE.exec(trimmed);
+  if (!match) return null;
+  const [, wholePart, fracPart] = match;
+  if (fracPart !== undefined && /[1-9]/.test(fracPart)) return null;
+  const whole = Number(wholePart);
+  if (!Number.isSafeInteger(whole)) return null;
+  return presets.find(preset => preset === whole) ?? null;
+}
+
+/**
+ * Resolves the active segment mode for `PresetAmountField`.
+ * Explicit `customSelected` always keeps `{ kind: 'custom' }` (so clicking Custom immediately highlights Custom
+ * before the user edits the input, and typing `"50"` on the way to `"500"` never jumps back to `$50`).
+ */
+export function resolveAmountPresetMode(
+  amount: string,
+  presets: readonly number[],
+  customSelected: boolean,
+): AmountPresetMode {
+  if (customSelected) return { kind: 'custom' };
+  const matched = matchAmountPreset(amount, presets);
+  return matched !== null ? { kind: 'preset', preset: matched } : { kind: 'custom' };
+}
+
+/** Maps an `AmountPresetMode` to the `SegmentedControl` value (`"25"` or `"custom"`). */
+export function amountPresetSegmentValue(mode: AmountPresetMode): string {
+  return mode.kind === 'preset' ? String(mode.preset) : 'custom';
+}
+
+/** Formats a whole-unit preset amount for the input field (`25` -> `"25.00"`). */
+export function formatPresetAmount(preset: number): string {
+  return `${preset}.00`;
+}
+
 export type UsageMeterTone = 'accent' | 'strong' | 'danger';
 
 export type UsageMeterInput = {

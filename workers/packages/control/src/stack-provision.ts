@@ -19,6 +19,7 @@ import {
   RELAY_RELEASE_NOTICE_KINDS,
   RELEASE_MOVE_BLOCKS,
   TOKEN_SERVICE_CODES,
+  WATCH_END_DETAILS,
   VM_APPROVED_FIX,
   VM_APPROVED_TITLE,
   VM_RECLAIMED_FIX,
@@ -39,6 +40,7 @@ import {
   type ProvisionOpState,
   type RelayAlertKind,
   type TokenServiceCode,
+  type WatchEndDetail,
 } from "./stack-provision-words.ts";
 
 /**
@@ -74,6 +76,7 @@ export {
   RELAY_RELEASE_NOTICE_KINDS,
   RELEASE_MOVE_BLOCKS,
   TOKEN_SERVICE_CODES,
+  WATCH_END_DETAILS,
   VM_APPROVED_FIX,
   VM_APPROVED_TITLE,
   VM_RECLAIMED_FIX,
@@ -94,9 +97,11 @@ export {
   type ProvisionOpState,
   type RelayAlertKind,
   type TokenServiceCode,
+  type WatchEndDetail,
 };
 export {
   ALL_PROVISION_STEPS,
+  DEPLOYMENT_BILLING_STATUSES,
   PHASE2_DEPLOY_STEPS,
   PHASE2_ROLLOUT_STEPS,
   PHASE2_UPGRADE_STEPS,
@@ -105,7 +110,10 @@ export {
   provisionStepsCounted,
   provisionStepsOf,
   RETIRED_PROVISION_STEP_WORDS,
+  VM_BILLING_STATUSES,
+  type DeploymentBillingStatus,
   type ProvisionStep,
+  type VmBillingStatus,
 } from "./stack-provision-words.ts";
 
 // ------------------------------------------------------------------------------------------------- operations (P5)
@@ -1047,6 +1055,9 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
  */
 export type PhalaErrorDetail = `phala_err_${string}`;
 export const PHALA_ERROR_DETAIL = /^phala_err_\d{2}_\d{3}$/;
+
+/** A failed operation's detail (`failure_detail`, 0037): a token service's code, Phala's error code, or how a watch ended. */
+export type ProvisionFailureDetail = TokenServiceCode | "other" | PhalaErrorDetail | WatchEndDetail;
 export function phalaErrorDetailOf(text: string): PhalaErrorDetail | null {
   const m = /\bERR-(\d{2})-(\d{3})\b/.exec(text);
   return m === null ? null : `phala_err_${m[1]}_${m[2]}`;
@@ -1070,6 +1081,39 @@ export function phalaRefusedWords(detail: string | null): FailureWords {
   const code = detail.slice("phala_".length).toUpperCase().replaceAll("_", "-");
   return { ...base, fix: `Phala answered ${code}. ${base.fix}` };
 }
+
+/**
+ * Whether an operation failure is attributed to Gray's side (`side === "gray"` in the canonical
+ * failure word tables: `gray_platform`, `gray_registry`, Gray-side `token_refused` codes,
+ * `phala_refused`, `phala_unavailable`, `kms_*`, `dns_failed`, `internal`, etc.). Customer-caused
+ * classes (`relay_image`, `relay_registry`, `token_service`, relay-side `token_refused`, `timeout`,
+ * `approval_refused`, `release_not_effective`, etc.) return `false`.
+ */
+export function isGraySideFailure(
+  failure: { readonly code: string; readonly class: BootFailureClass | string | null; readonly detail?: string | null } | null,
+): boolean {
+  if (failure === null) return false;
+  if (failure.code === "boot_failed" && failure.class !== null && (BOOT_FAILURE_CLASSES as readonly string[]).includes(failure.class)) {
+    const own =
+      failure.class === "token_refused" && failure.detail != null && (TOKEN_SERVICE_CODES as readonly string[]).includes(failure.detail)
+        ? TOKEN_SERVICE_CODE_WORDS[failure.detail as TokenServiceCode]
+        : null;
+    if (own !== null) return own.side === "gray";
+    return BOOT_FAILURE_WORDS[failure.class as BootFailureClass].side === "gray";
+  }
+  if (failure.code === "phala_refused") return phalaRefusedWords(failure.detail ?? null).side === "gray";
+  return (STEP_FAILURE_WORDS[failure.code] ?? STEP_FAILURE_WORDS.internal!).side === "gray";
+}
+
+/** Boot failure classes that are always customer-side regardless of detail (derived from `BOOT_FAILURE_WORDS`). */
+export const NON_GRAY_BOOT_FAILURE_CLASSES: readonly BootFailureClass[] = BOOT_FAILURE_CLASSES.filter(
+  (c) => c !== "token_refused" && BOOT_FAILURE_WORDS[c].side !== "gray",
+);
+
+/** Non-boot step failure codes that are always customer-side (derived from `STEP_FAILURE_WORDS`). */
+export const NON_GRAY_STEP_FAILURE_CODES: readonly string[] = Object.entries(STEP_FAILURE_WORDS)
+  .filter(([code, words]) => code !== "boot_failed" && code !== "phala_refused" && words.side !== "gray")
+  .map(([code]) => code);
 
 // ------------------------------------------------------------------------------------------------- containers (P8)
 
@@ -1152,6 +1196,12 @@ export const RELAY_ALERT_WORDS: Readonly<Record<RelayAlertKind, { readonly title
   account_health: { title: "Accounts in your deployment need attention", resolved: "Your accounts are healthy again" },
   lease_expiring: { title: "Your VM's credential lease hasn't been renewed", resolved: "gray-assistant renewed your VM's credential lease" },
   relay_failing: { title: "Most requests to your deployment are failing", resolved: "Requests to your deployment are completing again" },
+  // One per relay (key `connection_resets`): opens when the first account holds the connection reset warning, resolves
+  // when none does; accounts joining or leaving while it is open change its detail without a message.
+  account_connection_resets: { title: "Connections to the vendor are being reset on accounts in your deployment", resolved: "Connection resets on your deployment's accounts are below the warning again" },
+  // One per saturated model (key `model:<model>`): opens after 10 minutes of sustained pacing/429 saturation or
+  // low active account availability (< 20% serving), with a 6-hour per-model notification cooldown and a recovery notice.
+  capacity_saturated: { title: "Capacity for a model in your deployment is saturated", resolved: "Capacity for a model in your deployment has recovered" },
   relay_ejected: { title: "Gray took your deployment out of routing", resolved: "Gray put your deployment back into routing" },
   relay_violation: { title: "Gray found your software changing a request or an answer", resolved: "Gray closed its report of a change by your software" },
   // Told once, when the operators' delete of the VM ends; never resolved, `resolved` is not sent.
@@ -1485,12 +1535,13 @@ export interface ProvisionerStoreRpc {
   bootEvents(input: { readonly opId: string; readonly bootId: string; readonly events: readonly BootEventRow[] }): Promise<number>;
   /**
    * The operation's end. A failure's `detail` (S58) is the relay token service's code of a boot it refused (class
-   * `token_refused`: one of TOKEN_SERVICE_CODES or `other`), else null; the console keeps it as `failure_detail` (0037).
+   * `token_refused`: one of TOKEN_SERVICE_CODES or `other`), Phala's error code of a request it refused, or how the watch
+   * ended a boot with no failure line (WATCH_END_DETAILS), else null; the console keeps it as `failure_detail` (0037).
    */
   finish(input: {
     readonly opId: string;
     readonly outcome: "succeeded" | "failed";
-    readonly failure: { readonly code: string; readonly class: BootFailureClass | null; readonly step: string | null; readonly detail: TokenServiceCode | "other" | PhalaErrorDetail | null } | null;
+    readonly failure: { readonly code: string; readonly class: BootFailureClass | null; readonly step: string | null; readonly detail: ProvisionFailureDetail | null } | null;
   }): Promise<void>;
   watched(): Promise<
     readonly {
@@ -1504,6 +1555,12 @@ export interface ProvisionerStoreRpc {
       readonly unownedIncomplete?: boolean;
     }[]
   >;
+  /**
+   * The failed deployments that may have left a CVM at Phala no record names (Audit 1 F-06d): an app recorded, no CVM
+   * recorded, and the deployment `failed` (so no operation queued or running). The minute pass lists each app's CVMs and pages operations
+   * (`lane_stack_vm_orphan_cvm`) for one Phala still runs.
+   */
+  orphanApps(): Promise<readonly { readonly relayId: string; readonly workspaceId: string; readonly appId: string }[]>;
   /**
    * Records boot events observed for a reboot no provisioner operation started (direct Phala restart or host reboot).
    * Optional so a newer provisioner degrades cleanly against an older console.
@@ -1527,6 +1584,28 @@ export interface ProvisionerStoreRpc {
    */
   queueReleaseMoves(input: { readonly limit: number }): Promise<{ readonly queued: readonly string[] }>;
   containers(input: { readonly relayId: string; readonly online: boolean; readonly containers: unknown }): Promise<{ readonly crashLoop: readonly string[] }>;
+  /**
+   * The minute pass's read of a running operation whose Workflow ended without writing its end (gray-provisioner
+   * src/pass.ts `removeOrphanReplica`): the operation's kind, its deployment's three instances and keys, and which
+   * operation started the usage row of the recorded new instance. Null once the operation is not running. Optional so a
+   * newer provisioner degrades cleanly against an older console (no read, nothing removed).
+   */
+  replicaRecord?(input: { readonly opId: string }): Promise<ReplicaRecord | null>;
+}
+
+/** What `replicaRecord` answers: the console's own records, read in one transaction. */
+export interface ReplicaRecord {
+  readonly kind: ProvisionKind;
+  readonly relayId: string;
+  readonly appId: string | null;
+  readonly cvmId: string | null;
+  readonly laneKeyId: string | null;
+  readonly retiringCvmId: string | null;
+  readonly retiringLaneKeyId: string | null;
+  readonly nextCvmId: string | null;
+  readonly nextLaneKeyId: string | null;
+  /** The `op_id` of the usage row (lane_stack_vm_usage) of the app's `nextCvmId`, null when there is none. */
+  readonly nextUsageOpId: string | null;
 }
 
 // ------------------------------------------------------------------------------------------------- Gray's relayer (phase 2, P5a-3)

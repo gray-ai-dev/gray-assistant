@@ -163,6 +163,11 @@ export async function signedStackRestartRequest(request: StackRestartRequest, se
 
 /** The most of the console's answer read; a longer body fails the post as a network error does. */
 const STACK_ANSWER_MAX_BYTES = 1024 * 1024;
+/**
+ * How long one POST to the console waits for its answer. The relay page's panel read waits through it, so the page's
+ * own read deadline (frontend/src/relay-ui/api.ts READ_TIMEOUT_MS) stays above it (test/stack-post-timeout.test.ts).
+ */
+export const STACK_POST_TIMEOUT_MS = 20_000;
 
 export const defaultPost: StackPost = async (url, body) => {
   const response = await fetch(url, {
@@ -170,7 +175,7 @@ export const defaultPost: StackPost = async (url, body) => {
     headers: { "content-type": "application/json", "user-agent": "gray-assistant" },
     body,
     redirect: "error",
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(STACK_POST_TIMEOUT_MS),
   });
   return { status: response.status, text: await readCappedText(response, STACK_ANSWER_MAX_BYTES) };
 };

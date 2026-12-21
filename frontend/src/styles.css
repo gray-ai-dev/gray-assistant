@@ -20,9 +20,13 @@
   /* A page's one-line description, and a card's title (empty states, option cards, small stats). */
   --text-lead: .875rem;
   --text-card: 1.125rem;
+  /* A document's section headings (Docs Quickstart: 36px, 24px on phones) and a pager card's title (20px). */
+  --text-document-section: 2.25rem;
+  --text-document-section-compact: 1.5rem;
+  --text-pager-title: 1.25rem;
   --leading-page: 1.2;
   --tracking-page: -0.02em;
-  --page-header-gap: 32px;
+  --page-header-gap: 20px;
   --text-control: .875rem;
   /* Compact (size="sm") buttons and segmented controls: 13px in the console, the 14px control size elsewhere. */
   --text-control-sm: .875rem;
@@ -119,8 +123,8 @@
   --badge-warning-fg: #523b00;
   --badge-danger-bg: #f9dfd6;
   --badge-danger-fg: #9f2902;
-  --badge-info-bg: #dde3e2;
-  --badge-info-fg: #1a1f1e;
+  --badge-info-bg: #dceaf7;
+  --badge-info-fg: #0f4c81;
   --badge-accent-bg: #ffe045;
   --badge-accent-fg: #1a1f1e;
   /* Chart series: ink, then two cyan-grays; status tones for outcomes. A bar at rest is --chart-bar (one under
@@ -130,6 +134,15 @@
   --chart-3: #b8bdbc;
   --chart-bar: #5d6463;
   --chart-grid: #dde0df;
+  /* Categorical multi-series palette (colorblind-safe, >= 3:1 WCAG 1.4.11 on all console cards). */
+  --chart-series-1: #0066b3;
+  --chart-series-2: #c45100;
+  --chart-series-3: #117a5c;
+  --chart-series-4: #8e3a80;
+  --chart-series-5: #8a6200;
+  --chart-series-6: #0e7490;
+  --chart-series-7: #b83254;
+  --chart-series-8: #4b5563;
   /* The brand's data-visualisation palette (Gray Brand Guideline, Data visualization): seven olive and seven neutral
      tones, for charts and graphs only, never for the interface around them. */
   --viz-olive-1: #70681c;
@@ -233,8 +246,8 @@
   --badge-warning-fg: #fde28a;
   --badge-danger-bg: rgb(254 111 67 / 20%);
   --badge-danger-fg: #ffc8b8;
-  --badge-info-bg: #343c3b;
-  --badge-info-fg: #f2f4f3;
+  --badge-info-bg: rgb(96 176 244 / 20%);
+  --badge-info-fg: #b0d8fc;
   --badge-accent-bg: #ffe045;
   --badge-accent-fg: #1a1f1e;
   --chart-1: #ebeeed;
@@ -242,6 +255,14 @@
   --chart-3: #555c5b;
   --chart-bar: #a3aaa8;
   --chart-grid: #2d3332;
+  --chart-series-1: #66b8ff;
+  --chart-series-2: #ff9e57;
+  --chart-series-3: #4fd1a5;
+  --chart-series-4: #e091d8;
+  --chart-series-5: #f7cc5c;
+  --chart-series-6: #5ad4e8;
+  --chart-series-7: #ff87a2;
+  --chart-series-8: #c4cbca;
   --status-ok: #4ec07d;
   --status-warn: #e3b247;
   --status-bad: #ef6e61;
@@ -289,9 +310,9 @@
   --nav-surface-hover: rgb(255 255 255 / 18%);
   --nav-surface-active: rgb(255 255 255 / 34%);
   --nav-surface-border: transparent;
-  /* Translucent ink tints so neutral/info pills read crisply on both opaque cards (#e3e5e4) and the frosted frame. */
+  /* Translucent ink tint so neutral pills read crisply on both opaque cards (#e3e5e4) and the frosted frame; semantic
+     tones (info, success, warning, danger) keep their distinct soft tints from :root. */
   --badge-neutral-bg: rgb(26 31 30 / 8%);
-  --badge-info-bg: rgb(26 31 30 / 10%);
   --chart-grid: rgb(14 14 14 / 6%);
   /* Quieter than a card: unselected tiles, empty plots. */
   --surface-quiet: rgb(255 255 255 / 30%);
@@ -302,7 +323,7 @@
   --leading-page: 1.14;
   --tracking-page: -0.025em;
   --weight-title: 450;
-  --page-header-gap: 48px;
+  --page-header-gap: 24px;
   --text-lead: 1.25rem;
   --text-section: 1.5rem;
   --text-body: 1rem;
@@ -322,6 +343,7 @@
      black line under every field). The pointer brings a light edge; focus, an error and an open list draw all four
      sides. Below the 3:1 of WCAG 1.4.11 at rest, the trade-off the design team made for its Toggle (DESIGN.md). */
   --field-edge: transparent;
+  --field-side-hover: color-mix(in srgb, var(--control-border) 55%, transparent);
   --field-edge-hover: color-mix(in srgb, var(--control-border) 55%, transparent);
   /* Field corner radius (4px): at 6px the bottom edge visibly bent up into the
      corners. */
@@ -342,15 +364,22 @@
   --control-hover: var(--surface-hover);
 }
 /* A field on a card. The light card (#f5f6f5) is nearly the field's own fill, so the fill alone vanished there
-   (1.06:1). On a card a field takes the design team's baseline, as their Field draws it (inset 0 -1px 0 #8a8e8d,
-   #a7aaaa in dark); on the frame it stays a fill alone (owner, 2026-12-08). surface-contrast.test.mjs holds the
-   baseline to 3:1 against the field. */
+   (1.06:1), while a dark bottom-only edge read as a black line under every field (owner, 2026-12-08 & 2026-12-16).
+   On a card every field draws a symmetric hairline on all four sides (1px) that separates cleanly from both
+   --surface and --surface-panel in light and dark themes; hover strengthens all four sides uniformly, and focus
+   keeps the 2px --focus-color edge (>= 3:1). On the frame a field stays a fill alone. surface-contrast.test.mjs
+   enforces symmetric resting and hover edges on cards. */
 .ui-shell :where(.ui-panel, .ui-settings, .ui-chart-card, .ui-option-card) {
-  --field-edge: #8a8e8d;
-  --field-edge-hover: var(--text-secondary);
+  --field-side: rgb(26 31 30 / 16%);
+  --field-edge: rgb(26 31 30 / 16%);
+  --field-side-hover: rgb(26 31 30 / 34%);
+  --field-edge-hover: rgb(26 31 30 / 34%);
 }
 :root[data-theme="dark"] .ui-shell :where(.ui-panel, .ui-settings, .ui-chart-card, .ui-option-card) {
-  --field-edge: #a7aaaa;
+  --field-side: rgb(255 255 255 / 16%);
+  --field-edge: rgb(255 255 255 / 16%);
+  --field-side-hover: rgb(255 255 255 / 34%);
+  --field-edge-hover: rgb(255 255 255 / 34%);
 }
 :root[data-theme="dark"] :where(.ui-shell, .ui-dialog, .ui-drawer) {
   /* Darker than the card, so the edge and the placeholder keep their contrast on the lightest card. */
@@ -366,6 +395,7 @@
 :root[data-app="gray-client"] :where(.ui-dialog, .ui-drawer) {
   --field-side: initial;
   --field-edge: initial;
+  --field-side-hover: initial;
   --field-edge-hover: initial;
   --radius-field: initial;
   --control-bg: #ffffff;
@@ -425,14 +455,15 @@
   --nav-surface-border: transparent;
   /* Opaque tints: alpha tints over these lighter cards fell under 4.5:1. */
   --badge-neutral-bg: #3a3f3e;
-  --badge-info-bg: #353b3a;
+  --badge-info-bg: #294356;
   --badge-success-bg: #2f4a35;
   --badge-warning-bg: #4a4329;
   --badge-danger-bg: #553a33;
   --chart-grid: rgb(255 255 255 / 7%);
   --surface-quiet: rgb(0 0 0 / 22%);
 }
-@media (max-width: 600px) {
+/* 44px controls on a narrow screen and wherever the pointer is a finger (a tablet, a wide phone in landscape). */
+@media (max-width: 600px), (pointer: coarse) {
   :root { --control-height: 44px; --control-height-sm: 44px; }
 }
 @layer base {
@@ -458,14 +489,36 @@ select {
 button,
 a,
 [role="button"],
+[role="tab"],
+[role="option"],
+[role="menuitem"],
+[role="menuitemcheckbox"],
+[role="menuitemradio"],
+[role="switch"],
+[role="checkbox"],
+[role="radio"],
+label,
+input,
+select,
 summary {
   touch-action: manipulation;
 }
 button,
 a,
+[role="button"],
+[role="tab"],
+[role="option"],
+[role="menuitem"],
+[role="menuitemcheckbox"],
+[role="menuitemradio"],
+[role="switch"],
+[role="checkbox"],
+[role="radio"],
+label,
 input,
 select,
-textarea {
+textarea,
+summary {
   -webkit-tap-highlight-color: transparent;
 }
 button,
@@ -641,10 +694,11 @@ select {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
-/* The logo (components/Brand.tsx): a square 2 · 2 · 2 mark (--brand-height) and the drawn name
-   (--brand-height × 1.0658, shifted +1.42% to keep Lockup.svg's baseline with full g/y descenders inside the box),
-   spaced --brand-height × 37.402 / 100 apart as in the design file. In the base layer, so the shell's placements
-   (shell.css, layer ui) size it. */
+/* The logo (components/Brand.tsx): the 2 · 2 · 2 mark (--brand-height wide) and the drawn name, both in Lockup.svg's
+   106.58-unit vertical frame and so both --brand-height × 1.0658 tall (a mark shown alone keeps its square box), spaced --brand-height × 37.402 / 100 apart as
+   in the design file. The two heights must stay equal and neither box may be shifted: equal boxes take the same flex
+   offset and round to the same device pixel, which is what keeps the mark's top flush with the name's. In the base
+   layer, so the shell's placements (shell.css, layer ui) size it. */
 @layer base {
 .brand {
   --brand-height: 26px;
@@ -662,7 +716,7 @@ select {
   display: block;
   flex-shrink: 0;
   width: var(--brand-height, 24px);
-  height: var(--brand-height, 24px);
+  height: calc(var(--brand-height, 24px) * 1.0658);
 }
 .brand-wordmark {
   display: block;
@@ -670,7 +724,10 @@ select {
   width: auto;
   height: calc(var(--brand-height, 24px) * 1.0658);
   aspect-ratio: 283.196 / 106.58;
-  translate: 0 calc(var(--brand-height, 24px) * .0142);
+}
+/* The mark on its own (the collapsed rail): its square box, so its edges fall on whole pixels. */
+.brand-mark--standalone {
+  height: var(--brand-height, 24px);
 }
 }
 /* The product pages (OverflowNav): the row takes the room the brand and the account controls leave, and links that
@@ -923,6 +980,8 @@ select {
 }
 #main {
   min-height: calc(100vh - 121px);
+  /* The visible height on a phone, without the area under the browser's bars. */
+  min-height: calc(100dvh - 121px);
 }
 @layer base {
 fieldset {

@@ -37,7 +37,7 @@ const cents = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'USD'
 // Three significant digits, trailing zeros kept, so amounts in one list read to the same precision ($0.0340 beside $0.0374).
 const small = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'USD', minimumSignificantDigits: 3, maximumSignificantDigits: 3 });
 const shortUsd = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'USD', notation: 'compact', maximumSignificantDigits: 3 });
-// An axis' round steps under a dollar, with no trailing zeros: "$0.025", "$0.05", "$0.075".
+// An axis' round steps under a dollar: at least two decimal places (cents), keeping sub-cent precision without trailing zeros.
 const tick = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'USD', maximumSignificantDigits: 3 });
 /** Microdollars in a summary: "$1,234.56", "$12.3K" from $10,000, and three significant digits under a dollar
  *  ("$0.0868", "$0.0340"), so small spend still shows. Billing records keep their exact amounts elsewhere. */
@@ -47,9 +47,15 @@ export function formatMoneyShort(micro: number) {
   return Math.abs(value) >= 10_000 ? shortUsd.format(value) : Math.abs(value) >= 1 ? cents.format(value) : small.format(value);
 }
 
-/** Microdollars on a chart's value axis: as `formatMoneyShort`, but a step under a dollar drops its trailing zeros
- *  ("$0.025", "$0.05"), since the steps are round and a column of "$0.0500" reads as noise. */
+/** Microdollars on a chart's value axis: as `formatMoneyShort`, keeping consistent cent precision on steps under a
+ *  dollar ("$0.00", "$0.05", "$0.10", "$0.15") while preserving sub-cent steps ("$0.025", "$0.075") without extra
+ *  trailing zeros. */
 export function formatMoneyTick(micro: number) {
   const value = micro / 1_000_000;
-  return value !== 0 && Math.abs(value) < 1 ? tick.format(value) : formatMoneyShort(micro);
+  if (value === 0 || !Number.isFinite(value) || Math.abs(value) >= 1) return formatMoneyShort(micro);
+  const formatted = tick.format(value);
+  const dot = formatted.indexOf('.');
+  if (dot === -1) return `${formatted}.00`;
+  const fractionDigits = formatted.length - dot - 1;
+  return fractionDigits < 2 ? `${formatted}${'0'.repeat(2 - fractionDigits)}` : formatted;
 }

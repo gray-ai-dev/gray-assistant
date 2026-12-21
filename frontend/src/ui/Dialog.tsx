@@ -3,7 +3,8 @@ import { Dialog as BaseDialog } from '@cloudflare/kumo/primitives/dialog';
 import { X } from '../components/icons';
 import { IconButton } from './Button';
 import { cx } from './cx';
-import { useAlertIntoView, useListEscape } from './form-layer';
+import { useDirtyGuard, type DiscardWords } from './Confirm';
+import { layerClose, useAlertIntoView, useListEscape } from './form-layer';
 import { FixedLayer } from './popup';
 import './dialog.css';
 
@@ -26,22 +27,30 @@ import './dialog.css';
  * `size="page"` gives it a page's width (1184px), for content made for a page: a new API key's setup, whose code
  * blocks then have the room they have on the page. `escapable={false}` keeps it open on Escape too, for a step that shows something
  * only once (a new key): it closes by its own button or the close button. `titleRef` focuses the title when the
- * dialog's step changes, as a panel's heading takes focus.
+ * dialog's step changes, as a panel's heading takes focus. `dismissible` is for a dialog that holds no form (the page
+ * search): Escape closes it from anywhere in it, its search field included, and so does a press outside.
  */
-export function Dialog({ open, onOpenChange, title, description, footer, onSubmit, finalFocus, size = 'md', escapable = true, titleRef, closeLabel = 'Close', closeDisabled = false, backdrop = 'dim', className, children }: {
+export function Dialog({ open, onOpenChange, title, description, footer, onSubmit, initialFocus, finalFocus, size = 'md', escapable = true, dismissible = false, titleRef, closeLabel = 'Close', closeDisabled = false, dirty = false, discardWords, backdrop = 'dim', className, children }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   title: ReactNode;
   description?: ReactNode;
   footer?: ReactNode;
   onSubmit?(event: FormEvent<HTMLFormElement>): void;
+  /** Takes the focus when the dialog opens (its search field), instead of the first control Base UI finds. */
+  initialFocus?: RefObject<HTMLElement | null>;
   finalFocus?: RefObject<HTMLElement | null>;
   size?: 'sm' | 'md' | 'page';
   escapable?: boolean;
+  dismissible?: boolean;
   titleRef?: Ref<HTMLHeadingElement>;
   closeLabel?: string;
-  /** The close control shows that the dialog cannot close now (a request it waits for is in flight). */
+  /** The dialog cannot close now (a request it waits for is in flight): the close control shows it, and Escape or a
+   *  press outside are ignored until the request ends. */
   closeDisabled?: boolean;
+  /** The form holds input not yet saved: Escape, Close or a press outside ask before they drop it (`useDirtyGuard`). */
+  dirty?: boolean;
+  discardWords?: Partial<DiscardWords>;
   /** `opaque` hides everything under the dialog, other dialogs and sheets included: the sign-in over a session that
    *  ended, so a page left signed in shows nothing (a new key, a typed form) to whoever is at the screen. */
   backdrop?: 'dim' | 'opaque';
@@ -50,14 +59,18 @@ export function Dialog({ open, onOpenChange, title, description, footer, onSubmi
 }) {
   const { onKeyDownCapture, listEscape } = useListEscape();
   const { bodyRef, showAlert } = useAlertIntoView();
+  const confirmClose = useDirtyGuard(open && dirty, discardWords);
   return <BaseDialog.Root open={open} onOpenChange={(next, details) => {
-    if (!next && details.reason === 'escape-key' && (!escapable || listEscape(details.event))) return;
-    onOpenChange(next);
-  }} disablePointerDismissal>
+    if (next) { onOpenChange(true); return; }
+    const decision = layerClose(details.reason, { closeDisabled, dirty, escapable, dismissible, swipeHeld: false,
+      inList: details.reason === 'escape-key' && listEscape(details.event) });
+    if (decision === 'ask') void confirmClose().then(agreed => { if (agreed) onOpenChange(false); });
+    else if (decision === 'close') onOpenChange(false);
+  }} disablePointerDismissal={!dismissible}>
     <BaseDialog.Portal>
       <BaseDialog.Backdrop className={cx('ui-dialog-backdrop', backdrop === 'opaque' && 'ui-dialog-backdrop--opaque')} />
       <BaseDialog.Viewport className={cx('ui-dialog-viewport', 'ui-dialog-viewport--form', backdrop === 'opaque' && 'ui-dialog-viewport--opaque')}>
-        <BaseDialog.Popup className={cx('ui-dialog', 'ui-dialog--form', size === 'page' && 'ui-dialog--page', size === 'sm' && 'ui-dialog--sm', className)} finalFocus={finalFocus}
+        <BaseDialog.Popup className={cx('ui-dialog', 'ui-dialog--form', size === 'page' && 'ui-dialog--page', size === 'sm' && 'ui-dialog--sm', className)} initialFocus={initialFocus} finalFocus={finalFocus}
           onKeyDownCapture={onKeyDownCapture} render={onSubmit ? <form noValidate onSubmit={event => { event.preventDefault(); onSubmit(event); requestAnimationFrame(showAlert); }} /> : undefined}><FixedLayer>
           <div className="ui-dialog__header">
             <div className="ui-dialog__heading">

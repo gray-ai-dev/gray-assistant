@@ -56,6 +56,10 @@ export type UsageMeterProps = {
   width?: number | string;
   /** Fill tone; defaults to `'accent'` (switches to `'danger'` automatically when `used > limit`). */
   tone?: UsageMeterTone;
+  /** Two-line table layout: readout on line 1, slim 4px inline bar beside `note` on line 2. */
+  compact?: boolean;
+  /** Secondary metadata shown beside the slim inline bar when `compact` is true. */
+  note?: ReactNode;
   className?: string;
 };
 
@@ -78,6 +82,8 @@ export function UsageMeter({
   ofLabel = ' of ',
   width,
   tone,
+  compact = false,
+  note,
   className,
 }: UsageMeterProps) {
   const computed = computeUsageMeter({
@@ -101,9 +107,25 @@ export function UsageMeter({
     </div>
   );
 
+  const bar = (
+    <BaseMeter.Root
+      className={cx('ui-usage-meter__meter', compact && 'ui-usage-meter__meter--inline')}
+      value={computed.clampedValue}
+      min={0}
+      max={computed.ariaMax}
+      aria-label={computed.ariaLabel}
+      aria-valuetext={computed.ariaValueText}
+      data-tone={computed.resolvedTone}
+    >
+      <BaseMeter.Track className="ui-usage-meter__track">
+        <BaseMeter.Indicator className="ui-usage-meter__fill" />
+      </BaseMeter.Track>
+    </BaseMeter.Root>
+  );
+
   return (
     <div
-      className={cx('ui-usage-meter', computed.over && 'ui-usage-meter--over', className)}
+      className={cx('ui-usage-meter', compact && 'ui-usage-meter--compact', computed.over && 'ui-usage-meter--over', className)}
       style={width != null ? ({ '--usage-meter-width': typeof width === 'number' ? `${width}px` : width } as CSSProperties) : undefined}
     >
       {title != null ? (
@@ -112,19 +134,12 @@ export function UsageMeter({
           {readout}
         </div>
       ) : readout}
-      <BaseMeter.Root
-        className="ui-usage-meter__meter"
-        value={computed.clampedValue}
-        min={0}
-        max={computed.ariaMax}
-        aria-label={computed.ariaLabel}
-        aria-valuetext={computed.ariaValueText}
-        data-tone={computed.resolvedTone}
-      >
-        <BaseMeter.Track className="ui-usage-meter__track">
-          <BaseMeter.Indicator className="ui-usage-meter__fill" />
-        </BaseMeter.Track>
-      </BaseMeter.Root>
+      {compact ? (
+        <div className="ui-usage-meter__sub">
+          {bar}
+          {note != null && <span className="ui-usage-meter__note">{note}</span>}
+        </div>
+      ) : bar}
     </div>
   );
 }

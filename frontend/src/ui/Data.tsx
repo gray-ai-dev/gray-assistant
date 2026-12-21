@@ -2,7 +2,7 @@ import { Children, Fragment, isValidElement, useRef, type CSSProperties, type HT
 import { Collapsible } from '@cloudflare/kumo/primitives/collapsible';
 import { Progress as BaseProgress } from '@cloudflare/kumo/primitives/progress';
 import { ArrowDown, ArrowUp, CaretDown, Check, Info, X } from '../components/icons';
-import { Sparkline } from './Sparkline';
+import { useLocale } from '../runtime/locale-context';
 import './chart.css';
 import { cx } from './cx';
 import { Skeleton } from './Feedback';
@@ -38,8 +38,9 @@ export type StatDelta = { change: number | null; better: 'up' | 'down' | 'neithe
   /** What an unchanged figure says, in the page's language (default "No change"). */
   unchangedLabel?: string };
 
-/** A headline number with its label, e.g. a balance. `delta` adds its change against the previous period, `trend` a
- *  sparkline of the same measure over the period. `loading` holds the value's place with a skeleton of its height while
+/** A headline number with its label, e.g. a balance. `delta` adds its change against the previous period, `trend` what
+ *  shows its course under it (`TrendStat` draws a sparkline there from a list of values; Stat itself carries no chart
+ *  code, so a bundle with stats and no trend loads none). `loading` holds the value's place with a skeleton of its height while
  *  its own read is under way and the cards beside it already show theirs. `selected` adds a 4px top accent rule and
  *  active surface fill; `onSelect` makes the card an interactive pressed button (avoid nesting interactive controls such
  *  as `InfoTip` inside a clickable `Stat`). A label that needs a definition on a static `Stat` is an `InfoTip`; the
@@ -50,7 +51,7 @@ export function Stat({ label, value, hint, size = 'md', delta, trend, loading, s
   hint?: ReactNode;
   size?: 'md' | 'sm';
   delta?: StatDelta;
-  trend?: readonly number[];
+  trend?: ReactNode;
   loading?: boolean;
   /** Highlights the card with a 4px top brand-accent bar and active card fill. */
   selected?: boolean;
@@ -65,7 +66,7 @@ export function Stat({ label, value, hint, size = 'md', delta, trend, loading, s
     {loading ? <Skeleton lines={1} label={words ? `Loading ${words.toLowerCase()}` : 'Loading'} className="ui-stat__skeleton" /> : <strong className="ui-stat__value">{value}</strong>}
     {delta && !loading && <StatChange delta={delta} />}
     {hint && (onSelect ? <span className="ui-stat__hint">{hint}</span> : <p className="ui-stat__hint">{hint}</p>)}
-    {trend && trend.length > 1 && <Sparkline className="ui-stat__trend" values={trend} />}
+    {trend}
   </>;
   const classes = cx('ui-stat', size === 'sm' && 'ui-stat--sm', onSelect && 'ui-stat--interactive', selected && 'ui-stat--selected', className);
   if (onSelect) {
@@ -77,13 +78,16 @@ export function Stat({ label, value, hint, size = 'md', delta, trend, loading, s
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const points = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 function StatChange({ delta }: { delta: StatDelta }) {
+  const { locale } = useLocale();
   // Nothing to compare with (no earlier data, or none yet): no line, rather than the same sentence on every card.
   if (delta.change == null || !Number.isFinite(delta.change)) return null;
   const up = delta.change > 0, flat = Math.abs(delta.change) < 0.0005;
   const tone = flat || delta.better === 'neither' ? undefined : (up === (delta.better === 'up')) ? 'good' : 'bad';
   const Arrow = up ? ArrowUp : ArrowDown;
-  const amount = delta.unit === 'points' ? `${delta.change > 0 ? '+' : '−'}${points.format(Math.abs(delta.change) * 100)} pt` : percent.format(delta.change);
-  return <span className="ui-stat__delta" data-tone={tone}>{!flat && <Arrow size={12} aria-hidden="true" />}{flat ? delta.unchangedLabel ?? 'No change' : amount} {delta.period}</span>;
+  const pointsUnit = locale === 'zh' ? '个百分点' : 'pt';
+  const amount = delta.unit === 'points' ? `${delta.change > 0 ? '+' : '−'}${points.format(Math.abs(delta.change) * 100)} ${pointsUnit}` : percent.format(delta.change);
+  const unchanged = delta.unchangedLabel ?? (locale === 'zh' ? '无变化' : 'No change');
+  return <span className="ui-stat__delta" data-tone={tone}>{!flat && <Arrow size={12} aria-hidden="true" />}{flat ? unchanged : amount} {delta.period}</span>;
 }
 
 /** How many stats a group holds, the ones inside fragments counted each. */
@@ -133,13 +137,11 @@ export function TableBody({ children }: { children: ReactNode }) { return <tbody
  *  (`StatusAxis`), in the meta size behind a rule. Its cells keep the body's columns; in a `StackedTable` on a phone it
  *  is a line under the last card. */
 export function TableFoot({ children }: { children: ReactNode }) { return <tfoot>{children}</tfoot>; }
-/** `inactive` marks a row whose item is switched off (a disabled key): a muted fill; say why in a cell, e.g. a `Badge`. */
-/** A table row. With `href` a click anywhere on the row opens it, except on a control or link inside it or while text
- *  is being selected; keyboard users reach the same address through the row's own link, which the row must have.
- *  `moves` is the row's place in a table whose rows are put in a new order (providers ranked again): when it changes
- *  the row slides there (`Moves`, motion.tsx); the table sits in a `SlideGroup`. */
-export function TableRow({ className, inactive, href, onClick, moves, ...rest }: HTMLAttributes<HTMLTableRowElement> & { inactive?: boolean; href?: string; moves?: number }) {
-  const open = href ? (event: MouseEvent<HTMLTableRowElement>) => {
+/** The click of a row (a table row, a list entry) that opens `href`: anywhere on the row except a control or link inside
+ *  it, a click that is not the main button, or one that ends a text selection. Cmd or Ctrl opens a new tab. The row
+ *  must also have its own link to `href` for the keyboard; this only widens the pointer's target. */
+export function rowLinkClick<E extends Element>(href: string, onClick?: (event: MouseEvent<E>) => void) {
+  return (event: MouseEvent<E>) => {
     onClick?.(event);
     if (event.defaultPrevented || event.button !== 0 || (event.target as Element).closest('a, button, input, select, textarea, label, [role="button"]')) return;
     if (window.getSelection()?.toString()) return;
@@ -147,7 +149,16 @@ export function TableRow({ className, inactive, href, onClick, moves, ...rest }:
     // A plain path of the app (a Provide page) opens in place, as its link does; anything else is a navigation.
     else if (href.startsWith('/') && !href.startsWith('//')) { history.pushState(null, '', href); window.dispatchEvent(new PopStateEvent('popstate')); }
     else location.assign(href);
-  } : onClick;
+  };
+}
+
+/** `inactive` marks a row whose item is switched off (a disabled key): a muted fill; say why in a cell, e.g. a `Badge`. */
+/** A table row. With `href` a click anywhere on the row opens it, except on a control or link inside it or while text
+ *  is being selected; keyboard users reach the same address through the row's own link, which the row must have.
+ *  `moves` is the row's place in a table whose rows are put in a new order (providers ranked again): when it changes
+ *  the row slides there (`Moves`, motion.tsx); the table sits in a `SlideGroup`. */
+export function TableRow({ className, inactive, href, onClick, moves, ...rest }: HTMLAttributes<HTMLTableRowElement> & { inactive?: boolean; href?: string; moves?: number }) {
+  const open = href ? rowLinkClick(href, onClick) : onClick;
   const classes = cx(inactive && 'ui-row--inactive', href && 'ui-row--link', className) || undefined;
   if (moves != null) return <MovingRow place={moves} className={classes} onClick={open} {...rest} />;
   return <tr className={classes} onClick={open} {...rest} />;
@@ -201,8 +212,11 @@ export function TableCell({ kind, nowrap, top, wide, wrap, heading, long, classN
 /** Show-more content behind a summary line. Base UI Collapsible (through Kumo) owns the button, its expanded state
  *  and the panel's height while it opens and closes; a closed panel stays in the page, so find-in-page opens it.
  *  Uncontrolled by default (`defaultOpen`); pass `open` and `onOpenChange` when the page decides. */
-export function Disclosure({ summary, info, children, plain, className, open, defaultOpen, onOpenChange }: {
+export function Disclosure({ summary, info, end, children, plain, className, open, defaultOpen, onOpenChange }: {
   summary: ReactNode;
+  /** A control at the row's end, e.g. a `Switch` of the record the row opens: beside the toggle, never inside it. The
+   *  row then reads as a list's: its chevron leads and the summary takes the width. */
+  end?: ReactNode;
   /** Optional `InfoTip` definition on the summary label (sibling button beside the toggle, never nested inside it). */
   info?: ReactNode;
   children?: ReactNode;
@@ -214,9 +228,10 @@ export function Disclosure({ summary, info, children, plain, className, open, de
   onOpenChange?(open: boolean): void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const toggle = <Collapsible.Trigger className="ui-disclosure__summary">{summary}<CaretDown className="ui-disclosure__chevron" size={14} aria-hidden="true" /></Collapsible.Trigger>;
   return <Collapsible.Root className={cx('ui-disclosure', plain && 'ui-disclosure--plain', className)} open={open} defaultOpen={defaultOpen} onOpenChange={next => onOpenChange?.(next)}>
     {info == null
-      ? <Collapsible.Trigger className="ui-disclosure__summary">{summary}<CaretDown className="ui-disclosure__chevron" size={14} aria-hidden="true" /></Collapsible.Trigger>
+      ? end == null ? toggle : <div className="ui-disclosure__bar">{toggle}{end}</div>
       // The label stays the toggle, as in a row without a definition; the definition is a small button after it. A
       // press on the rest of the row (the space, the chevron) toggles too, so the whole row acts alike; not one inside
       // the open definition, whose click reaches here through React's portal but sits outside the row.

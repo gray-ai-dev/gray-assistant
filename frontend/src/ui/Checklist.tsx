@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Check, X } from '../components/icons';
+import { useLocale } from '../runtime/locale-context';
 import { cx } from './cx';
 import { Progress } from './Data';
 import { Panel } from './Layout';
@@ -7,6 +8,7 @@ import { Panel } from './Layout';
 /** Where a checklist item stands: done, the one to do now, later, failed (with its fix), or not reported (no signal yet). */
 export type ChecklistState = 'done' | 'current' | 'upcoming' | 'failed' | 'unknown';
 const STATE_WORDS: Readonly<Record<ChecklistState, string>> = { done: 'done', current: 'to do now', upcoming: 'to do later', failed: 'failed', unknown: 'not reported yet' };
+const STATE_WORDS_ZH: Readonly<Record<ChecklistState, string>> = { done: '已完成', current: '当前待办', upcoming: '稍后处理', failed: '失败', unknown: '尚未上报' };
 
 /**
  * A setup's progress, e.g. a new relay's onboarding: the title, how many of the steps are done with a progress bar
@@ -25,9 +27,13 @@ export function Checklist({ title, description, done, total, label, actions, chi
   children: ReactNode;
   className?: string;
 }) {
-  return <Panel title={title} description={description} className={className} actions={<span className="ui-checklist__head"><span className="ui-checklist__count">{done} of {total} done</span>{actions}</span>}>
+  const { locale } = useLocale();
+  const zh = locale === 'zh';
+  const progressText = zh ? `已完成 ${done} / ${total}` : `${done} of ${total} done`;
+  const progressLabel = zh ? `${label}：${progressText}` : `${label}: ${progressText}`;
+  return <Panel title={title} description={description} className={className} actions={<span className="ui-checklist__head"><span className="ui-checklist__count">{progressText}</span>{actions}</span>}>
     <div className="ui-checklist">
-      <Progress value={done} max={total} label={`${label}: ${done} of ${total} done`} />
+      <Progress value={done} max={total} label={progressLabel} />
       <ol className="ui-checklist__list" aria-label={label}>{children}</ol>
     </div>
   </Panel>;
@@ -43,12 +49,14 @@ export function Checklist({ title, description, done, total, label, actions, chi
  * who moves the step on (a `Badge`: "Agent", "Gray").
  */
 export function ChecklistItem({ state, number, title, tag, detail, action, children }: { state: ChecklistState; number: number; title: ReactNode; tag?: ReactNode; detail?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+  const { locale } = useLocale();
+  const stateWord = locale === 'zh' ? STATE_WORDS_ZH[state] : STATE_WORDS[state];
   const icon = state === 'done' ? <Check size={13} weight="bold" aria-hidden="true" /> : state === 'failed' ? <X size={13} weight="bold" aria-hidden="true" /> : state === 'unknown' ? '?' : number;
   const open = state === 'current' || state === 'failed';
   return <li className={cx('ui-checklist__item', `ui-checklist__item--${state}`)} aria-current={state === 'current' ? 'step' : undefined}>
     <span className="ui-checklist__icon" aria-hidden="true">{icon}</span>
     <div className="ui-checklist__body">
-      <span className="ui-checklist__title">{title}{tag && <span className="ui-checklist__tag">{tag}</span>}<span className="ui-sr-only"> ({STATE_WORDS[state]})</span></span>
+      <span className="ui-checklist__title">{title}{tag && <span className="ui-checklist__tag">{tag}</span>}<span className="ui-sr-only"> ({stateWord})</span></span>
       {detail && <span className="ui-checklist__detail">{detail}</span>}
     </div>
     {action && open && <div className="ui-checklist__action">{action}</div>}

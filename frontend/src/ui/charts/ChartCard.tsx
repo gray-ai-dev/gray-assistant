@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ArrowSquareOut } from '../../components/icons';
 import { cx } from '../cx';
 import './charts.css';
@@ -75,8 +75,9 @@ export function ChartLegend({ items, className }: { items: readonly ChartLegendI
 }
 
 /** Card container for the drawn charts. */
-export function ChartCard({ title, action, href, openLabel = 'Open details', tone = 'default', data, className, children }: {
+export function ChartCard({ title, subtitle, action, href, openLabel = 'Open details', tone = 'default', data, className, children }: {
   title: ReactNode;
+  subtitle?: ReactNode;
   action?: ReactNode;
   /** Optional real destination URL for the header action link (never renders a dead `#` link). */
   href?: string;
@@ -90,7 +91,10 @@ export function ChartCard({ title, action, href, openLabel = 'Open details', ton
     <section className={cx('ui-charts-card', tone === 'subtle' && 'ui-charts-card--subtle', className)}>
       {data && <ChartDataTable data={data} />}
       <header className="ui-charts-card__header">
-        <h3 className="ui-charts-card__title">{title}</h3>
+        <div className="ui-charts-card__heading">
+          <h3 className="ui-charts-card__title">{title}</h3>
+          {subtitle != null && <p className="ui-charts-card__subtitle">{subtitle}</p>}
+        </div>
         {(action || href) && (
           <div className="ui-charts-card__actions">
             {action}
@@ -105,24 +109,4 @@ export function ChartCard({ title, action, href, openLabel = 'Open details', ton
       {children}
     </section>
   );
-}
-
-/** Measures an element's inline box width via ResizeObserver with a safe initial fallback. */
-export function useElementWidth<T extends HTMLElement>(fallback = 640) {
-  const ref = useRef<T | null>(null);
-  const [width, setWidth] = useState(fallback);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const read = () => {
-      const next = Math.round(el.getBoundingClientRect().width);
-      if (next > 0) setWidth(next);
-    };
-    read();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(read);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width] as const;
 }

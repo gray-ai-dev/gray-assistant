@@ -29,6 +29,15 @@ export const endpointProtocols: { id: ProtocolId; label: string; path: string | 
   { id: 'open_ai_translations', label: 'OpenAI Translations', path: '/v1/audio/translations' },
   { id: 'open_ai_videos', label: 'OpenAI Videos', path: '/v1/videos' },
 ];
+/**
+ * The path a customer sends a model's requests to on this API, as the gateway serves it (@gray/protocol `endpointPath`,
+ * which media-price.test.mjs holds this to): `/v1/messages`, `/v1/responses`, Gemini's
+ * `/v1beta/models/<model>:generateContent`. Null for an API this page does not know.
+ */
+export function protocolPath(protocol: string, model: string): string | null {
+  if (protocol === 'gemini') return `/v1beta/models/${model}:generateContent`;
+  return endpointProtocols.find(item => item.id === protocol)?.path ?? null;
+}
 const modalityGroups: Record<Modality, string> = { text: 'Text', embeddings: 'Embeddings', image: 'Image', audio: 'Audio', video: 'Video' };
 /** The protocol choices grouped by modality, in table order. */
 export function protocolGroups() {

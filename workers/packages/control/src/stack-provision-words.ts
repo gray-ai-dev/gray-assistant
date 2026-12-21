@@ -104,7 +104,9 @@ export const RETIRED_PROVISION_STEP_WORDS = {
  * - `not_outbound`, `key_per_app`, `os_image`, `kms`: the release is not one an instance of this app can take (a public
  *   name, one bridge key id per app, another OS image, another KMS); a Delete and Deploy boots it;
  * - `kit_outdated`, `image_standard_outdated`, `relay_incomplete`: the relay's kit, container image standard or settings do not yet meet the release's requirements;
- * - `retry_wait`: a move to it failed; Gray tries again at `retry_ms`.
+ * - `retry_wait`: a move to it failed; Gray tries again at `retry_ms`;
+ * - `retry_paused`: moves to it failed after making a VM too often (provision.ts RELEASE_MOVE_MADE_VM_MAX, since its last
+ *   move that went through); Gray does not try again by itself, only on an operator's retry (`retry_ms` null).
  */
 export const RELEASE_MOVE_BLOCKS = [
   "moves_off",
@@ -119,6 +121,7 @@ export const RELEASE_MOVE_BLOCKS = [
   "image_standard_outdated",
   "relay_incomplete",
   "retry_wait",
+  "retry_paused",
 ] as const;
 export type ReleaseMoveBlock = (typeof RELEASE_MOVE_BLOCKS)[number];
 
@@ -229,6 +232,16 @@ export type BootFailureClass = (typeof BOOT_FAILURE_CLASSES)[number];
  * `gray-prelaunch: FAILED: the pull-token request (<code>)` for any other), and what gray-assistant's agent status reports
  * as its latest (`boot`). A code outside the list is read as `other`, its text dropped.
  */
+/**
+ * How a boot the provisioner's watch ended without a failure line of its own (no `gray-prelaunch: FAILED`): Phala
+ * reported the VM stopped with nothing in progress (`vm_stopped`), nothing in progress and no serial line of the boot
+ * (`vm_silent`), or the watch ran out (`timeout`). The provisioner sends it as the failure's detail, the console keeps it
+ * as `failure_detail` (0037), so a failed Deploy says which (staging 2026-12-16: three Deploys ended `gray_platform`
+ * with an empty detail and only the boot events said `vm_silent`).
+ */
+export const WATCH_END_DETAILS = ["vm_silent", "vm_stopped", "timeout"] as const;
+export type WatchEndDetail = (typeof WATCH_END_DETAILS)[number];
+
 export const TOKEN_SERVICE_CODES = [
   "method_not_allowed",
   "request_too_large",
@@ -289,7 +302,9 @@ export type RelayReleaseNoticeKind = (typeof RELAY_RELEASE_NOTICE_KINDS)[number]
  * (`release_move_failed`, docs/design/relay-release-zero-downtime.md), a container crash loop, account-health problems
  * (S46's states), and the VM's credential lease past its renewal (S45, the credentials list's `lease_expiring`), most of
  * its calls failing for a few
- * minutes (`relay_failing`, its container's own failures included), and a non-compliant change: the relay
+ * minutes (`relay_failing`, its container's own failures included), connection resets on its accounts over the last
+ * hour (`account_connection_resets`, console failures.ts `connectionResetWarning`), sustained per-model capacity
+ * saturation (`capacity_saturated`, console capacity-saturation.ts), and a non-compliant change: the relay
  * taken out of routing (`relay_ejected`), or the change recorded with the relay left routing (`relay_violation`).
  */
 export const RELAY_ALERT_KINDS = [
@@ -302,6 +317,8 @@ export const RELAY_ALERT_KINDS = [
   "account_health",
   "lease_expiring",
   "relay_failing",
+  "account_connection_resets",
+  "capacity_saturated",
   "relay_ejected",
   "relay_violation",
   "vm_billing_past_due",
@@ -363,3 +380,13 @@ export const VM_NOTE_RULE = "A note is at most 500 characters on one line.";
 export function vmNoteAccepted(note: string): boolean {
   return [...note].length <= VM_NOTE_MAX_CHARS && !/[\u0000-\u001f\u007f]/.test(note);
 }
+
+// ------------------------------------------------------------------------------------------------- prepaid VM billing
+
+/** Canonical `lane_stack_vm_billing.status` values shared across console, OpenAPI contract, and frontend. */
+export const VM_BILLING_STATUSES = ["pending_activation", "active", "inactive", "past_due", "reclaimed"] as const;
+export type VmBillingStatus = (typeof VM_BILLING_STATUSES)[number];
+
+/** Canonical `Deployment.billing.status` values exposed by `GET /api/v1/provider/lane-stacks/{relay}/deployment`. */
+export const DEPLOYMENT_BILLING_STATUSES = ["none", ...VM_BILLING_STATUSES] as const;
+export type DeploymentBillingStatus = (typeof DEPLOYMENT_BILLING_STATUSES)[number];

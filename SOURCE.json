@@ -2,11 +2,11 @@
   "schema": "gray-public-source/1",
   "image": "gray-assistant",
   "image_repository": "ghcr.io/gray-ai-dev/gray-assistant",
-  "image_ref": "ghcr.io/gray-ai-dev/gray-assistant:7bf8a04e8bdd@sha256:ede05158bf45c22858305473944452110829f994c753c7bfc11af39bfe77b5f3",
-  "tag": "v1.13.0-7bf8a04e8bdd",
-  "version": "v1.13.0",
-  "commit": "7bf8a04e8bdd6b1dad96ba4ac03f8d94fb63ff7d",
-  "commit_time": 1797072612,
-  "files": 506,
+  "image_ref": "ghcr.io/gray-ai-dev/gray-assistant:d8266cfaa439@sha256:dcf9e92d5713a8b1321813a3c2d48eda82d631b569ccd3749c1b57c9e83fca35",
+  "tag": "v1.14.0-d8266cfaa439",
+  "version": "v1.14.0",
+  "commit": "d8266cfaa4396d9f448af4335484f324bc4406d9",
+  "commit_time": 1797813252,
+  "files": 531,
   "npm_packages_bundled": 201
 }

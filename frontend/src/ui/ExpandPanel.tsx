@@ -71,7 +71,9 @@ export function ExpandPanel({ id, open, onDismiss, keep = [], status, actions, c
     const within = (target: EventTarget | null) => target instanceof Node && [panel, ...keeps.current].some(ref => ref.current?.contains(target));
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || held.current) return;
-      if (!within(event.target) && event.target !== document.body) return;
+      // Focus on the body (the panel's control removed under it) counts as inside, unless a dialog is open: then
+      // the Escape is that dialog's.
+      if (!within(event.target) && (event.target !== document.body || document.querySelector('[role="dialog"], [role="alertdialog"]'))) return;
       event.preventDefault();
       event.stopPropagation();
       const focusWasIn = panel.current?.contains(document.activeElement) ?? false;

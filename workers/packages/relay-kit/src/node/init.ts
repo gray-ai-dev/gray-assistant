@@ -66,7 +66,7 @@ import {
 } from "../init.ts";
 import { generateRelayKey, relayPublicKeyHex, relayKeyValue, verifyRelayKeyPair, type RelayKeyFile } from "../keys.ts";
 import { prepareAndSignPolicyBundle } from "../policy-bundle.ts";
-import { ensureDirectory, readFileText, readPrivateFile, writePrivateFile } from "./files.ts";
+import { assertDirectoryWritable, ensureDirectory, readFileText, readPrivateFile, writePrivateFile } from "./files.ts";
 import { pairedComposeKeep } from "./upgrade.ts";
 import { createPlainDaemonFetch } from "./release-list-source.ts";
 import { initWorkspaceInterpreter } from "./interpreter.ts";
@@ -500,6 +500,15 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
   assertWritable(configPath, force);
   if (composeImage !== null) assertWritable(composePath, force);
   if (existsSync(directory) && !statSync(directory).isDirectory()) throw new RelayKitError("io", `${directory} is not a directory`);
+  // Every file the kit writes after Gray pairs the code must be writable now: a pairing that cannot write its kit has
+  // spent a one-time code for nothing.
+  assertDirectoryWritable(
+    directory,
+    `the kit's files could not be written once Gray pairs the code. Make the directory writable by the user that runs this command (for the published image, uid 10001: chown 10001:10001 ${directory}), then run the command again`,
+  );
+  // A kit paired before (any kit, those of the old name too) keeps its project and state volume: a new pairing keeps
+  // the state. Read now, so an unreadable or invalid compose.yaml is refused before the code is spent.
+  const composeKeep = composeImage !== null && existsSync(composePath) ? pairedComposeKeep(readFileText(composePath, "compose file", 1024 * 1024)) : null;
   const guardianKeyPath = join(directory, GUARDIAN_KEY_FILE);
   const pairingGuardian = guardianForPairing(guardianKeyPath);
   const recoveryKeyPath = join(directory, RECOVERY_KEY_FILE);
@@ -650,9 +659,7 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
   if (pairingRecovery.generated !== null) files.push(recoveryKeyPath);
   // Public: it names the image and the mounts, no secret, and `docker compose` reads it as the operator.
   if (composeImage !== null) {
-    // A kit paired before (any kit, those of the old name too) keeps its project and state volume: a new pairing keeps the state.
-    const keep = existsSync(composePath) ? pairedComposeKeep(readFileText(composePath, "compose file", 1024 * 1024)) : null;
-    writePublicFile(composePath, pairedComposeText(composeImage, answer.relay_id, keep ?? {}), force);
+    writePublicFile(composePath, pairedComposeText(composeImage, answer.relay_id, composeKeep ?? {}), force);
     files.push(composePath);
   }
   return {

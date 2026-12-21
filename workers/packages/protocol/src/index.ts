@@ -26,7 +26,7 @@ export {
   protocolDebugName,
 } from "./types.ts";
 export { SSE_BUFFER_KEEP_BYTES, type SseEvent, SseDecoder, decodeUtf8, parseSseFrame } from "./sse.ts";
-export { type JsonChange, type JsonPath, dropNullsInFrame, editJson, jsonPointer, jsonValueBytes, nullUsageIterations, rewriteSseFrame, sseData } from "./sse-edit.ts";
+export { type JsonChange, type JsonPath, dropNullsInFrame, editJson, jsonPointer, jsonValueBytes, nullUsageIterations, replaceJsonValue, rewriteSseFrame, sseData } from "./sse-edit.ts";
 export { REPAIR_COMPLETE_BYTES, REPAIR_SITE_BYTES, RepairSites } from "./repair.ts";
 export {
   ProtocolStreamDecoder,
@@ -78,6 +78,8 @@ export {
   counterNames,
   finalUsageMissingReason,
   foldedCacheWrites,
+  gateReasoningTokens,
+  unsplitCacheWrites,
   geminiOutputImageTokens,
   missingCounters,
   missingUsageReason,
@@ -115,30 +117,42 @@ export {
   structured,
 } from "./request.ts";
 export {
+  type ContentStart,
+  type ObservedContentStart,
   type DisconnectSettlementAction,
   type DisconnectSettlementInput,
   type OutputLimit,
+  type OutputOverrun,
   type PartialProducedUsage,
   type Settlement,
+  ContentStartObserver,
+  isObservedContentStart,
   SseFrames,
   StreamObserver,
   bufferedSettlement,
   carriesContent,
   carriesFinalUsage,
+  chargedAtLimit,
+  checkOutputHardLimit,
   checkOutputLimit,
+  outputHardBound,
   disconnectSettlementDecision,
   extractAnthropicMessageStartInputUsage,
   isTerminalEvent,
   keepAlive,
   keepAliveFrame,
   protocolDefinesCumulativeMidStreamOutput,
+  reasoningSignal,
   streamSettlement,
 } from "./relay.ts";
+export { CONVERSATION_TEXT_KEYS, ConversationTextScan, MAX_COUNTED_KEYS } from "./conversation-text.ts";
 export {
   UTF8_BYTES_PER_TOKEN,
   buildNativeUsageObject,
   clampTokensToBound,
   countCanonicalRequestInputTokens,
+  responsesCarriedInputTokens,
+  responsesOutputTextBytes,
   tokensFromUtf8Bytes,
 } from "./token-count.ts";
 export {
@@ -206,13 +220,20 @@ export {
   hasGeminiModelFunctionResponse,
   hasResponsesV4Features,
   hasTranslationV5Features,
+  hasTranslationV6Features,
+  hasTranslationV7Features,
+  hasTranslationV8Features,
   scrubNative,
   toolCallIdInner,
   translateRequest,
   translateRequestV2,
   translateRequestV3,
   translateRequestV4,
+  translateRequestV5,
+  translateRequestV6,
+  translateRequestV7,
   translateResponse,
+  usesAnthropicAdaptiveThinking,
 } from "./translate/index.ts";
 export { applyOutputCapV1, translateRequestV1, type TranslatedRequestV1 } from "./translate-v1/index.ts";
 export { jsonSchema as normalizeGeminiSchema } from "./translate/decode.ts";
@@ -239,6 +260,7 @@ export {
   type CostParts,
   type CostRates,
   type ImageTokenOverrun,
+  type OutputModalities,
   type UsageCounters,
   MeteringError,
   ZERO_COUNTERS,
@@ -252,6 +274,7 @@ export {
   inLedgerRange,
   modalityUsage,
   nestedCounter,
+  outputModalities,
   textInputTokens,
   textOutputTokens,
   tokenSides,

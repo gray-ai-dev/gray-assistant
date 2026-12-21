@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertDialog } from '@cloudflare/kumo/primitives/alert-dialog';
 import { Button } from './Button';
 import { FixedLayer } from './popup';
@@ -18,14 +18,52 @@ export type ConfirmOptions = {
   tone?: 'default' | 'danger';
 };
 
-const ConfirmContext = createContext<((options: ConfirmOptions) => Promise<boolean>) | null>(null);
+type Ask = (options: ConfirmOptions, owner: object) => Promise<boolean>;
+const ConfirmContext = createContext<{ ask: Ask; withdraw(owner: object): void } | null>(null);
 
 /** Asks the user to confirm an action in a dialog; resolves true when they agree. Use it in place of the browser's
- *  `confirm()`: `if (await confirm({ title, confirmLabel })) …`. */
+ *  `confirm()`: `if (await confirm({ title, confirmLabel })) …`. A question asked by a component that unmounts (its
+ *  page left, or remounted for another workspace) is answered false and closed, as useAccountStepUp does. */
 export function useConfirm() {
-  const confirm = useContext(ConfirmContext);
-  if (!confirm) throw new Error('useConfirm needs a UiProvider above it');
-  return confirm;
+  const context = useContext(ConfirmContext);
+  if (!context) throw new Error('useConfirm needs a UiProvider above it');
+  const [owner] = useState(() => ({}));
+  useEffect(() => () => context.withdraw(owner), [context, owner]);
+  return useCallback((options: ConfirmOptions) => context.ask(options, owner), [context, owner]);
+}
+
+/** The words of the question a form layer asks before it drops unsaved input (`useDirtyGuard`); a page in another
+ *  language passes its own. */
+export type DiscardWords = { title: string; description: string; confirm: string; cancel: string };
+const DISCARD_WORDS: DiscardWords = {
+  title: 'Discard your changes?',
+  description: 'What you entered in this form has not been saved.',
+  confirm: 'Discard changes',
+  cancel: 'Keep editing',
+};
+
+/**
+ * Unsaved input in a form layer (Drawer, Dialog `dirty`): `confirmClose()` asks before the layer closes and resolves
+ * whether it may, and while `dirty` the browser asks before the tab is closed or reloaded (`beforeunload`; the
+ * browser words that question itself). Without a UiProvider above it (a test page) it lets the layer close.
+ */
+export function useDirtyGuard(dirty: boolean, words?: Partial<DiscardWords>) {
+  const context = useContext(ConfirmContext);
+  const [owner] = useState(() => ({}));
+  useEffect(() => () => context?.withdraw(owner), [context, owner]);
+  useEffect(() => {
+    if (!dirty) return;
+    const ask = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [dirty]);
+  const latest = useRef(words);
+  latest.current = words;
+  return useCallback(async () => {
+    if (!dirty || !context) return true;
+    const w = { ...DISCARD_WORDS, ...latest.current };
+    return context.ask({ title: w.title, description: w.description, confirmLabel: w.confirm, cancelLabel: w.cancel, tone: 'danger' }, owner);
+  }, [dirty, context, owner]);
 }
 
 /** Mounted once around the app: the shared tooltip timing, the toast stack and the dialog `useConfirm` opens. Base UI AlertDialog
@@ -34,14 +72,19 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<ConfirmOptions | null>(null);
   const [open, setOpen] = useState(false);
   const resolver = useRef<((agreed: boolean) => void) | null>(null);
-  const settle = (agreed: boolean) => { resolver.current?.(agreed); resolver.current = null; setOpen(false); };
-  const confirm = useCallback((options: ConfirmOptions) => new Promise<boolean>(resolve => {
-    resolver.current?.(false);
-    resolver.current = resolve;
-    setRequest(options);
-    setOpen(true);
-  }), []);
-  return <ConfirmContext.Provider value={confirm}>
+  const asker = useRef<object | null>(null);
+  const settle = (agreed: boolean) => { resolver.current?.(agreed); resolver.current = null; asker.current = null; setOpen(false); };
+  const value = useRef<{ ask: Ask; withdraw(owner: object): void } | null>(null);
+  value.current ??= {
+    ask: (options, owner) => new Promise<boolean>(resolve => {
+      resolver.current?.(false);
+      resolver.current = resolve; asker.current = owner;
+      setRequest(options);
+      setOpen(true);
+    }),
+    withdraw: owner => { if (asker.current === owner) { resolver.current?.(false); resolver.current = null; asker.current = null; setOpen(false); } },
+  };
+  return <ConfirmContext.Provider value={value.current}>
     <TooltipProvider>{children}</TooltipProvider>
     <ToastRegion />
     <AlertDialog.Root open={open} onOpenChange={next => { if (!next) settle(false); }} onOpenChangeComplete={next => { if (!next) setRequest(null); }}>

@@ -4,9 +4,10 @@
 // (`?id=&vendor=&type=&group=`). The group is Gray's: gray-assistant puts the account in it once Gray has the account.
 // Keys stay on the relay's machine: gray-assistant writes them there and sends them sealed to the VM by itself.
 import { useMemo, useState } from 'react';
-import { AutocompleteInput, Button, Field, Fieldset, FormGrid, Inline, LinkButton, Notice, Page, PageHeader, Panel, SegmentedControl, SelectField, Skeleton, Stack, TextArea, TextInput, TextLink, toast } from '../../ui';
+import { AutocompleteInput, Button, Field, Fieldset, FormGrid, Inline, LinkButton, Notice, Page, PageHeader, Panel, SegmentedControl, SelectField, Skeleton, Stack, TextArea, TextInput, TextLink, toast, useWrite } from '../../ui';
 import { ApiError, write, type AccountsView, type PanelView, type ProxiesView, type Vendor } from '../api';
 import { useChanged, useLocal, wantSignIn } from '../data';
+import { ADD_ACCOUNT_PROXY_FIELDS, addAccountFields, fieldErrorOf } from '../forms';
 import { href, navigate } from '../router';
 import { accountPath } from '../screens';
 import { fieldError, groupSuggestions, KEY_VENDORS, keyFits, keyHint, linesOf, recognizeKey, refusalText, refusalWords, SUBSCRIPTION_VENDORS, VENDOR_LABEL, VENDORS } from '../words';
@@ -14,6 +15,8 @@ import { editable, ProxyPicker, SourceNotice } from './parts';
 
 type Kind = 'subscription' | 'key';
 type Form = { kind: Kind; vendor: Vendor; id: string; proxy: string | null; group: string; many: boolean; key: string; keys: string; prefix: string };
+
+const refusal = (error: unknown): string => refusalWords(error instanceof ApiError ? error : null);
 
 const vendorsOf = (kind: Kind) => kind === 'subscription' ? SUBSCRIPTION_VENDORS : KEY_VENDORS;
 
@@ -36,9 +39,7 @@ export function AddAccountPage({ query }: { query: URLSearchParams }) {
   const panel = useLocal<PanelView>('panel', { enabled: canEdit });
   const changed = useChanged();
   const [form, setForm] = useState<Form>(() => initialForm(query));
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [failure, setFailure] = useState<string | null>(null);
+  const saving = useWrite({ errorMessage: refusal });
   const set = (patch: Partial<Form>) => setForm(current => ({ ...current, ...patch }));
   const taken = useMemo(() => new Set((accounts.data?.accounts ?? []).map(account => account.account_id)), [accounts.data]);
   const id = form.id.trim(), prefix = form.prefix.trim(), group = form.group.trim() || null;
@@ -52,18 +53,11 @@ export function AddAccountPage({ query }: { query: URLSearchParams }) {
     : several ? keys.length > 0
     : id !== '' && !idTaken && form.key.trim() !== '';
 
-  function refuse(error: unknown) {
-    const refusal = error instanceof ApiError ? error : null;
-    // The form's fields by the server's names; a subscription's proxy is refused as `proxy`, a key's as `proxy_id`.
-    if (refusal?.field) setErrors({ [refusal.field === 'proxy' ? 'proxy_id' : refusal.field]: fieldError(refusal.field, refusal.code, refusal.detail) });
-    else setFailure(refusalText(refusal?.code ?? 'internal', refusal?.detail));
-  }
+  const errors = saving.fieldErrors;
+  // A refusal about an input on screen is said under it; any other above the form.
+  const notice = saving.formError(addAccountFields(form.kind, several));
 
-  async function submit() {
-    setBusy(true);
-    setErrors({});
-    setFailure(null);
-    try {
+  const submit = () => saving.run(async () => {
       if (form.kind === 'subscription') {
         // No secret: the account is listed with its proxy (the list's id), and signed in inside the VM next.
         await write('POST', 'accounts', { account_id: id, vendor: form.vendor, credential: { type: 'sign_in' }, models: null, proxy: form.proxy, group });
@@ -86,19 +80,14 @@ export function AddAccountPage({ query }: { query: URLSearchParams }) {
             await write('PUT', 'accounts/proxy', { account_ids: [id], proxy_id: form.proxy });
           } catch (error) {
             withProxy = false;
-            toast.error(`Added ${id}, but its proxy isn’t set.`, { description: refusalWords(error instanceof ApiError ? error : null) });
+            toast.error(`Added ${id}, but its proxy isn’t set.`, { description: refusal(error) });
           }
         }
         await changed();
         if (withProxy) toast.success(`Added ${id}.`);
         navigate(withProxy ? '/accounts' : accountPath(id, 'proxy'), { replace: true });
       }
-    } catch (error) {
-      refuse(error);
-    } finally {
-      setBusy(false);
-    }
-  }
+  });
 
   const list = proxies.data?.proxies ?? [];
   return <Page size="narrow">
@@ -107,13 +96,13 @@ export function AddAccountPage({ query }: { query: URLSearchParams }) {
         description="Nothing typed here passes through Gray’s website." />
       {accounts.error && <Notice tone="danger" role="alert" actions={<Button size="sm" onClick={() => void accounts.reload()}>Try again</Button>}>Couldn’t read the accounts: {refusalText(accounts.error.code)}</Notice>}
       <SourceNotice source={source} />
-      {failure && <Notice tone="danger" role="alert">{failure}</Notice>}
+      {notice && <Notice tone="danger" role="alert">{notice}</Notice>}
       {(accounts.loading || proxies.loading) && <Skeleton lines={6} label="Loading the form" />}
       {canEdit && !proxies.loading && <Panel>
         <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-          <Fieldset disabled={busy} gap={5}>
+          <Fieldset disabled={saving.busy} gap={5}>
             <div><SegmentedControl aria-label="Kind of account" value={form.kind}
-              onValueChange={kind => { set({ kind, vendor: vendorsOf(kind).includes(form.vendor) ? form.vendor : vendorsOf(kind)[0]! }); setErrors({}); }}
+              onValueChange={kind => { set({ kind, vendor: vendorsOf(kind).includes(form.vendor) ? form.vendor : vendorsOf(kind)[0]! }); saving.clear(); }}
               options={[{ value: 'subscription', label: 'Account sign-in' }, { value: 'key', label: 'API key' }]} /></div>
             <FormGrid columns={2}>
               <Field label="Vendor" error={errors['vendor']}>
@@ -121,11 +110,11 @@ export function AddAccountPage({ query }: { query: URLSearchParams }) {
                   {vendorsOf(form.kind).map(vendor => <option key={vendor} value={vendor}>{VENDOR_LABEL[vendor]}</option>)}
                 </SelectField>
               </Field>
-              <Field label="Proxy" error={errors['proxy_id']} aside={<TextLink href={href('/proxies')}>Add a proxy</TextLink>}>
+              <Field label="Proxy" error={fieldErrorOf(errors, ADD_ACCOUNT_PROXY_FIELDS)} aside={<TextLink href={href('/proxies')}>Add a proxy</TextLink>}>
                 <ProxyPicker proxies={list} value={form.proxy} onChange={proxy => set({ proxy })} />
               </Field>
             </FormGrid>
-            {form.kind === 'key' && <div><SegmentedControl aria-label="How many keys" value={form.many ? 'several' : 'one'} onValueChange={next => { set({ many: next === 'several' }); setErrors({}); }}
+            {form.kind === 'key' && <div><SegmentedControl aria-label="How many keys" value={form.many ? 'several' : 'one'} onValueChange={next => { set({ many: next === 'several' }); saving.clear(); }}
               options={[{ value: 'one', label: 'One key' }, { value: 'several', label: 'Several keys' }]} /></div>}
             {!several && <Field label="Account ID" error={errors['account_id'] ?? (idTaken ? fieldError('account_id', 'taken') : undefined)}>
               <TextInput mono required autoComplete="off" spellCheck={false} value={form.id} onChange={event => set({ id: event.target.value })} />
@@ -146,7 +135,7 @@ export function AddAccountPage({ query }: { query: URLSearchParams }) {
                 placeholder={groups.length ? 'Pick a group or type a new name' : 'Type a name'} />
             </Field>
             <Inline gap={2}>
-              <Button type="submit" variant="primary" loading={busy} disabled={!ready}>
+              <Button type="submit" variant="primary" loading={saving.busy} disabled={!ready}>
                 {form.kind === 'subscription' ? 'Save and sign in' : several && keys.length > 1 ? `Add ${keys.length} accounts` : 'Add account'}
               </Button>
               <LinkButton href={href('/accounts')}>Cancel</LinkButton>

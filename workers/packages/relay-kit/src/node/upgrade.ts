@@ -223,6 +223,11 @@ export function upgradeWorkspace(options: UpgradeOptions): UpgradeResult {
   const composeOwner = regularFile(composePath);
   const composeText = composeOwner === null ? null : readFileText(composePath, "compose file", MAX_CONFIG_BYTES);
   const suffix = backupSuffix(composeText, options.version);
+  // Checked before anything is written: a refusal leaves the directory as it was.
+  const composeKeep = composeText === null ? null : pairedComposeKeep(composeText);
+  if (composeKeep !== null && options.image === null) {
+    throw new RelayKitError("usage", "upgrade needs the image compose.yaml should run: pass --image <image@sha256:...> (the published image sets $GRAY_ASSISTANT_IMAGE)");
+  }
   const source = current === null ? oldPath : configPath;
   const text = readFileText(source, "config", MAX_CONFIG_BYTES);
   const members = configRewrites(parseTree(text));
@@ -249,12 +254,10 @@ export function upgradeWorkspace(options: UpgradeOptions): UpgradeResult {
   if (composeOwner === null || composeText === null) {
     notes.push(`no ${PAIRED_COMPOSE_FILE} in ${directory}: a host install starts the agent itself; point it at ${configPath}`);
   } else {
-    const keep = pairedComposeKeep(composeText);
+    const keep = composeKeep;
     if (keep === null) {
       notes.push(`${composePath} was not written by init --pair (or names no project or state volume): left as it is; mount ${INIT_FILES.config} at /etc/gray-assistant/gray-assistant.jsonc and the state volume at ${STATE_MOUNT}`);
-    } else if (options.image === null) {
-      throw new RelayKitError("usage", "upgrade needs the image compose.yaml should run: pass --image <image@sha256:...> (the published image sets $GRAY_ASSISTANT_IMAGE)");
-    } else {
+    } else if (options.image !== null) {
       project = keep.name;
       const composeNext = pairedComposeText(options.image, loaded.daemon.relayId, keep, options.version);
       if (composeNext !== composeText) {

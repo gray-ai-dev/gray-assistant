@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, Children, isValidElement, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
 import Markdown, { type Components, type ExtraProps } from 'react-markdown';
 import rehypeSlug from 'rehype-slug';
 import remarkGfm from 'remark-gfm';
-import { ArrowLeft } from '../components/icons';
+import { ArrowLeft, DownloadSimple } from '../components/icons';
 import type { ArticleImage, ArticleLang, ArticleProps } from './Article';
+import { LinkButton } from './Button';
 import { cx } from './cx';
 import { focusHeading } from './focus';
 import { OnThisPage, useSectionMark } from './OnThisPage';
 import { FixedLayer } from './popup';
 import { remarkDropComments } from './article-comments';
+import { remarkArticleTabs } from './article-tabs';
 import { CodeBlock, type CodeLanguage } from './Code';
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from './Data';
 import { Skeleton } from './Feedback';
+import { TabPanel, Tabs } from './Segmented';
 import { StackedColumnsProvider } from './StackedColumns';
 import { InlineCode } from './Text';
 import './article.css';
@@ -21,14 +24,33 @@ type Node = NonNullable<ExtraProps['node']>;
 type Child = Node['children'][number];
 
 /** The words the article itself adds, in its language. */
-const WORDS: Record<ArticleLang, { anchor: string; table: string; contents: string; top: string }> = {
-  en: { anchor: 'Link to this section', table: 'Table', contents: 'On this page', top: 'Back to top' },
-  zh: { anchor: '本节链接', table: '表格', contents: '本页内容', top: '回到顶部' },
+const WORDS: Record<ArticleLang, { anchor: string; table: string; contents: string; top: string; copyCode: string }> = {
+  en: { anchor: 'Link to this section', table: 'Table', contents: 'On this page', top: 'Back to top', copyCode: 'Copy code' },
+  zh: { anchor: '本节链接', table: '表格', contents: '本页内容', top: '回到顶部', copyCode: '复制代码' },
 };
 
 type Outline = { id: string; label: string }[];
 
 const LANGUAGES: readonly CodeLanguage[] = ['bash', 'javascript', 'python', 'json', 'toml'];
+const LANGUAGE_ALIASES: Record<string, CodeLanguage> = {
+  sh: 'bash',
+  shell: 'bash',
+  zsh: 'bash',
+  js: 'javascript',
+  jsx: 'javascript',
+  ts: 'javascript',
+  tsx: 'javascript',
+  typescript: 'javascript',
+  py: 'python',
+  jsonc: 'json',
+};
+
+function resolveCodeLanguage(named: string | undefined): CodeLanguage {
+  if (!named) return 'text';
+  const lower = named.toLowerCase();
+  if ((LANGUAGES as readonly string[]).includes(lower)) return lower as CodeLanguage;
+  return LANGUAGE_ALIASES[lower] ?? 'text';
+}
 
 /** The text inside a node of the rendered tree (a code block's source, a header cell's words). */
 function textOf(node: Child | Node): string {
@@ -47,8 +69,7 @@ function elements(node: Node | undefined, tagName: string): Node[] {
   return found;
 }
 
-/** A table of more than two columns becomes a card per row on a phone (StackedTable's look): each body cell takes its
- *  column's header words as its label (`data-label`), so a column that would sit off the screen is read in place. */
+/** A table of more than two columns becomes a card per row on a phone (StackedTable's look). */
 const STACK_FROM_COLUMNS = 3;
 function rehypeCellLabels() {
   return (tree: { children: Child[] }) => {
@@ -67,10 +88,30 @@ function rehypeCellLabels() {
   };
 }
 
-/** A figure at its natural width, never wider than the column; on a narrow screen it keeps a readable size and the
- *  frame scrolls sideways instead of shrinking it further. The caption is the image's alt text, shown: assistive
- *  technology reads it once, as the image's name. With a dark version, the site's theme picks which one shows (the
- *  other is display: none, so it is neither seen nor read). */
+/** Renders `<!-- tabs -->` Markdown sections using the design system's native `Tabs` and `TabPanel`. */
+function ArticleTabs({ label, children }: { label: string; children: ReactNode }) {
+  const tabsId = useId();
+  const panels = Children.toArray(children).filter(
+    (child): child is ReactElement<{ 'data-article-tab'?: string; children?: ReactNode }> =>
+      isValidElement(child) && typeof (child.props as Record<string, unknown>)['data-article-tab'] === 'string',
+  );
+  const [active, setActive] = useState('0');
+  const current = panels[Number(active)] ? active : '0';
+  const items = panels.map((panel, index) => ({
+    value: String(index),
+    label: panel.props['data-article-tab'] ?? `Tab ${index + 1}`,
+  }));
+  const selected = panels[Number(current)];
+  if (!panels.length) return <div>{children}</div>;
+  return (
+    <div className="ui-article__tabs">
+      <Tabs id={tabsId} aria-label={label} items={items} value={current} onValueChange={setActive} />
+      {selected && <TabPanel tabs={tabsId} value={current} gap={3} className="ui-article__tab-panel">{selected.props.children}</TabPanel>}
+    </div>
+  );
+}
+
+/** A figure at its natural width, never wider than the column, scrolling sideways inside its frame when needed. */
 function Figure({ image, alt }: { image: ArticleImage; alt: string }) {
   const [natural, setNatural] = useState<number>();
   const style = natural ? { '--ui-article-figure-width': `${natural}px` } as CSSProperties : undefined;
@@ -84,9 +125,8 @@ function Figure({ image, alt }: { image: ArticleImage; alt: string }) {
   </figure>;
 }
 
-/** The article's page: the row above the title (`back`, `tools`), then the text, or its shape while it loads, and
- *  `foot`; its sections listed beside it (`OnThisPage`) once it has two or more. */
-export function ArticleView({ back, tools, markdown, foot, loadingLabel = 'Loading the article', onSection, ...content }: ArticleProps) {
+/** The article's page: bar above the title (`back`, `tools`), then text, `foot`, and sticky `OnThisPage` outline. */
+export function ArticleView({ back, tools, markdown, after, foot, loadingLabel = 'Loading the article', onSection, ...content }: ArticleProps) {
   const [outline, setOutline] = useState<Outline>([]);
   const [current, setCurrent] = useSectionMark(outline.map(item => item.id));
   const words = WORDS[content.lang];
@@ -106,7 +146,7 @@ export function ArticleView({ back, tools, markdown, foot, loadingLabel = 'Loadi
         {tools && <div className="ui-article__tools">{tools}</div>}
       </div>}
       {markdown == null ? <div className="ui-article ui-article--loading"><Skeleton lines={8} label={loadingLabel} /></div>
-        : <ArticleContent markdown={markdown} onOutline={setOutline} {...content} />}
+        : <ArticleContent markdown={markdown} after={after} onOutline={setOutline} {...content} />}
       {foot && <div className="ui-article__foot">{foot}</div>}
     </div>
     {listed && <aside className="ui-article-frame__rail" lang={content.lang}><FixedLayer>
@@ -116,11 +156,11 @@ export function ArticleView({ back, tools, markdown, foot, loadingLabel = 'Loadi
   </div>;
 }
 
-function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref, section, onTitle, onOutline }: Omit<ArticleProps, 'back' | 'tools' | 'loadingLabel' | 'foot' | 'onSection'> & { markdown: string; onOutline: (outline: Outline) => void }) {
+function ArticleContent({ markdown, after, lang, resolveLink, resolveImage, headingHref, section, onTitle, onOutline }: Omit<ArticleProps, 'back' | 'tools' | 'loadingLabel' | 'foot' | 'onSection'> & { markdown: string; onOutline: (outline: Outline) => void }) {
   const root = useRef<HTMLElement>(null);
   const words = WORDS[lang];
+  const hasAfter = !!after;
 
-  // The article's `##` sections, by their words without the link beside them, for the list beside the text.
   useEffect(() => {
     const headings = [...root.current?.querySelectorAll<HTMLElement>(':scope > h2[id]') ?? []];
     const next = headings.map(heading => ({
@@ -129,14 +169,13 @@ function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref
     })).filter(item => item.label);
     onOutline(next);
     return () => onOutline([]);
-  }, [markdown, onOutline]);
+  }, [markdown, hasAfter, onOutline]);
 
   useEffect(() => {
     const title = root.current?.querySelector('h1')?.textContent?.trim();
     if (title) onTitle?.(title);
   }, [markdown, onTitle]);
 
-  // The heading asked for, once the images above it have their height.
   useEffect(() => {
     const article = root.current;
     if (!section || !article) return;
@@ -163,11 +202,23 @@ function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref
     };
     return {
       h1: heading(1), h2: heading(2), h3: heading(3), h4: heading(4), h5: heading(4), h6: heading(4),
-      // An image alone in its paragraph is a figure, not a picture in a line of text.
+      div: ({ node: _node, children, ...rest }) => {
+        const props = rest as Record<string, unknown>;
+        if (typeof props['data-article-tabs'] === 'string') {
+          return <ArticleTabs label={props['data-article-tabs']}>{children}</ArticleTabs>;
+        }
+        return <div {...rest}>{children}</div>;
+      },
       p: ({ node, children }) => {
         const content = node?.children.filter(child => !(child.type === 'text' && !child.value.trim())) ?? [];
-        const only = content.length === 1 && content[0].type === 'element' && content[0].tagName === 'img' ? content[0] : null;
-        if (only) return image(only.properties.src, only.properties.alt);
+        const only = content.length === 1 && content[0].type === 'element' ? content[0] : null;
+        if (only?.tagName === 'img') return image(only.properties.src, only.properties.alt);
+        if (only?.tagName === 'a' && only.properties.title === 'download' && typeof only.properties.href === 'string') {
+          const to = resolveLink ? resolveLink(only.properties.href) : /^https?:\/\//i.test(only.properties.href) ? only.properties.href : null;
+          if (to != null) {
+            return <p className="ui-article__cta"><LinkButton variant="primary" icon={<DownloadSimple size={15} aria-hidden="true" />} href={to}>{textOf(only)}</LinkButton></p>;
+          }
+        }
         return <p>{children}</p>;
       },
       img: ({ src, alt }) => image(src, alt),
@@ -181,12 +232,9 @@ function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref
         const code = elements(node, 'code')[0];
         const classes = code?.properties.className;
         const named = (Array.isArray(classes) ? classes : []).map(String).find(name => name.startsWith('language-'))?.slice('language-'.length);
-        const language = LANGUAGES.find(item => item === named) ?? 'text';
-        return <CodeBlock className="ui-article__code" code={code ? textOf(code).replace(/\n$/, '') : ''} language={language} copy={false} />;
+        return <CodeBlock className="ui-article__code" code={code ? textOf(code).replace(/\n$/, '') : ''} language={resolveCodeLanguage(named)} copy copyIcon="corner" copyLabel={words.copyCode} />;
       },
       table: ({ node, children }) => {
-        // A column needs about 10rem before its sentences break every few words: a wider table scrolls in its frame,
-        // and on a phone (article.css drops the minimum) its rows become cards labelled by the headers.
         const headers = elements(elements(node, 'thead')[0], 'th').map(cell => textOf(cell).trim());
         const columns = headers.length;
         const stacked = columns >= STACK_FROM_COLUMNS;
@@ -207,6 +255,7 @@ function ArticleContent({ markdown, lang, resolveLink, resolveImage, headingHref
   }, [headingHref, resolveImage, resolveLink, words]);
 
   return <article ref={root} lang={lang} className={`ui-article ui-article--${lang}`}>
-    <Markdown remarkPlugins={[remarkGfm, remarkDropComments]} rehypePlugins={[rehypeSlug, rehypeCellLabels]} components={components}>{markdown}</Markdown>
+    <Markdown remarkPlugins={[remarkGfm, remarkArticleTabs, remarkDropComments]} rehypePlugins={[rehypeSlug, rehypeCellLabels]} components={components}>{markdown}</Markdown>
+    {after}
   </article>;
 }

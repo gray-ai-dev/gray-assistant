@@ -90,5 +90,28 @@ export function MenuGroup({ label, action, children }: { label: ReactNode; actio
   </BaseMenu.Group>;
 }
 
+/** A single compact horizontal row inside a `Menu`: a quiet label on the left and icon-only actions on the right. */
+export function MenuIconRow({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return <BaseMenu.Group className="ui-menu__icon-row">
+    <BaseMenu.GroupLabel className="ui-menu__icon-row-label">{label}</BaseMenu.GroupLabel>
+    <div className="ui-menu__icon-row-actions">{children}</div>
+  </BaseMenu.Group>;
+}
+
+/** An icon-only link inside `MenuIconRow` (Base UI Menu.LinkItem with an accessible name and Tooltip). */
+export function MenuIconLink({ href, newTab, label, icon }: { href: string; newTab?: boolean; label: string; icon: ReactNode }) {
+  return <Tooltip content={label}>
+    <BaseMenu.LinkItem
+      className="ui-menu__icon-link"
+      href={href}
+      aria-label={label}
+      closeOnClick
+      {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+    >
+      {icon}
+    </BaseMenu.LinkItem>
+  </Tooltip>;
+}
+
 /** A rule between groups of menu items. */
 export function MenuSeparator() { return <BaseMenu.Separator className="ui-menu__separator" />; }

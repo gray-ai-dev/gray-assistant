@@ -4,8 +4,8 @@
 @layer ui {
 .ui-picker__option-text { display: grid; flex: 1 1 auto; min-width: 0; gap: 1px; }
 .ui-picker__option-label { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-.ui-picker__option-detail { color: var(--text-secondary); font-size: var(--text-meta); overflow-wrap: anywhere; }
-.ui-picker__option-meta { flex-shrink: 0; color: var(--text-secondary); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
+.ui-picker__option-detail { --text-body: var(--text-meta); --text-support: var(--text-meta); --text-code: var(--text-meta); color: var(--text-secondary); font-size: var(--text-meta); overflow-wrap: anywhere; }
+.ui-picker__option-meta { --text-body: var(--text-meta); --text-support: var(--text-meta); --text-code: var(--text-meta); flex-shrink: 0; color: var(--text-secondary); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
 .ui-picker__option[data-selected] :is(.ui-picker__option-detail, .ui-picker__option-meta) { color: var(--text-secondary); }
 .ui-picker__note { flex-shrink: 0; margin: 8px 10px; color: var(--muted); font-size: var(--text-support); line-height: var(--leading-body); overflow-wrap: anywhere; }
 }

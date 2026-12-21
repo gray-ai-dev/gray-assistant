@@ -1,13 +1,38 @@
-import { Children, useRef, type CSSProperties, type ElementType, type HTMLAttributes, type ReactNode, type Ref } from 'react';
-import { useInView, useReducedMotion } from 'motion/react';
+import { Children, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ElementType, type HTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react';
 import { ArrowLeft } from '../components/icons';
 import { cx } from './cx';
+import { reducedMotionSource } from './reduced-motion';
 
-type Gap = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+const reduced = reducedMotionSource(typeof matchMedia === 'function' ? query => matchMedia(query) : undefined);
+
+/** Fires once when `ref` enters the viewport (`threshold: 0`, matching `useInView(..., { once: true, amount: 'some' })`).
+ *  Skips observing when `active` is false (reduced motion or nested section) or once seen; falls back to `true` without IntersectionObserver. */
+function useSeenOnce(ref: RefObject<HTMLElement | null>, active: boolean): boolean {
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (!active || seen) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setSeen(true); return; }
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(e => e.isIntersecting)) {
+          setSeen(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [active, seen, ref]);
+  return seen;
+}
+
+export type Gap = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 type Box = Omit<HTMLAttributes<HTMLElement>, 'title'> & { as?: ElementType; className?: string; children?: ReactNode };
 
-/** The page column under the app bar. `narrow` suits settings and forms. */
-export function Page({ size = 'default', as: Tag = 'div', className, ...rest }: Box & { size?: 'default' | 'narrow' | 'wide' }) {
+/** The page column under the app bar. `narrow` suits settings; `compact` suits focused checkout and single-column forms. */
+export function Page({ size = 'default', as: Tag = 'div', className, ...rest }: Box & { size?: 'default' | 'narrow' | 'compact' | 'wide' }) {
   return <Tag className={cx('ui-page', size !== 'default' && `ui-page--${size}`, className)} {...rest} />;
 }
 
@@ -54,8 +79,10 @@ export function SectionHeader({ title, tag, description, actions, icon, level = 
   const heading = <Heading className="ui-section-header__title" id={id} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{icon}{title}</Heading>;
   return <div className={cx('ui-section-header', size === 'sm' && 'ui-section-header--sm')}>
     <div className="ui-section-header__text">
-      {/* The tag sits outside the heading, so the heading's name (and a section's, which it labels) stays the title. */}
-      {tag != null ? <div className="ui-section-header__title-row">{heading}<span className="ui-section-header__tag">{tag}</span></div> : heading}
+      {/* The tag sits outside the heading, so the heading's name (and a section's, which it labels) stays the title. The
+          heading keeps one place in the tree, with a tag or without: a tag that arrives with its data (Traffic's window)
+          must not replace the heading element, which would drop focus from it and briefly take it out of the page. */}
+      <div className={tag != null ? 'ui-section-header__title-row' : 'ui-section-header__title-slot'}>{heading}{tag != null && <span className="ui-section-header__tag">{tag}</span>}</div>
       {description && <p className="ui-section-header__description">{description}</p>}
     </div>
     {actions && <div className="ui-section-header__actions">{actions}</div>}
@@ -64,12 +91,12 @@ export function SectionHeader({ title, tag, description, actions, icon, level = 
 
 /** A titled group of content. Sections stack with `Stack gap={8}`. A page's own sections (not one inside another,
  *  `level` 3) resolve in the first time they come into view: up from 18px, out of a 10px blur, each 75ms after the one
- *  before it (ui.css); not where motion is reduced. */
-export function Section({ title, tag, description, actions, icon, level, size, headingId, headingRef, className, children, ...rest }: Omit<Box, 'as'> & Partial<Omit<SectionHeaderProps, 'id'>> & { headingId?: string }) {
+ *  before it (ui.css); not where motion is reduced or `resolve={false}` (e.g. dense multi-section operations dashboards). */
+export function Section({ title, tag, description, actions, icon, level, size, headingId, headingRef, resolve = true, className, children, ...rest }: Omit<Box, 'as'> & Partial<Omit<SectionHeaderProps, 'id'>> & { headingId?: string; resolve?: boolean }) {
   const box = useRef<HTMLElement | null>(null);
-  const still = useReducedMotion();
-  const seen = useInView(box, { once: true, amount: 'some' });
-  const resolves = !still && (level == null || level === 2);
+  const still = useSyncExternalStore(reduced.subscribe, reduced.read, () => false);
+  const resolves = resolve && !still && (level == null || level === 2);
+  const seen = useSeenOnce(box, resolves);
   return <section ref={box} className={cx('ui-section', className)} data-resolve={resolves ? seen ? 'in' : 'out' : undefined} {...rest}>
     {title != null && <SectionHeader title={title} tag={tag} description={description} actions={actions} icon={icon} level={level} size={size} id={headingId} headingRef={headingRef} />}
     {children}

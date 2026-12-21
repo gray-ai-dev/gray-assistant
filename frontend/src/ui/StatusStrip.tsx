@@ -12,9 +12,10 @@ const HOVER_REST_MS = 50;
 export type StatusTone = 'ok' | 'warn' | 'bad' | 'none';
 /**
  * One period of a strip, e.g. an hour. `label` says it in words, as the cell's name: the popup it opens is a picture
- * of the same, kept from screen readers. `detail` is what opens from the cell (`StripDetail`).
+ * of the same, kept from screen readers. `detail` is what opens from the cell (`StripDetail`). `marked` puts a dot under
+ * the bar, for a period whose result was changed afterwards; `label` says so in words too.
  */
-export type StatusStripCell = { key: string; tone: StatusTone; label: string; detail?: ReactNode };
+export type StatusStripCell = { key: string; tone: StatusTone; label: string; detail?: ReactNode; marked?: boolean };
 
 /**
  * A run of periods in order, oldest first, as a status page draws them: a thin bar per period, all of one height, in
@@ -39,14 +40,23 @@ export type StatusStripCell = { key: string; tone: StatusTone; label: string; de
  *
  * `compact` gives each period 6px, as the Providers table's Uptime bar draws its segments, instead of the room the
  * strip is given; on a phone it takes the line's width again, its columns touch targets.
+ *
+ * With `onSelect` a press on a cell picks its period, shown under the strip, instead of opening its `detail` (which
+ * still opens under a resting pointer and the keyboard focus, above the strip, clear of what the press shows); the cell
+ * whose key is `selected` is outlined and pressed (`aria-pressed`). `still` draws the strip as a picture named by
+ * `label`, its cells no controls: for a long list of strips whose rows each open their record.
  */
-export function StatusStrip({ cells, label, axis, state, compact, className }: {
+export function StatusStrip({ cells, label, axis, state, compact, className, selected, onSelect, still }: {
   cells: readonly StatusStripCell[];
   label: string;
   axis?: readonly [ReactNode, ReactNode];
   state?: 'loading' | 'unavailable';
   compact?: boolean;
   className?: string;
+  /** The key of the picked period, with `onSelect`. */
+  selected?: string | null;
+  onSelect?: (key: string) => void;
+  still?: boolean;
 }) {
   const handle = useMemo(() => Tooltip.createHandle<number>(), []);
   const popup = useRef<HTMLDivElement>(null);
@@ -54,23 +64,24 @@ export function StatusStrip({ cells, label, axis, state, compact, className }: {
   const positionMethod = usePopupPositionMethod();
   const times = axis && <StripTimes axis={axis} />;
   className = cx(compact && 'ui-strip--compact', className);
-  if (state) return <div className={cx('ui-strip', className)} style={{ '--ui-strip-cells': cells.length } as CSSProperties}>
-    <div role="img" aria-label={label} aria-busy={state === 'loading' || undefined} className="ui-strip__cells" data-state={state}>
-      {cells.map(cell => <span key={cell.key} className="ui-strip__cell" />)}
+  if (state || still) return <div className={cx('ui-strip', className)} style={{ '--ui-strip-cells': cells.length } as CSSProperties}>
+    <div role="img" aria-label={label} aria-busy={state === 'loading' || undefined} className="ui-strip__cells" data-state={state} data-still={!state || undefined}>
+      {cells.map(cell => <span key={cell.key} className="ui-strip__cell" data-tone={state ? undefined : cell.tone} data-marked={!state && cell.marked || undefined} />)}
     </div>
     {times}
   </div>;
   return <div className={cx('ui-strip', className)} style={{ '--ui-strip-cells': cells.length } as CSSProperties}>
     <Toolbar.Root aria-label={label} className="ui-strip__cells">
       {cells.map((cell, index) => <Tooltip.Trigger key={cell.key} handle={handle} id={`${id}-${index}`} payload={index} delay={HOVER_REST_MS} closeOnClick={false}
-        render={<Toolbar.Button className="ui-strip__cell" data-tone={cell.tone} aria-label={cell.label}
-          style={{ '--ui-strip-index': index } as CSSProperties} onClick={event => handle.open(event.currentTarget.id)} onKeyDown={event => scrollDetail(event, popup.current)} />} />)}
+        render={<Toolbar.Button className="ui-strip__cell" data-tone={cell.tone} data-marked={cell.marked || undefined} aria-label={cell.label}
+          aria-pressed={onSelect ? cell.key === selected : undefined}
+          style={{ '--ui-strip-index': index } as CSSProperties} onClick={event => { if (onSelect) onSelect(cell.key); else handle.open(event.currentTarget.id); }} onKeyDown={event => scrollDetail(event, popup.current)} />} />)}
     </Toolbar.Root>
     {times}
     <Tooltip.Root handle={handle}>{({ payload }) => {
       const cell = payload === undefined ? undefined : cells[payload];
       return cell?.detail == null ? null : <Tooltip.Portal>
-        <Tooltip.Positioner className="ui-strip-positioner" positionMethod={positionMethod} side="bottom" sideOffset={8} collisionPadding={8}>
+        <Tooltip.Positioner className="ui-strip-positioner" positionMethod={positionMethod} side={onSelect ? 'top' : 'bottom'} sideOffset={8} collisionPadding={8}>
           {/* Out of the tab order: a scroller with nothing focusable inside would be a tab stop of its own (Chrome), and
               the popup is a picture of the cell's words, hidden from screen readers. */}
           <StripPopup popup={popup} cellKey={cell.key}>{cell.detail}</StripPopup>

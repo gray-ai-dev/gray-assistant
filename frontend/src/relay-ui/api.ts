@@ -145,10 +145,26 @@ async function errorOf(response: Response): Promise<ApiError> {
   }
 }
 
-export async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
+/**
+ * How long a read waits for its whole answer: above the longest bound a read of the page's server waits through, the
+ * panel read's POST to Gray (`PANEL_POST_TIMEOUT_MS`, workers/packages/relay-kit/src/node/stack.ts defaultPost). A read
+ * that got no answer in time says what one that got none says: `unreachable`. Writes wait for their answer: one the page
+ * gave up on can still be made (an account stored, a push started), so a caller that knows its bound passes `timeoutMs`.
+ */
+export const READ_TIMEOUT_MS = 30_000;
+export const PANEL_POST_TIMEOUT_MS = 20_000;
+
+/** The caller's signal, and a deadline when there is one: what fetch is given. */
+function withDeadline(signal: AbortSignal | undefined, timeoutMs: number | null): AbortSignal | undefined {
+  if (timeoutMs === null) return signal;
+  const deadline = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
+
+export async function read<T>(path: string, signal?: AbortSignal, timeoutMs: number | null = READ_TIMEOUT_MS): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/ui/api/${path}`, { credentials: 'same-origin', signal, headers: { accept: 'application/json' } });
+    response = await fetch(`/ui/api/${path}`, { credentials: 'same-origin', signal: withDeadline(signal, timeoutMs), headers: { accept: 'application/json' } });
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiError(0, 'unreachable', null, null);
@@ -157,16 +173,18 @@ export async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return await response.json() as T;
 }
 
-export async function write<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+export async function write<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, options: { signal?: AbortSignal; timeoutMs?: number | null } = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/ui/api/${path}`, {
       method,
+      signal: withDeadline(options.signal, options.timeoutMs ?? null),
       credentials: 'same-origin',
       headers: { accept: 'application/json', 'x-gray-csrf': csrfToken, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
     throw new ApiError(0, 'unreachable', null, null);
   }
   if (!response.ok) throw await errorOf(response);

@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration, WebAuthnError } from '@simplewebauthn/browser';
-import { Button, CodeBlock, Field, InlineCode, Notice, Page, PageHeader, Panel, Stack, Text, TextInput, toast } from '../../ui';
+import { Button, CodeBlock, Field, InlineCode, Notice, Page, PageHeader, Panel, Stack, Text, TextInput, toast, useWrite } from '../../ui';
 import { ApiError, write, type UiMode } from '../api';
 import { navigate } from '../router';
 import { fieldError, refusalText } from '../words';
@@ -26,36 +26,42 @@ function promptFailure(error: unknown): string {
   return 'The passkey prompt failed.';
 }
 
+/** A refused sign-in code: under the field when the server names it, else the refusal's sentence. */
+function codeRefusal(error: unknown): string {
+  const refusal = error instanceof ApiError ? error : null;
+  return refusal?.field === 'code' ? fieldError('code', refusal.code) : refusalText(refusal?.code ?? 'internal');
+}
+
+/** Why an enrolment failed. The enrolment link is refused as the field `code`, which the form has no input for. */
+function enrollFailure(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'enroll_link_invalid') return 'This link has been used or has expired: each works once, for 15 minutes. Run gray-assistant ui enroll again.';
+  if (error instanceof ApiError && error.field === 'label') return 'Give the device a name of up to 64 characters.';
+  return promptFailure(error);
+}
+
 /** Public origin: a passkey, nothing else. */
 function PasskeySignIn() {
   const client = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const signing = useWrite({ errorMessage: promptFailure });
   const supported = browserSupportsWebAuthn();
   async function signIn() {
-    setBusy(true);
-    setFailure(null);
-    try {
+    await signing.run(async () => {
       const begin = await write<{ ceremony: string; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }>('POST', 'login/options', {});
       const response = await startAuthentication({ optionsJSON: begin.options });
       await write('POST', 'login/verify', { ceremony: begin.ceremony, response });
       await client.invalidateQueries();
       toast.success('Signed in.');
-    } catch (error) {
-      setFailure(promptFailure(error));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   return <Page size="narrow">
     <Stack gap={6}>
       <PageHeader title="Sign in to gray-assistant" description="The page gray-assistant serves on your machine. Sign in with a passkey." />
       {!supported && <Notice tone="warning" role="alert">This browser can’t use passkeys. Open the page in a current Chrome, Safari, Edge or Firefox.</Notice>}
-      {failure && <Notice tone="danger" role="alert">{failure}</Notice>}
+      {signing.error && <Notice tone="danger" role="alert">{signing.error}</Notice>}
       <Panel>
         <Stack gap={4}>
           <Text size="support" tone="muted">Your device asks for its fingerprint, face or PIN.</Text>
-          <div><Button variant="primary" loading={busy} disabled={!supported} onClick={() => void signIn()}>Sign in with a passkey</Button></div>
+          <div><Button variant="primary" loading={signing.busy} disabled={!supported} onClick={() => void signIn()}>Sign in with a passkey</Button></div>
         </Stack>
       </Panel>
       <CodeBlock language="bash" title="First time here?" level={2} copyLabel="Copy command"
@@ -69,35 +75,28 @@ function PasskeySignIn() {
 function CodeSignIn({ expired }: { expired: boolean }) {
   const client = useQueryClient();
   const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ field: boolean; text: string } | null>(null);
+  const signing = useWrite({ errorMessage: codeRefusal });
   async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
+    await signing.run(async () => {
       await write('POST', 'session', { code: code.trim() });
       if (expired) navigate('/accounts', { replace: true });
       await client.invalidateQueries();
       toast.success('Signed in.');
-    } catch (failure) {
-      const refusal = failure instanceof ApiError ? failure : null;
-      setError(refusal?.field === 'code' ? { field: true, text: fieldError('code', refusal.code) } : { field: false, text: refusalText(refusal?.code ?? 'internal') });
-    } finally {
-      setBusy(false);
-    }
+    });
   }
+  const notice = signing.formError(['code']);
   return <Page size="narrow">
     <Stack gap={6}>
       <PageHeader title="Sign in to gray-assistant" description="Use the link or the code gray-assistant printed in its terminal." />
       {expired && <Notice tone="warning" title="That sign-in link has been used or has expired">A link works once, for 10 minutes. Get a new one with the command below.</Notice>}
-      {error && !error.field && <Notice tone="danger" role="alert">{error.text}</Notice>}
+      {notice && <Notice tone="danger" role="alert">{notice}</Notice>}
       <Panel>
         <form onSubmit={event => { event.preventDefault(); void submit(); }}>
           <Stack gap={4}>
-            <Field label="Sign-in code" hint="The last 43 characters of the link." error={error?.field ? error.text : undefined}>
+            <Field label="Sign-in code" hint="The last 43 characters of the link." error={signing.fieldError('code')}>
               <TextInput mono required autoFocus autoComplete="off" spellCheck={false} value={code} onChange={event => setCode(event.target.value)} />
             </Field>
-            <div><Button type="submit" variant="primary" loading={busy} disabled={!code.trim()}>Sign in</Button></div>
+            <div><Button type="submit" variant="primary" loading={signing.busy} disabled={!code.trim()}>Sign in</Button></div>
           </Stack>
         </form>
       </Panel>
@@ -113,39 +112,31 @@ function CodeSignIn({ expired }: { expired: boolean }) {
 export function EnrollPage({ code }: { code: string }) {
   const client = useQueryClient();
   const [label, setLabel] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ field: boolean; text: string } | null>(null);
+  const enrolling = useWrite({ errorMessage: enrollFailure });
   const supported = browserSupportsWebAuthn();
   async function enroll() {
-    setBusy(true);
-    setFailure(null);
-    try {
+    await enrolling.run(async () => {
       const begin = await write<{ ceremony: string; options: Parameters<typeof startRegistration>[0]['optionsJSON'] }>('POST', 'passkeys/options', { code });
       const response = await startRegistration({ optionsJSON: begin.options });
       await write('POST', 'passkeys/verify', { code, ceremony: begin.ceremony, label: label.trim(), response });
       await client.invalidateQueries();
       toast.success('Passkey added. You’re signed in.');
       navigate('/accounts', { replace: true });
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'enroll_link_invalid') setFailure({ field: false, text: 'This link has been used or has expired: each works once, for 15 minutes. Run gray-assistant ui enroll again.' });
-      else if (error instanceof ApiError && error.field === 'label') setFailure({ field: true, text: 'Give the device a name of up to 64 characters.' });
-      else setFailure({ field: false, text: promptFailure(error) });
-    } finally {
-      setBusy(false);
-    }
+    });
   }
+  const notice = enrolling.formError(['label']);
   return <Page size="narrow">
     <Stack gap={6}>
       <PageHeader title="Add a passkey" description="This device will sign in with its fingerprint, face or PIN." />
       {!supported && <Notice tone="warning" role="alert">This browser can’t make passkeys. Open the link in a current Chrome, Safari, Edge or Firefox.</Notice>}
-      {failure && !failure.field && <Notice tone="danger" role="alert">{failure.text}</Notice>}
+      {notice && <Notice tone="danger" role="alert">{notice}</Notice>}
       <Panel>
         <form onSubmit={event => { event.preventDefault(); void enroll(); }}>
           <Stack gap={4}>
-            <Field label="Name of this device" hint="For example “Ops laptop”." error={failure?.field ? failure.text : undefined}>
+            <Field label="Name of this device" hint="For example “Ops laptop”." error={enrolling.fieldError('label')}>
               <TextInput required autoFocus maxLength={64} value={label} onChange={event => setLabel(event.target.value)} />
             </Field>
-            <div><Button type="submit" variant="primary" loading={busy} disabled={!supported || !label.trim()}>Create passkey</Button></div>
+            <div><Button type="submit" variant="primary" loading={enrolling.busy} disabled={!supported || !label.trim()}>Create passkey</Button></div>
           </Stack>
         </form>
       </Panel>

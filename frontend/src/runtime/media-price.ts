@@ -1,3 +1,5 @@
+import type { Locale } from './locale.ts';
+
 export type Modality = 'text' | 'embeddings' | 'image' | 'audio' | 'video';
 export type BillingUnit = 'images' | 'videos' | 'seconds' | 'characters' | 'requests';
 export type ServiceTierName = 'fast' | 'priority';
@@ -9,10 +11,24 @@ export const HOSTED_TOOL_LABELS: Record<HostedToolName, string> = {
   code_execution: 'Code execution',
   file_search: 'File search',
 };
+const HOSTED_TOOL_LABELS_ZH: Record<HostedToolName, string> = {
+  web_search: '网页搜索',
+  google_search: 'Google 搜索',
+  code_execution: '代码执行',
+  file_search: '文件搜索',
+};
+export const hostedToolLabel = (tool: HostedToolName, lang: Locale = 'en') =>
+  lang === 'zh' ? HOSTED_TOOL_LABELS_ZH[tool] : HOSTED_TOOL_LABELS[tool];
 export const SERVICE_TIER_LABELS: Record<ServiceTierName, string> = {
   fast: 'Fast',
   priority: 'Priority',
 };
+const SERVICE_TIER_LABELS_ZH: Record<ServiceTierName, string> = {
+  fast: '快速',
+  priority: '优先',
+};
+export const serviceTierLabel = (tier: ServiceTierName, lang: Locale = 'en') =>
+  lang === 'zh' ? SERVICE_TIER_LABELS_ZH[tier] : SERVICE_TIER_LABELS[tier];
 export type OfferLongContext = {
   threshold_input_tokens: number;
   input_microusd_per_million: number;
@@ -64,11 +80,13 @@ const protocols: Record<string, { label: string; modality: Modality; unit?: Bill
 export const protocolLabel = (protocol: string) => protocols[protocol]?.label || protocol;
 /**
  * A usage record's model and API as the request log shows them. A prepaid VM's charge (console vm-billing.ts: model
- * `vm:<instance type>`, protocol `vm_hosting`) reads as the VM's type, as the VM page's Size shows it, and "VM hosting";
- * it has no model page to link to (`vm`).
+ * `vm:<instance type>`, protocol `vm_hosting`) reads as the VM's type, as the VM page's Size shows it, and "VM hosting".
+ * A private pool term's commitment charge (protocol `pool_commitment`, model the pool) reads as the pool and "Pool
+ * commitment". Neither has a model page to link to (`vm`).
  */
 export function usageNames(model: string | null | undefined, protocol: string | null | undefined): { model: string | null; api: string | null; vm: boolean } {
   if (protocol === 'vm_hosting') return { model: model?.startsWith('vm:') ? model.slice(3) : model ?? null, api: 'VM hosting', vm: true };
+  if (protocol === 'pool_commitment') return { model: model ?? null, api: 'Pool commitment', vm: true };
   return { model: model ?? null, api: protocol ? protocolLabel(protocol) : null, vm: false };
 }
 export const protocolModality = (protocol: string): Modality | null => protocols[protocol]?.modality ?? null;
@@ -96,13 +114,17 @@ export function rateFieldsFor(protocol: string) {
 
 /** Singular and plural names. A rerank unit ("requests" in usage) is one search unit: up to 100 documents or chunks. */
 const units: Record<BillingUnit, [one: string, many: string]> = { images: ['image', 'images'], videos: ['video', 'videos'], seconds: ['second', 'seconds'], characters: ['character', 'characters'], requests: ['search unit', 'search units'] };
+const unitsZh: Record<BillingUnit, string> = { images: '张图片', videos: '个视频', seconds: '秒', characters: '个字符', requests: '次检索单位' };
 export const isBillingUnit = (value: unknown): value is BillingUnit => typeof value === 'string' && Object.hasOwn(units, value);
-export const unitName = (unit: BillingUnit, count = 1) => units[unit][count === 1 ? 0 : 1];
+export const unitName = (unit: BillingUnit, count = 1, lang: Locale = 'en') => lang === 'zh' ? unitsZh[unit] : units[unit][count === 1 ? 0 : 1];
 /** Characters are priced per million, like tokens; every other unit is priced per unit. */
 const perMillion = (unit: BillingUnit) => unit === 'characters';
 const unitDigits = (unit: BillingUnit) => perMillion(unit) ? 6 : 12;
 /** What one price buys: "1M characters", "search unit (up to 100 documents or chunks)", else the unit itself. */
-export const unitBasis = (unit: BillingUnit) => perMillion(unit) ? '1M characters' : unit === 'requests' ? 'search unit (up to 100 documents or chunks)' : units[unit][0];
+export const unitBasis = (unit: BillingUnit, lang: Locale = 'en') =>
+  lang === 'zh'
+    ? perMillion(unit) ? '100 万字符' : unit === 'requests' ? '次检索单位（最多 100 篇文档或分块）' : unitsZh[unit]
+    : perMillion(unit) ? '1M characters' : unit === 'requests' ? 'search unit (up to 100 documents or chunks)' : units[unit][0];
 
 /** Highest token price, including image and audio token rates: $1,000,000 per million tokens (the gateway's MAX_PRICE_MICROUSD_PER_MILLION). */
 export const MAX_MICROUSD_PER_MILLION = 1_000_000_000_000;
@@ -136,13 +158,15 @@ export const tokenPriceText = (micro: number) => scaledText(micro, 6);
 /** USD per hosted tool call → micro-USD per call. */
 export const parseToolPrice = (value: string) => parseScaled(value, 6, MAX_TOOL_PRICE_MICROUSD, '$100 per call');
 export const toolPriceText = (micro: number) => scaledText(micro, 6);
-export const formatToolPrice = (micro: number) => `${usd(toolPriceText(micro))} per call`;
+export const formatToolPrice = (micro: number, lang: Locale = 'en') =>
+  lang === 'zh' ? `${usd(toolPriceText(micro))} / 次调用` : `${usd(toolPriceText(micro))} per call`;
 /** USD per unit (per 1M characters) → micro-USD per million units. */
 export const parseUnitPrice = (value: string, unit: BillingUnit) => parseScaled(value, unitDigits(unit), MAX_UNIT_MICROUSD_PER_MILLION, perMillion(unit) ? '$100,000,000 per 1M characters' : `$100 per ${units[unit][0]}`);
 /** Micro-USD per million units → the exact USD per unit (per 1M characters) a provider edits. */
 export const unitPriceText = (micro: number, unit: BillingUnit) => scaledText(micro, unitDigits(unit));
 /** "$0.04 per image", "$0.10 per second", "$15.00 per 1M characters", "$0.002 per search unit (up to 100 documents or chunks)". */
-export const formatUnitPrice = (micro: number, unit: BillingUnit) => `${unitUsd(micro, unit)} per ${unitBasis(unit)}`;
+export const formatUnitPrice = (micro: number, unit: BillingUnit, lang: Locale = 'en') =>
+  lang === 'zh' ? `${unitUsd(micro, unit)} / ${unitBasis(unit, 'zh')}` : `${unitUsd(micro, unit)} per ${unitBasis(unit)}`;
 /** The USD amount alone, with at least two decimals: "$0.04". */
 export const unitUsd = (micro: number, unit: BillingUnit) => usd(unitPriceText(micro, unit));
 
@@ -193,7 +217,10 @@ export function unitPriceRange(routes: readonly { protocol: string; media?: Medi
   return values.length ? { unit, min: Math.min(...values), max: Math.max(...values) } : null;
 }
 /** The unit a list price is per, short: "second", "image", "1M characters", "search unit". */
-export const unitPer = (unit: BillingUnit) => perMillion(unit) ? '1M characters' : units[unit][0];
+export const unitPer = (unit: BillingUnit, lang: Locale = 'en') =>
+  lang === 'zh'
+    ? perMillion(unit) ? '100 万字符' : unitsZh[unit]
+    : perMillion(unit) ? '1M characters' : units[unit][0];
 /** A catalog route's customer media prices as offer terms: its image and audio token rates and its unit prices by selector. */
 export function routeMediaTerms(route: { media?: MediaRates | null; unit_prices?: Record<string, number> | null }): OfferMedia {
   const media: OfferMedia = {};
@@ -288,26 +315,42 @@ export type BillingRow = { label: string; quantity: number; rate: number | null;
  * API reported are evidence, shown at rate 0. A unit row without a unit price has rate null; the gateway bills a route
  * without a unit price by tokens and rejects units from it, so new charges do not have one.
  */
-export function billingRows(b: BillingRecord): BillingRow[] {
+export function billingRows(b: BillingRecord, lang: Locale = 'en'): BillingRow[] {
+  const zh = lang === 'zh';
   const u = b.billable_usage, m = b.customer_media || {};
   const tokens = m.unit_microusd_per_million == null, rate = (value: number) => tokens ? value : 0;
   const read = u.cache_read_input_tokens ?? 0, write = u.cache_write_input_tokens ?? 0, write1h = u.cache_write_1h_input_tokens ?? 0;
   const imageIn = u.image_input_tokens ?? 0, audioIn = u.audio_input_tokens ?? 0, imageOut = u.image_output_tokens ?? 0, audioOut = u.audio_output_tokens ?? 0;
   const mediaIn = imageIn || audioIn, mediaOut = imageOut || audioOut;
-  const rows: BillingRow[] = [{ label: read || write ? mediaIn ? 'Input · uncached text' : 'Input · uncached' : mediaIn ? 'Input · text' : 'Input', quantity: u.input_tokens - read - write - imageIn - audioIn, rate: rate(b.input_microusd_per_million) }];
-  if (imageIn) rows.push({ label: 'Input · image', quantity: imageIn, rate: rate(m.image_input_microusd_per_million ?? b.input_microusd_per_million) });
-  if (audioIn) rows.push({ label: 'Input · audio', quantity: audioIn, rate: rate(m.audio_input_microusd_per_million ?? b.input_microusd_per_million) });
-  if (read) rows.push({ label: 'Input · cache read', quantity: read, rate: rate(b.cache_read_microusd_per_million) });
-  if (write - write1h) rows.push({ label: 'Input · cache write', quantity: write - write1h, rate: rate(b.cache_write_microusd_per_million) });
-  if (write1h) rows.push({ label: 'Input · 1-hour cache write', quantity: write1h, rate: rate(b.cache_write_1h_microusd_per_million) });
-  rows.push({ label: mediaOut ? 'Output · text' : 'Output', quantity: u.output_tokens - imageOut - audioOut, rate: rate(b.output_microusd_per_million) });
-  if (imageOut) rows.push({ label: 'Output · image', quantity: imageOut, rate: rate(m.image_output_microusd_per_million ?? b.output_microusd_per_million) });
-  if (audioOut) rows.push({ label: 'Output · audio', quantity: audioOut, rate: rate(m.audio_output_microusd_per_million ?? b.output_microusd_per_million) });
-  if (positive(u.units)) { const unit = isBillingUnit(b.unit) ? b.unit : null; rows.push({ label: unit ? `Units · ${unitName(unit, 2)}` : 'Units', quantity: u.units, rate: m.unit_microusd_per_million ?? null, units: true, unit }); }
+  const rows: BillingRow[] = [{
+    label: read || write
+      ? mediaIn ? (zh ? '输入 · 未缓存文本' : 'Input · uncached text') : (zh ? '输入 · 未缓存' : 'Input · uncached')
+      : mediaIn ? (zh ? '输入 · 文本' : 'Input · text') : (zh ? '输入' : 'Input'),
+    quantity: u.input_tokens - read - write - imageIn - audioIn,
+    rate: rate(b.input_microusd_per_million),
+  }];
+  if (imageIn) rows.push({ label: zh ? '输入 · 图片' : 'Input · image', quantity: imageIn, rate: rate(m.image_input_microusd_per_million ?? b.input_microusd_per_million) });
+  if (audioIn) rows.push({ label: zh ? '输入 · 音频' : 'Input · audio', quantity: audioIn, rate: rate(m.audio_input_microusd_per_million ?? b.input_microusd_per_million) });
+  if (read) rows.push({ label: zh ? '输入 · 缓存读取' : 'Input · cache read', quantity: read, rate: rate(b.cache_read_microusd_per_million) });
+  if (write - write1h) rows.push({ label: zh ? '输入 · 缓存写入' : 'Input · cache write', quantity: write - write1h, rate: rate(b.cache_write_microusd_per_million) });
+  if (write1h) rows.push({ label: zh ? '输入 · 1 小时缓存写入' : 'Input · 1-hour cache write', quantity: write1h, rate: rate(b.cache_write_1h_microusd_per_million) });
+  rows.push({ label: mediaOut ? (zh ? '输出 · 文本' : 'Output · text') : (zh ? '输出' : 'Output'), quantity: u.output_tokens - imageOut - audioOut, rate: rate(b.output_microusd_per_million) });
+  if (imageOut) rows.push({ label: zh ? '输出 · 图片' : 'Output · image', quantity: imageOut, rate: rate(m.image_output_microusd_per_million ?? b.output_microusd_per_million) });
+  if (audioOut) rows.push({ label: zh ? '输出 · 音频' : 'Output · audio', quantity: audioOut, rate: rate(m.audio_output_microusd_per_million ?? b.output_microusd_per_million) });
+  if (positive(u.units)) {
+    const unit = isBillingUnit(b.unit) ? b.unit : null;
+    rows.push({
+      label: unit ? (zh ? `按量 · ${unitName(unit, 2, 'zh')}` : `Units · ${unitName(unit, 2)}`) : (zh ? '按量' : 'Units'),
+      quantity: u.units,
+      rate: m.unit_microusd_per_million ?? null,
+      units: true,
+      unit,
+    });
+  }
   if (u.tool_calls) {
     for (const tool of HOSTED_TOOL_ORDER) {
       const count = u.tool_calls[tool];
-      if (positive(count)) rows.push({ label: `Tool · ${HOSTED_TOOL_LABELS[tool]}`, quantity: count, rate: b.customer_tool_prices?.[tool] ?? null, tool: true });
+      if (positive(count)) rows.push({ label: zh ? `工具 · ${hostedToolLabel(tool, 'zh')}` : `Tool · ${HOSTED_TOOL_LABELS[tool]}`, quantity: count, rate: b.customer_tool_prices?.[tool] ?? null, tool: true });
     }
   }
   return rows;

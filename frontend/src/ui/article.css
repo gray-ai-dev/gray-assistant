@@ -57,9 +57,10 @@
   .ui-article :is(ul, ol):has(> li > :is(.ui-table-wrap, .ui-code)) { max-width: none; }
 
   .ui-article p { margin: 0 0 1.25rem; color: inherit; text-wrap: pretty; }
+  .ui-article .ui-article__cta { margin: 1rem 0 1.25rem; }
   .ui-article strong { font-weight: var(--weight-strong); }
-  .ui-article a { color: var(--text); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--strong-border); text-underline-offset: .2em; }
-  @media (hover: hover) and (pointer: fine) { .ui-article a:hover { text-decoration-color: currentColor; } }
+  .ui-article a:not(.ui-button) { color: var(--text); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--strong-border); text-underline-offset: .2em; }
+  @media (hover: hover) and (pointer: fine) { .ui-article a:not(.ui-button):hover { text-decoration-color: currentColor; } }
 
   /* Headings, as the design team's doc screens set them: the title at the page title's size, the paragraph under it as
      the page's lead, each section behind a rule with its heading in large book type, then smaller headings close to
@@ -89,6 +90,10 @@
 
   .ui-article blockquote { margin: 0 0 1.25rem; padding-left: var(--space-4); border-left: 2px solid var(--strong-border); color: var(--muted); }
   .ui-article hr { margin: 2.5rem 0; border: 0; border-top: 1px solid var(--border); }
+  /* h2 already draws its own section divider above; avoid double horizontal rules when markdown uses `---` before `##`. */
+  .ui-article hr:has(+ h2) { display: none; }
+  .ui-article__tabs { margin: 1.5rem 0 1.75rem; }
+  .ui-article__tab-panel { padding-top: var(--space-4); }
 
   /* Code and tables: the design system's blocks, set apart from the text around them. */
   .ui-article .ui-inline-code { font-size: .875em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }

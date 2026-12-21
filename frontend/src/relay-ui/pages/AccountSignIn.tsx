@@ -6,8 +6,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Field, Inline, InlineCode, LinkButton, Notice, Progress, Stack, Step, Steps, Text, TextInput, type StepState } from '../../ui';
 import { ApiError, write, type Account, type SignInView } from '../api';
-import { BUSY_MS, keepSignInSession, signInSession, takeSignIn, useChanged, useLocal, useNow } from '../data';
-import { clockText, refusalText, refusalWords, VENDOR_LABEL } from '../words';
+import { generations, useAction, useOnce } from '../actions';
+import { keepSignInSession, signInPoll, signInSession, takeSignIn, useChanged, useLocal, useNow } from '../data';
+import { clockText, pasteKind, refusalText, refusalWords, VENDOR_LABEL } from '../words';
 import { CopyButton } from './parts';
 
 /** An address the page may open: the vendor's own, over https only without credentials (UI-05). */
@@ -33,6 +34,12 @@ const PASTE = {
     label: 'Address',
     hint: <>It starts with <InlineCode>http://localhost</InlineCode> and doesn’t load. Copy all of it from the address bar.</>,
   },
+  // A kind a newer gray-assistant asks for: the field still shows.
+  other: {
+    step: 'Give back what the vendor shows',
+    label: 'What the vendor shows',
+    hint: undefined,
+  },
 } as const;
 
 export function AccountSignIn({ account }: { account: Account }) {
@@ -52,7 +59,7 @@ export function AccountSignIn({ account }: { account: Account }) {
   const stage = useRef(1);
   const sign = useLocal<SignInView>(`sign-in/${encodeURIComponent(session ?? '')}`, {
     enabled: session !== null,
-    live: data => !data || data.state === 'starting' || data.state === 'prompt' || data.state === 'working' ? BUSY_MS : false,
+    live: signInPoll,
   });
   const view = session === null ? null : sign.data ?? answered;
   const state = view?.state ?? null;
@@ -68,47 +75,63 @@ export function AccountSignIn({ account }: { account: Account }) {
     setOpenedUrl(null);
   }
 
-  async function start() {
+  // One start and one answer at a time (a second Enter does nothing); a cancel takes over from either, and an answer
+  // that arrives after a later start, answer or cancel is not this screen's any more.
+  const start = useAction(begin).run;
+  const send = useAction(answer).run;
+  const turns = useOnce(generations);
+
+  async function begin() {
+    const ticket = turns.take();
     setBusy('start');
     setFailure(null);
     try {
-      follow(await write<SignInView>('POST', `accounts/${encodeURIComponent(id)}/sign-in`));
+      const next = await write<SignInView>('POST', `accounts/${encodeURIComponent(id)}/sign-in`);
+      if (turns.current(ticket)) follow(next);
     } catch (error) {
+      if (!turns.current(ticket)) return;
       if (error instanceof ApiError && error.code === 'not_available') setUnavailable(true);
       else setFailure(refusalWords(error instanceof ApiError ? error : null));
     } finally {
-      setBusy(null);
+      if (turns.current(ticket)) setBusy(null);
     }
   }
 
-  async function send() {
+  async function answer() {
     if (session === null || text.trim() === '') return;
+    const ticket = turns.take();
     setBusy('input');
     setFailure(null);
     try {
       // Whoever pastes the vendor's answer has been to the vendor's page, however they opened it.
       setOpenedUrl(view?.prompt?.url ?? null);
-      sign.set(await write<SignInView>('POST', `sign-in/${encodeURIComponent(session)}/input`, { text: text.trim() }));
+      const next = await write<SignInView>('POST', `sign-in/${encodeURIComponent(session)}/input`, { text: text.trim() });
+      if (!turns.current(ticket)) return;
+      sign.set(next);
       setText('');
     } catch (error) {
+      if (!turns.current(ticket)) return;
       setFailure(refusalWords(error instanceof ApiError ? error : null));
       await sign.reload();
     } finally {
-      setBusy(null);
+      if (turns.current(ticket)) setBusy(null);
     }
   }
 
   async function cancel() {
     if (session === null) return;
+    const ticket = turns.take();
     setBusy('cancel');
     try {
       await write('DELETE', `sign-in/${encodeURIComponent(session)}`);
     } catch {
       // Cancelled either way: a session that is gone has nothing left to cancel.
     } finally {
-      setBusy(null);
-      setFailure(null);
-      follow(null);
+      if (turns.current(ticket)) {
+        setBusy(null);
+        setFailure(null);
+        follow(null);
+      }
     }
   }
 
@@ -129,7 +152,7 @@ export function AccountSignIn({ account }: { account: Account }) {
 
   const prompt = view?.prompt ?? null;
   const device = prompt?.kind === 'device_code';
-  const paste = prompt?.paste ?? null;
+  const paste = pasteKind(prompt?.paste);
   const link = webAddress(prompt?.url);
   const failed = state === 'failed', done = state === 'done';
   // Which step the sign-in is at. A failure does not say where it stopped, so it marks the last step seen under way.

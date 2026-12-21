@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { RadioGroup } from '@cloudflare/kumo/primitives/radio-group';
+import { Radio } from '@cloudflare/kumo/primitives/radio';
 import { Monitor, Moon, Sun } from '../components/icons';
 import { ChoiceMenu, ChoiceMenuRadioGroup, ChoiceMenuRadioItem } from './ChoiceMenu';
 import { cx } from './cx';
 import {
-  nextThemePreference,
   parseThemePreference,
   resolveTheme,
   THEME_OPTIONS,
@@ -99,13 +100,15 @@ export type ThemeSwitchProps = {
    *  rail's footer stays two buttons tall and its links fit a 768px window. */
   compact?: boolean;
   label?: string;
+  optionLabels?: Partial<Record<ThemePreference, string>>;
   className?: string;
 };
 
 /**
- * Accessible Light / System / Dark theme control implementing the full WAI-ARIA
- * `radiogroup` keyboard contract: roving `tabIndex`, Left/Right/Up/Down/Home/End
- * navigation, immediate selection with focus transfer, and WCAG >= 3:1 focus rings.
+ * The Light / System / Dark choice: a Base UI RadioGroup (through Kumo), which owns the checked state, the one tab stop
+ * on the chosen theme and the arrow keys (each moves to a theme and chooses it). Base UI leaves Home and End off for a
+ * radio group; here they choose the first and the last theme, as the switch did before.
+ * Each theme is an icon and a word, with its name as a tooltip where the word is cut off.
  */
 export function ThemeSwitch({
   value,
@@ -113,22 +116,15 @@ export function ThemeSwitch({
   options = THEME_OPTIONS,
   compact = false,
   label = 'Theme',
+  optionLabels,
   className,
 }: ThemeSwitchProps) {
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeOption = options.includes(value) ? value : options[0] ?? 'light';
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: ThemePreference) => {
-    const next = nextThemePreference(current, event.key, options);
-    if (!next) return;
-    event.preventDefault();
-    onValueChange(next);
-    const nextIndex = options.indexOf(next);
-    if (nextIndex >= 0) refs.current[nextIndex]?.focus();
-  };
+  const labelOf = (option: ThemePreference) => optionLabels?.[option] ?? OPTION_META[option].label;
 
   if (compact) {
-    const { label: currentLabel, Icon: CurrentIcon } = OPTION_META[activeOption];
+    const currentLabel = labelOf(activeOption);
+    const { Icon: CurrentIcon } = OPTION_META[activeOption];
     return (
       <div className={cx('ui-theme-switch', 'ui-theme-switch--compact', className)}>
         <ChoiceMenu
@@ -139,7 +135,8 @@ export function ThemeSwitch({
         >
           <ChoiceMenuRadioGroup value={activeOption} onValueChange={next => onValueChange(next as ThemePreference)}>
             {options.map(option => {
-              const { label: optionLabel, Icon } = OPTION_META[option];
+              const optionLabel = labelOf(option);
+              const { Icon } = OPTION_META[option];
               return <ChoiceMenuRadioItem key={option} value={option} label={optionLabel}>
                 <span className="ui-theme-switch__choice"><Icon size={14} aria-hidden="true" />{optionLabel}</span>
               </ChoiceMenuRadioItem>;
@@ -151,33 +148,37 @@ export function ThemeSwitch({
   }
 
   return (
-    <div
-      role="radiogroup"
+    <RadioGroup
       aria-label={label}
       className={cx('ui-theme-switch', className)}
+      value={activeOption}
+      onValueChange={next => { if (options.includes(next as ThemePreference)) onValueChange(next as ThemePreference); }}
+      onKeyDown={event => {
+        if (event.key !== 'Home' && event.key !== 'End') return;
+        const radios = event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
+        const index = event.key === 'Home' ? 0 : options.length - 1;
+        if (!options[index]) return;
+        event.preventDefault();
+        onValueChange(options[index]);
+        radios[index]?.focus();
+      }}
     >
-      {options.map((option, index) => {
-        const selected = option === activeOption;
-        const { label: optionLabel, Icon } = OPTION_META[option];
+      {options.map(option => {
+        const optionLabel = labelOf(option);
+        const { Icon } = OPTION_META[option];
         return (
           <Tooltip key={option} content={optionLabel} side="top">
-            <button
-              ref={node => { refs.current[index] = node; }}
-              type="button"
-              role="radio"
-              aria-checked={selected}
+            <Radio.Root
+              value={option}
               aria-label={optionLabel}
-              tabIndex={selected ? 0 : -1}
-              className={cx('ui-theme-switch__option', selected && 'ui-theme-switch__option--active')}
-              onClick={() => onValueChange(option)}
-              onKeyDown={event => handleKeyDown(event, option)}
+              className={cx('ui-theme-switch__option', option === activeOption && 'ui-theme-switch__option--active')}
             >
               <Icon size={14} aria-hidden="true" />
               <span className="ui-theme-switch__label">{optionLabel}</span>
-            </button>
+            </Radio.Root>
           </Tooltip>
         );
       })}
-    </div>
+    </RadioGroup>
   );
 }

@@ -24,21 +24,26 @@
 /* A pointer over a column shades it, and so does the open popup's, instead of lifting or outlining the bar. */
 @media (hover: hover) and (pointer: fine) { .ui-strip__cell:hover { background: var(--muted-surface); } }
 .ui-strip__cell[data-popup-open] { background: var(--accent-soft); }
+/* The picked period (`onSelect`): shaded and outlined in ink. A period changed afterwards (`marked`): an ink dot under its bar. */
+.ui-strip__cell[aria-pressed="true"] { background: var(--muted-surface); outline: 1px solid var(--text); }
+.ui-strip__cell[data-marked]::after { content: ""; position: absolute; inset: auto auto -5px 50%; width: 4px; height: 4px; translate: -50% 0; border-radius: 50%; background: var(--text); }
 .ui-strip__cell:focus-visible { z-index: 1; outline: 2px solid var(--focus-color); outline-offset: 0; }
 /* A strip still waiting for its data: pale bars pulsing in place. One whose read failed: hollow bars that stand still,
    so no data never reads as not checked. Neither opens anything. */
 .ui-strip__cells[data-state] .ui-strip__cell { cursor: default; }
+/* A strip drawn as a picture (`still`): it stands as it is, and a press on it is its row's. */
+.ui-strip__cells[data-still] .ui-strip__cell { animation: none; pointer-events: none; }
 .ui-strip__cells[data-state="loading"] .ui-strip__cell { animation: ui-strip-wait 1.4s ease-in-out infinite; animation-delay: 0s; }
 .ui-strip__cells[data-state="loading"] .ui-strip__cell::before { background: var(--border); }
 .ui-strip__cells[data-state="unavailable"] .ui-strip__cell::before { box-shadow: inset 0 0 0 1px var(--strong-border); }
-/* On a phone each column is a 44px touch target, its bar at the bottom of it. */
-@media (max-width: 600px) { .ui-strip__cells { height: 44px; } }
+/* On a phone or touch screen each column is a 44px touch target, its bar at the bottom of it. */
+@media (max-width: 600px), (pointer: coarse) { .ui-strip__cells:not([data-still]) { height: 44px; } }
 /* A compact strip (`compact`): 6px a period, the uptime bar's pitch (Compare models), instead of the room it is given;
    its axis as wide. On a phone it takes the line's width again. */
 .ui-strip--compact { width: calc(var(--ui-strip-cells, 24) * 6px); max-width: 100%; }
 @media (max-width: 600px) { .ui-strip--compact { width: auto; } }
 /* The strip's two ends, in the text face. */
-.ui-strip__axis { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-snug); white-space: nowrap; }
+.ui-strip__axis { --text-body: var(--text-meta); --text-support: var(--text-meta); --text-code: var(--text-meta); display: flex; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-snug); white-space: nowrap; }
 @keyframes ui-strip-rise { from { transform: scaleY(0); } }
 @keyframes ui-strip-wait { 50% { opacity: .45; } }
 
@@ -55,7 +60,7 @@
 .ui-strip__popup { max-height: var(--available-height); overflow-y: auto; overscroll-behavior: contain; }
 
 /* What a period held (StripDetail): its times and its result on one line, then a line or a few in the muted tone. */
-.ui-strip-detail { display: grid; gap: 2px; font-size: var(--text-meta); line-height: var(--leading-ui); }
+.ui-strip-detail { --text-body: var(--text-meta); --text-support: var(--text-meta); --text-code: var(--text-meta); display: grid; gap: 2px; font-size: var(--text-meta); line-height: var(--leading-ui); }
 .ui-strip-detail__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-1); }
 .ui-strip-detail__title { color: var(--text); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
 .ui-strip-detail__line { color: var(--muted); }

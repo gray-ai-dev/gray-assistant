@@ -4,7 +4,7 @@
 @layer ui {
 .ui-dialog-backdrop { position: fixed; inset: 0; z-index: 210; min-height: 100dvh; background: var(--backdrop); backdrop-filter: blur(2px); transition: opacity 200ms var(--ease-out); }
 .ui-dialog-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
-.ui-dialog-viewport { position: fixed; inset: 0; z-index: 211; display: grid; place-items: center; padding: var(--space-4); overflow-y: auto; }
+.ui-dialog-viewport { position: fixed; inset: 0; z-index: 211; display: grid; place-items: center; padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain; }
 /* `backdrop="opaque"`: nothing under it shows, sheets, popovers and other dialogs included (they sit at 200-250). */
 .ui-dialog-backdrop--opaque { z-index: 260; background: var(--bg); backdrop-filter: none; }
 .ui-dialog-viewport--opaque { z-index: 261; }
@@ -15,8 +15,8 @@
 .ui-dialog:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.96); }
 .ui-dialog[data-ending-style], .ui-dialog-backdrop[data-ending-style] { transition-duration: 120ms; }
 @media (prefers-reduced-motion: reduce) { .ui-dialog:is([data-starting-style], [data-ending-style]) { transform: none; } }
-.ui-dialog__title { margin: 0; font-size: var(--text-subsection); font-weight: var(--weight-heading); line-height: var(--leading-snug); text-wrap: balance; }
-.ui-dialog__description { margin: 0; color: var(--muted); font-size: var(--text-support); line-height: var(--leading-body); }
+.ui-dialog__title { margin: 0; font-size: var(--text-subsection); font-weight: var(--weight-heading); line-height: var(--leading-snug); text-wrap: balance; overflow-wrap: anywhere; }
+.ui-dialog__description { margin: 0; color: var(--muted); font-size: var(--text-support); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .ui-dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-4); }
 @media (max-width: 600px) {
   .ui-dialog__actions { flex-direction: column-reverse; }

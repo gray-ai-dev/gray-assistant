@@ -8,9 +8,13 @@ import { isProtocol, type Protocol } from "@gray/protocol";
  * - `circuit_open`: a sustained circuit-breaker `open` transition in `EndpointRootDO` (three consecutive
  *   first-call failures, or at least five recent first calls failing at least 60%).
  *
- * A single transient 5xx, timeout, transport error or rate limit never produces either kind.
+ * - `probe_due`: a circuit's recovery probe has been due with no request carrying it for ENDPOINT_PROBE_CEILING_SECONDS
+ *   (`EndpointRootDO`): maintenance sends one model check to the route, which the root admits as the probe. Unlike the
+ *   two above, it is sent for confidential-lane stack routes too, and it re-verifies nothing: it is the circuit's probe.
+ *
+ * A single transient 5xx, timeout, transport error or rate limit never produces any kind.
  */
-export const REVERIFY_SIGNAL_KINDS = ["permanent_refusal", "circuit_open"] as const;
+export const REVERIFY_SIGNAL_KINDS = ["permanent_refusal", "circuit_open", "probe_due"] as const;
 export type ReverifySignalKind = (typeof REVERIFY_SIGNAL_KINDS)[number];
 
 /** Maximum signals accepted in one `ConsoleBackground.requestReverify` / `MaintenanceDO.triggerReverify` call. */
@@ -25,6 +29,10 @@ export interface ReverifySignalInput {
   readonly protocol: Protocol;
   readonly kind: ReverifySignalKind;
   readonly observedMs: number;
+  /** `probe_due`: the mode whose circuit waits for a probe (each has its own). Absent: not known, read as streamed. */
+  readonly stream?: boolean;
+  /** `probe_due`: when that circuit last served anything, as its root remembers (Unix ms); null or absent: not known. */
+  readonly servedMs?: number | null;
 }
 
 /** Answer of `ConsoleBackground.requestReverify` / `MaintenanceDO.triggerReverify`. */
@@ -42,7 +50,20 @@ export interface RouteFailureSignalInput {
   readonly capacityKey: string;
   readonly kind: ReverifySignalKind;
   readonly observedMs: number;
+  /** `probe_due`: the starved circuits. ConfigDO reads each one's mode from its rank key. Absent from an older root. */
+  readonly starved?: readonly StarvedCircuit[];
 }
+
+/** A circuit whose recovery probe nothing took: its rank key, and when it last served anything (null: not remembered). */
+export interface StarvedCircuit {
+  readonly key: string;
+  readonly servedMs: number | null;
+}
+
+const msOrNull = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0);
+
+/** The most starved circuits one `probe_due` signal names: a route has one per mode and egress region. */
+export const PROBE_DUE_KEYS_MAX = 8;
 
 /** Answer of `ConfigDO.routeFailureSignal`. */
 export interface RouteFailureSignalResult {
@@ -74,7 +95,9 @@ export function validReverifySignalInput(value: unknown): value is ReverifySigna
     isReverifySignalKind(v.kind) &&
     typeof v.observedMs === "number" &&
     Number.isSafeInteger(v.observedMs) &&
-    v.observedMs >= 0
+    v.observedMs >= 0 &&
+    (v.stream === undefined || typeof v.stream === "boolean") &&
+    (v.servedMs === undefined || msOrNull(v.servedMs))
   );
 }
 
@@ -88,6 +111,13 @@ export function validRouteFailureSignalInput(value: unknown): value is RouteFail
     isReverifySignalKind(v.kind) &&
     typeof v.observedMs === "number" &&
     Number.isSafeInteger(v.observedMs) &&
-    v.observedMs >= 0
+    v.observedMs >= 0 &&
+    (v.starved === undefined || (Array.isArray(v.starved) && v.starved.length <= PROBE_DUE_KEYS_MAX && v.starved.every(validStarved)))
   );
+}
+
+function validStarved(value: unknown): value is StarvedCircuit {
+  if (value === null || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.key === "string" && v.key.length > 0 && v.key.length <= 128 && msOrNull(v.servedMs);
 }

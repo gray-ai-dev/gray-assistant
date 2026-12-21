@@ -129,6 +129,8 @@ export {
   verifyResponseReceipt,
   verifyResponseReceiptText,
   type AppendedTextRecord,
+  type AttestedSessionFetcher,
+  type FetchAttestedSessionResult,
   type PartialResponse,
   type ReceiptCheck,
   type ReceiptCheckStatus,
@@ -139,6 +141,11 @@ export {
   type TemplateText,
   type VerifyResponseReceiptOptions,
 } from "./receipt.ts";
+export {
+  PRICE_OVERFLOW_DISCLOSURE_REASONS,
+  type PriceOverflowDisclosureReason,
+  type ReceiptPriceGuard,
+} from "@gray/attest";
 export { isWholeJsonBody, readStreamEnd, type StreamEnd } from "./response-end.ts";
 export { LANE_ORIGIN_HEADER, readLaneOrigin, type LaneOriginRead } from "./lane-origin.ts";
 export {
@@ -169,12 +176,16 @@ export {
   RECEIPT_EVENT_MARKER,
   RECEIPT_EVENT_RELAY_STACK_V2,
   RELEASE_LIST_SCHEMA,
+  attestedUpstreamCheckpointAnchor,
+  attestedUpstreamTrustAnchor,
   osImageProvenance,
   parseOsImageMetadata,
   parseReleaseList,
   releaseEntryForCompose,
   releaseListAt,
   releaseRequiresStackTransparency,
+  type AttestedUpstreamAnchor,
+  type AttestedUpstreamTaImage,
   type OsImageEntry,
   type OsImageMetadata,
   type OsImageProvenance,
@@ -238,6 +249,30 @@ export {
   type VerifyReleaseListResult,
   type VerifyReleaseListTextOptions,
 } from "./release-list.ts";
+export {
+  ATTESTED_CLUSTER_PATTERN,
+  ATTESTED_MODEL_ID_PATTERN,
+  ATTESTED_SESSIONS_PER_RECEIPT_MAX,
+  ATTESTED_SESSION_REJECTION_REASONS,
+  ATTESTED_SESSION_VERSION,
+  ATTESTED_UPSTREAM_VERIFY_ERROR_CODES,
+  ATTESTED_VERIFIER_VERSION_PATTERN,
+  SESSION_ID_PATTERN,
+  SESSION_OBJECT_MAX_BYTES,
+  attestedUpstreamToTrustAnchor,
+  computeAttestedSessionId,
+  serializeAttestedSession,
+  trustAnchorSetDigestHex,
+  verifyAttestedSessionBytes,
+  verifyAttestedUpstreamSession,
+  type AttestedSessionDocument,
+  type AttestedSessionRejectionReason,
+  type AttestedUpstreamVerifyErrorCode,
+  type VerifiedAttestedUpstream,
+  type VerifyAttestedSessionResult,
+  type VerifyAttestedUpstreamSessionInput,
+  type VerifyAttestedUpstreamSessionResult,
+} from "./c8s/session.ts";
 export {
   MAX_RELEASE_FRESHNESS_BYTES,
   RELEASE_FRESHNESS_DEFAULT_KEY_ID,

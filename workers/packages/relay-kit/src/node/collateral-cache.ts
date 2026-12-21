@@ -4,31 +4,27 @@
  * cost four or five PCS/PCCS requests, so a caller that can send quotes could make the relay hammer
  * Intel's service.
  *
- * Kept as `@phala/dcap-qvl` keys it. Its `getCollateral(pccsUrl, quote)` takes the PCK certificate
- * chain from the quote, reads the FMSPC and the issuing CA from its leaf, and fetches the collateral for
- * that (PCCS URL, SGX or TDX, FMSPC, CA); everything it returns but the chain depends on those four
- * alone. This module computes the same key with dcap-qvl's own `intel.getFmspc`/`intel.getCa` and asks
- * `getCollateralForFmspc` for it, then attaches the quote's own chain, so the verifier gets exactly
- * what `getCollateral` would have returned.
+ * Keyed as the collateral depends on it: a per-quote fetch takes the PCK certificate chain from the quote,
+ * reads the FMSPC and the issuing CA from its leaf, and fetches the collateral for that (PCCS URL, SGX or
+ * TDX, FMSPC, CA); everything it returns but the chain depends on those four alone. This module computes
+ * the same key with dcap-qvl's own `intel.getFmspc`/`intel.getCa`, fetches the collateral for it, then
+ * attaches the quote's own chain, so the verifier gets exactly what the per-quote fetch would have returned.
  *
  * - **How long:** until the collateral's own `nextUpdate`, the earlier of the TCB info's and the QE
  *   identity's (Intel's dates; dcap-qvl's `verify` refuses collateral past either). No time of ours.
  * - **One fetch per key:** callers that miss at the same time wait for one request.
  * - **Failures are not kept:** the next caller fetches again (an outage must not outlive itself).
  * - A quote whose chain is not in the quote (cert types 2 and 3, a PCCS lookup by encrypted PPID) is
- *   passed straight to `getCollateral`, uncached.
+ *   passed straight to the per-quote fetch, uncached.
+ * - **Every request is bounded:** the fetches are `@gray/lane-verify`'s own (`fetchCollateralForFmspcOwned`,
+ *   `fetchCollateralOwned`): each GET has a 10 s timeout and a 1 MiB cap, with at most two retries on a transient
+ *   failure (0.3 s and 0.9 s apart), so at most 31.2 s per GET; never dcap-qvl's global `fetch` without either.
+ *   One miss then takes at most 62.4 s against Intel PCS (the three pieces in parallel, then the root CRL), 93.6 s
+ *   against another PCCS (its root CRL, then Intel's), and 31.2 s more for a quote without its PCK chain.
  */
-import { createRequire } from "node:module";
 import { get, parseStrict } from "@gray/json";
-import { Quote, getCollateral, intel, type Collateral } from "@phala/dcap-qvl";
-
-/**
- * dcap-qvl 0.7.0's `getCollateralForFmspc`: declared in its typings, defined in `src/collateral.js`,
- * but not re-exported by its CommonJS `index.js`, so it is taken from the file that defines it.
- */
-const { getCollateralForFmspc } = createRequire(import.meta.url)("@phala/dcap-qvl/src/collateral.js") as {
-  readonly getCollateralForFmspc: (pccsUrl: string, fmspc: string, ca: string, forSgx: boolean) => Promise<Collateral>;
-};
+import { fetchCollateralForFmspcOwned, fetchCollateralOwned } from "@gray/lane-verify/dcap";
+import { Quote, intel, type Collateral } from "@phala/dcap-qvl";
 
 /** Entries kept at most; a real fleet has a handful of FMSPCs. Past it, expired entries are dropped first. */
 export const MAX_COLLATERAL_ENTRIES = 256;
@@ -36,9 +32,9 @@ export const MAX_COLLATERAL_ENTRIES = 256;
 export interface CollateralCacheOptions {
   /** Wall-clock Unix milliseconds. */
   readonly now?: () => number;
-  /** dcap-qvl's `getCollateralForFmspc` by default; tests inject one. */
+  /** `@gray/lane-verify`'s bounded `fetchCollateralForFmspcOwned` by default; tests inject one. */
   readonly fetchForFmspc?: (pccsUrl: string, fmspc: string, ca: string, forSgx: boolean) => Promise<Collateral>;
-  /** dcap-qvl's `getCollateral` by default, for the quotes that carry no PCK chain. */
+  /** `@gray/lane-verify`'s bounded `fetchCollateralOwned` by default, for the quotes that carry no PCK chain. */
   readonly fetchForQuote?: (pccsUrl: string, quote: Uint8Array) => Promise<Collateral>;
   readonly maxEntries?: number;
 }
@@ -89,8 +85,8 @@ export function collateralExpiryMs(collateral: Collateral): number | null {
 
 export function createCollateralCache(options: CollateralCacheOptions = {}): CollateralCache {
   const now = options.now ?? (() => Date.now());
-  const fetchForFmspc = options.fetchForFmspc ?? getCollateralForFmspc;
-  const fetchForQuote = options.fetchForQuote ?? getCollateral;
+  const fetchForFmspc = options.fetchForFmspc ?? ((pccsUrl: string, fmspc: string, ca: string, forSgx: boolean) => fetchCollateralForFmspcOwned(pccsUrl, fmspc, ca, forSgx));
+  const fetchForQuote = options.fetchForQuote ?? ((pccsUrl: string, quote: Uint8Array) => fetchCollateralOwned(pccsUrl, quote));
   const maxEntries = options.maxEntries ?? MAX_COLLATERAL_ENTRIES;
   const entries = new Map<string, Entry>();
   const inFlight = new Map<string, Promise<Collateral>>();
@@ -121,7 +117,7 @@ export function createCollateralCache(options: CollateralCacheOptions = {}): Col
         ca = intel.getCa(quote);
         key = JSON.stringify([pccsUrl, forSgx ? "sgx" : "tdx", fmspc, ca]);
       } catch {
-        // No PCK chain in the quote (or not a quote at all): dcap-qvl's own path, which refuses or
+        // No PCK chain in the quote (or not a quote at all): the per-quote fetch, which refuses or
         // looks the chain up itself.
         fetches += 1;
         return fetchForQuote(pccsUrl, quoteBytes);

@@ -4,6 +4,7 @@ import { Dialog } from './Dialog';
 import { Drawer } from './Drawer';
 import { SearchInput } from './Field';
 import { FixedLayer } from './popup';
+import { useActiveOptionInView } from './focus';
 import { filterJumpItems, nextJumpIndex, type ShellJumpItem, type TopBarCrumb } from './shell-logic';
 import { TopBar } from './TopBar';
 import './shell.css';
@@ -17,6 +18,18 @@ export type SidebarSlotContext = {
   searchInputRef: RefObject<HTMLInputElement | null>;
 };
 
+export type AppShellLabels = {
+  sidebar?: string;
+  drawerTitle?: string;
+  menu?: string;
+  breadcrumb?: string;
+  commandTitle?: string;
+  commandPlaceholder?: string;
+  commandLabel?: string;
+  commandList?: string;
+  commandEmpty?: string;
+};
+
 export type AppShellProps = {
   /** Renders the sidebar for desktop, tablet rail, and mobile drawer. Omitted when `variant="auth"`. */
   sidebar?: (ctx: SidebarSlotContext) => ReactNode;
@@ -25,8 +38,8 @@ export type AppShellProps = {
   /** TopBar brand slot when `variant="auth"` renders without a sidebar. */
   authBrand?: ReactNode;
   crumbs: readonly TopBarCrumb[];
-  /** Right utility slot in TopBar (desktop + mobile). */
-  topBarActions?: ReactNode;
+  /** Right utility slot in TopBar (desktop + mobile); function form receives viewport flags so narrow bars can omit controls already in the drawer. */
+  topBarActions?: ReactNode | ((ctx: { isMobile: boolean; isCompact: boolean }) => ReactNode);
   /** Extra utility slot rendered inside TopBar only on mobile (< 1024px), e.g. compact workspace switcher. */
   mobileTopBarActions?: ReactNode;
   /** Banners rendered inside the frosted frame under TopBar (pending invites, account notices). */
@@ -39,6 +52,7 @@ export type AppShellProps = {
   variant?: 'console' | 'auth';
   /** `paper`: the frame is a plain sheet, the docs' (no translucent gradient). */
   surface?: 'frame' | 'paper';
+  labels?: AppShellLabels;
   className?: string;
   children: ReactNode;
 };
@@ -80,10 +94,12 @@ export function AppShell({
   routeKey,
   variant = 'console',
   surface = 'frame',
+  labels,
   className,
   children,
 }: AppShellProps) {
   const isMobile = useMediaMatches('(max-width: 1023px)');
+  const isCompact = useMediaMatches('(max-width: 600px)');
   const isTablet = useMediaMatches('(min-width: 1024px) and (max-width: 1279px)');
   const [collapsed, setCollapsed] = useState(() => isTablet);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -156,21 +172,23 @@ export function AppShell({
   };
 
   const showSidebar = variant === 'console' && !!sidebar;
+  const baseTopBarActions = typeof topBarActions === 'function' ? topBarActions({ isMobile, isCompact }) : topBarActions;
   const resolvedTopBarActions = isMobile && mobileTopBarActions ? (
     <>
       {mobileTopBarActions}
-      {topBarActions}
+      {baseTopBarActions}
     </>
-  ) : topBarActions;
+  ) : baseTopBarActions;
 
   const activeCommandId = commandIndex >= 0 && commandMatches[commandIndex]
     ? `${commandListId}-opt-${commandMatches[commandIndex]!.id}`
     : undefined;
+  useActiveOptionInView(commandOpen ? activeCommandId : undefined);
 
   return (
     <div className={cx('ui-shell', variant === 'auth' && 'ui-shell--auth', surface === 'paper' && 'ui-shell--paper', className)}>
       {showSidebar && !isMobile && (
-        <aside className="ui-shell__side" aria-label="Console sidebar">
+        <aside className="ui-shell__side" aria-label={labels?.sidebar ?? 'Console sidebar'}>
           <FixedLayer>
             {sidebar({
               collapsed,
@@ -190,6 +208,8 @@ export function AppShell({
           brand={variant === 'auth' ? authBrand : undefined}
           onMenu={showSidebar && isMobile ? () => setMobileOpen(true) : undefined}
           menuOpen={mobileOpen}
+          menuLabel={labels?.menu}
+          breadcrumbLabel={labels?.breadcrumb}
           actions={resolvedTopBarActions}
         />
         {banner && <div className="ui-shell__banner">{banner}</div>}
@@ -203,7 +223,7 @@ export function AppShell({
           open={mobileOpen}
           onOpenChange={setMobileOpen}
           side="start"
-          title="Menu"
+          title={labels?.drawerTitle ?? 'Menu'}
           header={drawerHeader}
         >
           {sidebar({
@@ -223,15 +243,17 @@ export function AppShell({
         <Dialog
           open={commandOpen}
           onOpenChange={setCommandOpen}
-          title="Jump to page"
+          title={labels?.commandTitle ?? 'Jump to page'}
           className="ui-jump-dialog"
+          initialFocus={commandInputRef}
+          dismissible
         >
           <div className="ui-jump">
             <SearchInput
               ref={commandInputRef}
               autoFocus
-              placeholder="Search pages…"
-              aria-label="Search pages"
+              placeholder={labels?.commandPlaceholder ?? 'Search pages…'}
+              aria-label={labels?.commandLabel ?? 'Search pages'}
               role="combobox"
               aria-expanded={commandOpen}
               aria-controls={commandListId}
@@ -242,9 +264,9 @@ export function AppShell({
               onClear={() => setCommandQuery('')}
               onKeyDown={handleCommandKeyDown}
             />
-            <div id={commandListId} role="listbox" aria-label="Available pages" className="ui-jump__list">
+            <div id={commandListId} role="listbox" aria-label={labels?.commandList ?? 'Available pages'} className="ui-jump__list">
               {commandMatches.length === 0 ? (
-                <div className="ui-jump__empty">No matching pages.</div>
+                <div className="ui-jump__empty">{labels?.commandEmpty ?? 'No matching pages.'}</div>
               ) : (
                 commandMatches.map((item, index) => {
                   const selected = index === commandIndex;
@@ -253,6 +275,8 @@ export function AppShell({
                       key={item.id}
                       id={`${commandListId}-opt-${item.id}`}
                       href={item.href}
+                      // An option is reached with the arrow keys from the search field, not with Tab.
+                      tabIndex={-1}
                       role="option"
                       aria-selected={selected}
                       className={cx('ui-jump__item', selected && 'ui-jump__item--active')}

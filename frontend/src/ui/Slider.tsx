@@ -32,7 +32,7 @@ export function Slider({ value, onValueChange, onValueCommitted, min = 0, max = 
   return <BaseSlider.Root className={cx('ui-slider', className)} value={value !== '' && Number.isFinite(number) ? number : min} onValueChange={next => onValueChange(String(next))}
     onValueCommitted={onValueCommitted && (next => onValueCommitted(String(next)))}
     min={min} max={max} step={step} disabled={disabled} format={format} locale="en-US">
-    <BaseSlider.Control className="ui-slider__control">
+    <BaseSlider.Control className="ui-slider__control" data-base-ui-swipe-ignore="">
       <BaseSlider.Track className="ui-slider__track">
         {fill && <BaseSlider.Indicator className="ui-slider__fill" />}
         <BaseSlider.Thumb className="ui-slider__thumb" aria-label={aria['aria-label']} getAriaValueText={valueText && ((_text, n) => valueText(n))} />

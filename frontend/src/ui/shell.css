@@ -13,7 +13,7 @@
   background: var(--page-to);
   gap: 6px;
   min-height: 100dvh;
-  padding: 8px;
+  padding: 8px max(8px, env(safe-area-inset-right, 0px)) 8px max(8px, env(safe-area-inset-left, 0px));
   color: var(--text);
 }
 .ui-shell::before {
@@ -74,12 +74,16 @@
 .ui-shell {
   --page-max: 1262px;
   --page-max-narrow: 1262px;
+  --page-max-compact: 1262px;
 }
 .ui-shell__main .ui-page {
   padding: 56px 40px 56px;
 }
 .ui-shell__main .ui-page--narrow > * {
   max-width: 880px;
+}
+.ui-shell__main .ui-page--compact > * {
+  max-width: 38rem;
 }
 .ui-shell--auth {
   justify-content: center;
@@ -238,6 +242,14 @@ a.ui-topbar__back:active {
 /* Mobile topbar workspace pill matches --control-height-sm so controls share one height. */
 .ui-topbar__actions .workspace-switcher {
   min-width: 0;
+}
+.ui-lang-trigger {
+  gap: 6px;
+  padding-inline: 8px;
+  font-weight: var(--weight-medium);
+}
+.ui-lang-popup {
+  width: max(var(--anchor-width), 10rem);
 }
 .ui-topbar__actions .workspace-trigger {
   border-color: var(--button-border, var(--control-border));
@@ -528,7 +540,7 @@ a.ui-topbar__back:active {
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-foreground);
-  font-size: 11px;
+  font-size: var(--text-micro);
   font-weight: var(--weight-strong);
   line-height: 18px;
   text-align: center;
@@ -831,6 +843,8 @@ a.ui-topbar__back:active {
   flex-direction: column;
   gap: 2px;
   max-height: min(22rem, 52vh);
+  /* The visible height on a phone, where 52vh counts the area under the browser's bars. */
+  max-height: min(22rem, 52dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 2px;
@@ -945,6 +959,32 @@ a.ui-topbar__back:active {
     padding-top: 6px;
   }
 }
+@media (max-width: 600px), (pointer: coarse) {
+  .ui-topbar__back {
+    position: relative;
+  }
+  .ui-topbar__back::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+  }
+  .ui-topbar__crumb {
+    position: relative;
+  }
+  .ui-topbar__crumb::after {
+    content: "";
+    position: absolute;
+    inset: -7px 0;
+  }
+  .ui-sidebar--drawer .ui-sidebar__link,
+  .ui-jump__item {
+    min-height: 44px;
+  }
+  .ui-sidebar--drawer .ui-sidebar__space,
+  .ui-sidebar--drawer .ui-theme-switch__option {
+    height: 44px;
+  }
+}
 @media (max-width: 600px) {
   .ui-shell {
     padding: 0;
@@ -954,17 +994,20 @@ a.ui-topbar__back:active {
     border: 0;
   }
   .ui-shell__main .ui-page {
-    padding: 20px 16px calc(40px + env(safe-area-inset-bottom, 0px));
+    padding: 20px calc(16px + env(safe-area-inset-right, 0px)) calc(40px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
   }
   .ui-topbar {
-    padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 6px calc(12px + env(safe-area-inset-left, 0px));
     gap: 6px;
     border-radius: 0;
+  }
+  .ui-topbar__actions {
+    gap: 4px;
   }
   /* A phone's app bar: the workspace's name and the caret that says it opens a list, on no fill, so the switcher reads
      as a menu and not as a second page button beside the crumb. The building mark gives way to the name. */
   .ui-topbar__actions .workspace-trigger {
-    max-width: 9rem;
+    max-width: min(8.5rem, 34vw);
     padding-inline: 8px 6px;
     border-color: transparent;
     background: transparent;
@@ -974,6 +1017,9 @@ a.ui-topbar__back:active {
   }
   .ui-topbar__actions .workspace-trigger:has(.workspace-trigger-role) {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .ui-lang-trigger__label {
+    display: none;
   }
 }
 @media (max-width: 359px) {

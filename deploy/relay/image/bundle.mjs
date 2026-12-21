@@ -10,10 +10,8 @@
 //                                              Dockerfile copies it
 //   vendor/relay-policy-wasmi/                 the policy interpreter, `../../../../vendor/...` (src/node/interpreter.ts);
 //                                              the Dockerfile copies it
-//   node_modules/@phala/dcap-qvl/src/collateral.js
-//                                              src/node/collateral-cache.ts loads it with createRequire, which no
-//                                              bundler follows: that file and its imports, bundled as CommonJS
-//   licenses/<package>/                        the license files of every npm package either bundle took code from
+//   licenses/<package>/                        the license files of every npm package the bundle took code from
+// The bundle loads no file of node_modules at run time: the output has no node_modules directory.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve, sep } from "node:path";
@@ -29,7 +27,6 @@ const require = createRequire(join(workers, "package.json"));
 const esbuild = require("esbuild");
 
 const BUNDLE = "relay-kit/dist/node/cli/gray-assistant.mjs";
-const COLLATERAL = "node_modules/@phala/dcap-qvl/src/collateral.js";
 // The version gray-assistant prints and reports (relay-kit src/endpoints.ts RELAY_KIT_VERSION): GRAY_ASSISTANT_VERSION, which
 // release.sh sets to `<deploy/relay/kit/VERSION>+<commit, 12>`, in the form Gray's agent_version takes. Unset: 0.0.0.
 const version = process.env.GRAY_ASSISTANT_VERSION ?? "";
@@ -63,24 +60,10 @@ const main = await esbuild.build({
   logLevel: "warning",
 });
 
-const collateral = await esbuild.build({
-  entryPoints: [require.resolve("@phala/dcap-qvl/src/collateral.js")],
-  outfile: join(out, COLLATERAL),
-  bundle: true,
-  platform: "node",
-  format: "cjs",
-  target: "node24",
-  legalComments: "none",
-  metafile: true,
-  logLevel: "warning",
-});
-// Its package.json, so the package resolves as on a checkout (no `exports`, CommonJS).
-copyFileSync(require.resolve("@phala/dcap-qvl/package.json"), join(out, "node_modules/@phala/dcap-qvl/package.json"));
-
-// One license directory per npm package a bundle took code from; the workspace's own packages have none to carry.
+// One license directory per npm package the bundle took code from; the workspace's own packages have none to carry.
 const packages = new Map();
 // The metafile's paths are relative to the working directory, as esbuild's comments in the bundle are.
-for (const input of [...Object.keys(main.metafile.inputs), ...Object.keys(collateral.metafile.inputs)]) {
+for (const input of Object.keys(main.metafile.inputs)) {
   const path = resolve(input);
   const marker = `${sep}node_modules${sep}`;
   const at = path.lastIndexOf(marker);
@@ -111,4 +94,4 @@ for (const name of missing) {
   copyFileSync(join(root, "package.json"), join(target, "package.json"));
   console.log(`bundled ${name}@${manifest.version} (${manifest.license ?? "no license field"}; no license file, package.json kept)`);
 }
-for (const file of [BUNDLE, COLLATERAL]) if (!existsSync(join(out, file))) throw new Error(`esbuild wrote no ${file}`);
+if (!existsSync(join(out, BUNDLE))) throw new Error(`esbuild wrote no ${BUNDLE}`);

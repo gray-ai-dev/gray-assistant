@@ -6,7 +6,7 @@
 .select-trigger > svg { flex-shrink: 0; color: var(--text); transition: transform 180ms var(--ease-out), color .15s; }
 .select-trigger[data-popup-open] > svg:last-child { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .select-trigger > svg { transition: color .15s; } }
-@media (hover: hover) and (pointer: fine) { .select-trigger:where(:not(:disabled)):hover { border-color: var(--field-side, var(--text-secondary)); border-bottom-color: var(--field-edge-hover, var(--text-secondary)); background: var(--control-hover, var(--surface-subtle)); } }
+@media (hover: hover) and (pointer: fine) { .select-trigger:where(:not(:disabled)):hover { border-color: var(--field-side-hover, var(--field-side, var(--text-secondary))); border-bottom-color: var(--field-edge-hover, var(--text-secondary)); background: var(--control-hover, var(--surface-subtle)); } }
 .select-trigger[data-popup-open], .select-trigger:focus-visible { border-color: var(--focus-color); box-shadow: inset 0 0 0 1px var(--focus-color); outline: none; }
 .select-trigger:disabled { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--field-edge, var(--border)); color: var(--muted); cursor: not-allowed; opacity: 1; }
 .select-trigger[aria-invalid="true"] { border-color: var(--red); box-shadow: none; }
@@ -47,7 +47,7 @@
 :root .select-search-input { width: 100%; min-width: 0; min-height: 36px; border: 0; border-radius: 0; padding: 6px 0; background: transparent; font-size: var(--text-control); line-height: var(--leading-ui); outline: none; }
 .select-empty { margin: 0; padding: 16px 10px; color: var(--muted); font-size: var(--text-support); line-height: var(--leading-body); }
 .select-empty:empty { padding: 0; }
-@media (max-width: 600px) {
+@media (max-width: 600px), (pointer: coarse) {
   :root .select-option { min-height: 44px; }
   :root .select-search-input { min-height: 44px; font-size: max(16px, var(--text-control)); }
 }

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./price-guard": "./src/price-guard.ts",
     "./stream-hash": "./src/stream-hash.ts"
   },
   "scripts": {
@@ -14,7 +15,7 @@
   },
   "dependencies": {
     "@gray/json": "0.0.0",
-    "@noble/hashes": "2.4.0",
+    "@noble/hashes": "2.5.0",
     "zod": "4.6.7"
   }
 }

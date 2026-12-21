@@ -1,5 +1,6 @@
 import { forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Button as BaseButton } from '@cloudflare/kumo/primitives/button';
+import { busyProps } from './busy';
 import { cx } from './cx';
 import { Tooltip } from './Tooltip';
 
@@ -38,7 +39,7 @@ export type ButtonProps = Look & Omit<ButtonHTMLAttributes<HTMLButtonElement>, '
 /** The one button. `type` defaults to "button"; pass `type="submit"` in forms. */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant, size, tone, icon, iconEnd, block, inline, wrap, loading, className, children, disabled, title, type = 'button', ...rest }, ref) {
   return <Tooltip content={title} describes>
-    <BaseButton ref={ref} type={type} className={buttonClass({ variant, size, tone, block, inline, wrap }, className)} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
+    <BaseButton ref={ref} type={type} className={buttonClass({ variant, size, tone, block, inline, wrap }, className)} {...rest} {...busyProps(loading, disabled)}>
       {loading ? <span className="ui-spinner" aria-hidden="true" /> : icon}{children}{iconEnd}
     </BaseButton>
   </Tooltip>;
@@ -53,15 +54,19 @@ export const LinkButton = forwardRef<HTMLAnchorElement, LinkButtonProps>(functio
   </Tooltip>;
 });
 
-export type IconButtonProps = Omit<ButtonProps, 'icon' | 'iconEnd' | 'children' | 'block' | 'inline' | 'wrap' | 'title'> & {
+export type IconButtonProps = Omit<ButtonProps, 'icon' | 'iconEnd' | 'children' | 'block' | 'wrap' | 'title'> & {
   /** Accessible name and tooltip. */
   label: string;
   icon: ReactNode;
 };
 
-/** A square, icon-only button. Defaults to the ghost look used in toolbars. */
-export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({ label, icon, variant = 'ghost', size, className, type = 'button', ...rest }, ref) {
+/** A square, icon-only button. Defaults to the ghost look used in toolbars. `inline` keeps a compact 22px layout box
+ *  beside text (e.g. a copy button next to an ID in a table cell) while preserving the small-control hit target.
+ *  `loading` blocks clicks and shows a spinner in place of the icon, as on Button. */
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({ label, icon, variant = 'ghost', size, tone, inline, className, type = 'button', loading, disabled, ...rest }, ref) {
   return <Tooltip content={label}>
-    <BaseButton ref={ref} type={type} aria-label={label} className={buttonClass({ variant, size, iconOnly: true }, className)} {...rest}>{icon}</BaseButton>
+    <BaseButton ref={ref} type={type} aria-label={label} className={buttonClass({ variant, size, tone, inline, iconOnly: true }, className)} {...rest} {...busyProps(loading, disabled)}>
+      {loading ? <span className="ui-spinner" aria-hidden="true" /> : icon}
+    </BaseButton>
   </Tooltip>;
 });

@@ -1,7 +1,7 @@
 // Pieces several local pages share.
 import { useEffect, useState } from 'react';
 import { Check, Copy } from '../../components/icons';
-import { Badge, Button, Facts, Notice, SelectField, Stack, Text } from '../../ui';
+import { Badge, Button, copyText, Facts, Notice, SelectField, Stack, Text } from '../../ui';
 import type { AccountsView, Proxy } from '../api';
 import { proxyOption, type PanelState } from '../words';
 
@@ -10,7 +10,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => { setState('idle'); }, [value]);
   async function copy() {
-    try { await navigator.clipboard.writeText(value); setState('copied'); }
+    try { await copyText(value); setState('copied'); }
     catch { setState('failed'); }
   }
   return <Button icon={state === 'copied' ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} onClick={() => void copy()}>
@@ -37,7 +37,7 @@ export function ProxyPicker({ proxies, value, onChange, disabled, without }: {
  * An account's state on Gray: the panel's badge, and its few words under it when the account needs a look (one that
  * serves or is paused is its badge alone, as on Gray's panel), or that the state is not known here.
  */
-export function StateCell({ state, leftOut }: { state: PanelState; leftOut?: string | null }) {
+export function StateCell({ state, leftOut, reset }: { state: PanelState; leftOut?: string | null; reset?: { badge: string; text: string } | null }) {
   // An account gray-assistant leaves out never reaches the VM: that, and why, is its whole state here.
   if (leftOut) return <Stack gap={1}>
     <span><Badge tone="warning" dot>Left out</Badge></span>
@@ -48,6 +48,8 @@ export function StateCell({ state, leftOut }: { state: PanelState; leftOut?: str
       ? <Badge tone={state.tone} dot title={state.reason}>{state.label}</Badge>
       : <Badge title={state.reason}>{state.label}</Badge>}</span>
     {state.known && (state.tone === 'warning' || state.tone === 'danger') && <Facts size="meta">{state.short.split(' · ')}</Facts>}
+    {/* Gray's connection reset warning: its own badge beside the state, which it does not change (the console's Accounts tab). */}
+    {reset && <span><Badge tone="warning" title={reset.text}>{reset.badge}</Badge></span>}
   </Stack>;
 }
 

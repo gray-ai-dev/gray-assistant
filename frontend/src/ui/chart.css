@@ -3,17 +3,25 @@
    has a fixed height, so the page does not move when the chart code arrives. */
 @layer ui {
 .ui-chart { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; }
-.ui-chart__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; color: var(--text); font-size: var(--text-label); font-weight: var(--weight-medium); line-height: var(--leading-ui); }
-.ui-chart__legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; color: var(--muted); font-size: var(--text-meta); font-weight: var(--weight-body); }
+.ui-chart__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 16px; color: var(--text); font-size: var(--text-label); font-weight: var(--weight-medium); line-height: var(--leading-ui); }
+.ui-chart--card .ui-chart__head { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.ui-chart__top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.ui-chart__actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ui-chart--card .ui-chart__label { font-size: var(--text-subsection); line-height: var(--leading-snug); }
+.ui-chart__title-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ui-chart__meta { color: var(--muted); font-size: var(--text-meta); font-weight: var(--weight-body); font-variant-numeric: tabular-nums; line-height: var(--leading-snug); }
+.ui-chart__legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: var(--text-meta); font-weight: var(--weight-body); }
 .ui-chart__key { display: inline-flex; align-items: center; gap: 6px; }
 .ui-chart__swatch { width: 10px; height: 10px; border-radius: 2px; background: var(--chart-1); }
 .ui-chart__swatch[data-kind="line"] { height: 2px; border-radius: 1px; }
 .ui-chart__swatch[data-tone="secondary"] { background: var(--chart-2); }
 .ui-chart__swatch[data-tone="tertiary"] { background: var(--chart-3); }
 .ui-chart__swatch[data-tone="danger"] { background: var(--red); }
+.ui-chart__swatch[data-tone="warning"] { background: var(--amber); }
+.ui-chart__swatch[data-tone="success"] { background: var(--green); }
 .ui-chart__plot { min-width: 0; font-variant-numeric: tabular-nums; }
-.ui-chart__plot :focus { outline: none; }
-.ui-chart__readout { display: flex; flex-direction: column; gap: 2px; min-width: 10rem; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-meta); line-height: var(--leading-ui); box-shadow: var(--shadow-menu); }
+.ui-chart__plot :focus:not(:focus-visible) { outline: none; }
+.ui-chart__readout { --text-body: var(--text-meta); --text-support: var(--text-meta); --text-code: var(--text-meta); display: flex; flex-direction: column; gap: 2px; min-width: 10rem; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-elevated); color: var(--text); font-size: var(--text-meta); line-height: var(--leading-ui); box-shadow: var(--shadow-menu); }
 .ui-chart__readout-title { font-weight: var(--weight-medium); }
 .ui-chart__readout-value { margin-left: auto; padding-left: 16px; font-variant-numeric: tabular-nums; }
 
@@ -21,7 +29,7 @@
    the list under the plot is its legend, each row's dot following its line. A row is a toggle: pressed while its
    series is held. */
 .ui-chart__list { display: flex; flex-direction: column; gap: 2px; padding-top: var(--space-2); border-top: 1px solid var(--border); }
-.ui-chart__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 26px; margin: 0 -6px; padding: 2px 6px; border: 0; border-radius: 4px;
+.ui-chart__row { --text-body: var(--text-meta); --text-support: var(--text-meta); --text-code: var(--text-meta); display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 26px; margin: 0 -6px; padding: 2px 6px; border: 0; border-radius: 4px;
   background: transparent; color: var(--text); font: inherit; font-size: var(--text-meta); line-height: var(--leading-snug); text-align: start; cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background-color 120ms ease, color 120ms ease; }
 @media (hover: hover) and (pointer: fine) { .ui-chart__row:hover { background: var(--muted-surface); } }
@@ -40,10 +48,20 @@
 :is(.ui-chart__row, .ui-chart__key)[data-look="picked"] .ui-chart__dot { background: var(--chart-1); }
 .ui-chart__row[data-look="back"] { color: var(--muted); }
 :is(.ui-chart__row, .ui-chart__key)[data-look="back"] .ui-chart__dot { background: var(--chart-3); }
+/* Categorical multi-series comparison (`compare.palette = 'categorical'`): each series keeps its own color token. */
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key) .ui-chart__dot[data-series="0"] { background: var(--chart-series-1); }
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key) .ui-chart__dot[data-series="1"] { background: var(--chart-series-2); }
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key) .ui-chart__dot[data-series="2"] { background: var(--chart-series-3); }
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key) .ui-chart__dot[data-series="3"] { background: var(--chart-series-4); }
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key) .ui-chart__dot[data-series="4"] { background: var(--chart-series-5); }
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key) .ui-chart__dot[data-series="5"] { background: var(--chart-series-6); }
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key) .ui-chart__dot[data-series="6"] { background: var(--chart-series-7); }
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key) .ui-chart__dot[data-series="7"] { background: var(--chart-series-8); }
+:is(.ui-chart--categorical, .ui-chart__readout[data-palette="categorical"]) :is(.ui-chart__row, .ui-chart__key)[data-look="back"] .ui-chart__dot { opacity: 0.35; }
 .ui-chart__key[data-look="picked"] { font-weight: var(--weight-medium); }
 .ui-chart__readout-value[data-missing] { color: var(--muted); font-weight: var(--weight-body); }
-/* On a phone each row is a 44px touch target. */
-@media (max-width: 600px) { .ui-chart__row { min-height: 44px; } }
+/* On a phone or touch screen each row is a 44px touch target. */
+@media (max-width: 600px), (pointer: coarse) { .ui-chart__row { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .ui-chart__row, .ui-chart__dot { transition: none; } }
 
 /* A report card: a chart or a breakdown on its own bordered surface. */
@@ -83,11 +101,11 @@
 
 /* Breakdown: a ranked list, each row a label, its value and a meter of its share. */
 .ui-breakdown { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; list-style: none; }
-.ui-breakdown__head { color: var(--text); font-size: var(--text-label); font-weight: var(--weight-medium); line-height: var(--leading-ui); }
+.ui-breakdown__head { --text-body: var(--text-label); color: var(--text); font-size: var(--text-label); font-weight: var(--weight-medium); line-height: var(--leading-ui); }
 .ui-breakdown__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; }
-.ui-breakdown__label { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); text-overflow: ellipsis; white-space: nowrap; }
+.ui-breakdown__label { --text-body: var(--text-control); min-width: 0; overflow: hidden; color: var(--text); font-size: var(--text-control); line-height: var(--leading-ui); text-overflow: ellipsis; white-space: nowrap; }
 .ui-breakdown__label a { color: inherit; }
-.ui-breakdown__value { color: var(--text); font-size: var(--text-control); font-variant-numeric: tabular-nums; line-height: var(--leading-ui); text-align: end; }
+.ui-breakdown__value { --text-body: var(--text-control); color: var(--text); font-size: var(--text-control); font-variant-numeric: tabular-nums; line-height: var(--leading-ui); text-align: end; }
 .ui-breakdown__share { margin-left: 6px; color: var(--muted); font-size: var(--text-meta); }
 .ui-breakdown__meter { grid-column: 1 / -1; }
 /* A row's share as a brand-yellow bar on a filled track, as the design team's share bars (the brand's one yellow is for
@@ -101,6 +119,9 @@
 .ui-breakdown__row[data-muted] .ui-breakdown__label, .ui-breakdown__row[data-muted] .ui-breakdown__value { color: var(--muted); }
 .ui-breakdown__row[data-muted] .ui-breakdown__bar { background: var(--chart-3); }
 [data-tone="danger"] .ui-breakdown__bar { background: var(--red); }
-.ui-breakdown__detail { grid-column: 1 / -1; color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-ui); }
+.ui-breakdown__detail { --text-body: var(--text-meta); --text-support: var(--text-meta); --text-code: var(--text-meta); grid-column: 1 / -1; color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-ui); }
+/* A share under 1 % still draws: the row says "0.4%", and a bar of 0 px beside it read as missing data. Rows of 0 are
+   left out before this (Breakdown filters value > 0), so the floor never draws a bar for nothing. */
+.ui-breakdown__bar { min-width: 3px; }
 @media (prefers-reduced-motion: reduce) { .ui-breakdown__bar { transition: none; } }
 }

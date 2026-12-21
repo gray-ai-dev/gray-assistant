@@ -15,13 +15,15 @@
 .ui-sections--document.ui-sections--plain { grid-template-columns: minmax(0, 1fr); }
 .ui-sections--document .ui-sections__body > .ui-stack > .ui-section + .ui-section { padding-top: var(--space-8); border-top: 1px solid var(--border); }
 .ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header .ui-section-header__title {
-  font-size: 2.25rem; font-weight: var(--weight-title); line-height: 1.25; letter-spacing: -0.015em;
+  font-size: var(--text-document-section); font-weight: var(--weight-title); line-height: 1.25; letter-spacing: -0.015em;
 }
 .ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header { margin-bottom: var(--space-5); }
-.ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header .ui-section-header__description { font-size: var(--text-body); }
+/* A document's section description is prose (16px). The header description scopes --text-body to the support size
+   (ui.css); `inherit` takes the document's own size back, so Text inside it is 16px too. */
+.ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header .ui-section-header__description { --text-body: inherit; font-size: var(--text-body); }
 @media (max-width: 1100px) {
   .ui-sections--document { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  .ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header .ui-section-header__title { font-size: 1.5rem; }
+  .ui-sections--document .ui-sections__body > .ui-stack > .ui-section > .ui-section-header .ui-section-header__title { font-size: var(--text-document-section-compact); }
 }

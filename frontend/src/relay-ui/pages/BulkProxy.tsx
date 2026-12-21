@@ -1,7 +1,7 @@
 // One proxy for several accounts (`/accounts/proxy?ids=a,b`): the accounts named, one picker, save. Gray's panel's bulk
 // bar and this page's own accounts list both link here.
 import { useState } from 'react';
-import { Button, EmptyState, Field, Inline, LinkButton, List, Notice, Page, PageHeader, Panel, Skeleton, Stack, Text, TextLink, toast } from '../../ui';
+import { Button, EmptyState, Field, Inline, LinkButton, List, Notice, Page, PageHeader, Panel, Skeleton, Stack, Text, TextLink, toast, useWrite } from '../../ui';
 import { ApiError, write, type AccountsView, type ProxiesView } from '../api';
 import { useChanged, useLocal } from '../data';
 import { href, navigate } from '../router';
@@ -15,8 +15,7 @@ export function BulkProxyPage({ query }: { query: URLSearchParams }) {
   const proxies = useLocal<ProxiesView>('proxies', { enabled: canEdit });
   const changed = useChanged();
   const [choice, setChoice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const saving = useWrite({ errorMessage: error => refusalWords(error instanceof ApiError ? error : null) });
   const asked = idsOf(query.get('ids'));
   const all = accounts.data?.accounts ?? [];
   // Gray's panel names accounts by their panel ids; the file's own ids are what the change is sent with.
@@ -26,25 +25,21 @@ export function BulkProxyPage({ query }: { query: URLSearchParams }) {
   const list = proxies.data?.proxies ?? [];
 
   async function save() {
-    setBusy(true);
-    setError(null);
-    try {
+    await saving.run(async () => {
       await write('PUT', 'accounts/proxy', { account_ids: found.map(account => account.account_id), proxy_id: choice });
       await changed();
       toast.success(`${found.length === 1 ? found[0]!.account_id : `${found.length} accounts`} ${choice === null ? 'use no proxy' : `leave through ${choice}`}.`);
       navigate('/accounts', { replace: true });
-    } catch (failure) {
-      setError(refusalWords(failure instanceof ApiError ? failure : null));
-      setBusy(false);
-    }
+    });
   }
+  const notice = saving.formError(['proxy_id']);
 
   return <Page size="narrow">
     <Stack gap={6}>
       <PageHeader back={{ href: href('/accounts'), label: 'Accounts' }} title="Change proxy" />
       {accounts.error && <Notice tone="danger" role="alert" actions={<Button size="sm" onClick={() => void accounts.reload()}>Try again</Button>}>Couldn’t read the accounts: {refusalText(accounts.error.code)}</Notice>}
       <SourceNotice source={source} signIn={false} />
-      {error && <Notice tone="danger" role="alert">{error}</Notice>}
+      {notice && <Notice tone="danger" role="alert">{notice}</Notice>}
       {(accounts.loading || proxies.loading) && <Skeleton lines={5} label="Loading the accounts" />}
       {accounts.data && asked.length === 0 && <EmptyState title="No account chosen" description="Select accounts in the list, then Change proxy." actions={<LinkButton variant="primary" href={href('/accounts')}>Go to Accounts</LinkButton>} />}
       {accounts.data && missing.length > 0 && <Notice tone="warning" title={missing.length === 1 ? `No account ${missing[0]} here` : `${missing.length} of these accounts are not here`}>
@@ -60,11 +55,11 @@ export function BulkProxyPage({ query }: { query: URLSearchParams }) {
             </li>)}</List>
           </Stack>
           {proxies.error && <Notice tone="danger" role="alert" actions={<Button size="sm" onClick={() => void proxies.reload()}>Try again</Button>}>Couldn’t read the proxies: {refusalText(proxies.error.code)}</Notice>}
-          <Field label="Leave through" hint={list.length === 0 ? 'The list has no proxy yet: add one first, or choose No proxy.' : undefined}>
-            <ProxyPicker proxies={list} value={choice} onChange={setChoice} disabled={busy} />
+          <Field label="Leave through" hint={list.length === 0 ? 'The list has no proxy yet: add one first, or choose No proxy.' : undefined} error={saving.fieldError('proxy_id')}>
+            <ProxyPicker proxies={list} value={choice} onChange={setChoice} disabled={saving.busy} />
           </Field>
           <Inline gap={3}>
-            <Button variant="primary" loading={busy} onClick={() => void save()}>{choice === null ? 'Use no proxy' : 'Save proxy'}</Button>
+            <Button variant="primary" loading={saving.busy} onClick={() => void save()}>{choice === null ? 'Use no proxy' : 'Save proxy'}</Button>
             <LinkButton href={href('/accounts')}>Cancel</LinkButton>
             <TextLink href={href('/proxies')}>Add a proxy</TextLink>
           </Inline>

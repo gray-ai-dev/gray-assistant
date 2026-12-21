@@ -5,7 +5,7 @@
    a time when chips wrap. */
 @layer ui {
 .ui-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; min-width: 0; min-height: var(--control-height); padding: 4px; border: 1px solid var(--field-side, var(--control-border)); border-bottom-color: var(--field-edge, var(--control-border)); border-radius: var(--radius-field, var(--radius)); background: var(--control-bg); color: var(--text); cursor: text; transition: border-color .15s; }
-@media (hover: hover) and (pointer: fine) { .ui-chips:where(:not([data-disabled])):hover { border-color: var(--field-side, var(--text-secondary)); border-bottom-color: var(--field-edge-hover, var(--text-secondary)); } }
+@media (hover: hover) and (pointer: fine) { .ui-chips:where(:not([data-disabled])):hover { border-color: var(--field-side-hover, var(--field-side, var(--text-secondary))); border-bottom-color: var(--field-edge-hover, var(--text-secondary)); } }
 .ui-chips:focus-within { border-color: var(--focus-color); box-shadow: inset 0 0 0 1px var(--focus-color); }
 .ui-chips[data-disabled] { background: var(--muted-surface); border-color: var(--field-side, var(--border)); border-bottom-color: var(--field-edge, var(--border)); color: var(--muted); cursor: not-allowed; }
 .ui-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: calc(var(--control-height) - 10px); padding: 0 2px 0 8px; border-radius: 4px; background: var(--badge-neutral-bg); color: var(--badge-neutral-fg); font-size: var(--text-label); line-height: var(--leading-ui); }
@@ -17,7 +17,7 @@
 .ui-chips__input::placeholder { color: var(--placeholder); opacity: 1; }
 .ui-chips__input:disabled { cursor: not-allowed; }
 .ui-multi-select__detail { display: block; color: var(--muted); font-size: var(--text-meta); }
-@media (max-width: 600px) {
+@media (max-width: 600px), (pointer: coarse) {
   .ui-chips__input { font-size: max(16px, var(--text-control)); }
   /* The mark fills its chip's height and takes a 44px target around it (DESIGN.md, Interaction states): the area
      reaches a little over the chip's own text and the gap after it, where no other control is. */

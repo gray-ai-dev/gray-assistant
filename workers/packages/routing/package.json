@@ -1,0 +1,28 @@
+{
+  "name": "@gray/routing",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./feed-summary": "./src/feed-summary.ts",
+    "./price-band": "./src/price-band.ts",
+    "./trusted-hosts": "./src/trusted-hosts.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run -c vitest.config.ts",
+    "test:workerd": "vitest run -c vitest.workerd.config.ts"
+  },
+  "dependencies": {
+    "@gray/attest": "0.0.0",
+    "@gray/errors": "0.0.0",
+    "@gray/json": "0.0.0",
+    "@gray/perf-metrics": "0.0.0",
+    "@gray/protocol": "0.0.0",
+    "@noble/hashes": "2.5.0"
+  },
+  "devDependencies": {
+    "@gray/conformance": "0.0.0"
+  }
+}

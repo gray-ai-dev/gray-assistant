@@ -51,6 +51,7 @@ import {
   type PickRequest,
   type Vendor,
 } from "@gray/relay-connector";
+import { assertValidChblLoadFactor, DEFAULT_CHBL_LOAD_FACTOR, selectAccountChbl } from "./chbl.ts";
 
 /** One pool account as the scheduler knows it: metadata only, never a credential. */
 export interface SchedulerAccount {
@@ -149,6 +150,9 @@ export const DEFAULT_AFFINITY_CAP_FACTOR = 4;
 /** The largest configurable affinity cap. */
 export const MAX_AFFINITY_CAP = 1_000_000;
 
+/** How `ReferenceScheduler` maps a conversation affinity token to an account. */
+export type AffinityMode = "lru" | "chbl";
+
 export interface ReferenceSchedulerOptions {
   readonly accounts: readonly SchedulerAccount[];
   /** The initial per-replica installation map; omitted means every account on every replica. */
@@ -168,6 +172,10 @@ export interface ReferenceSchedulerOptions {
   readonly affinityTtlMs?: number;
   /** The affinity map cap. Default `max(1, accounts x 4)`; oldest bindings are evicted first. */
   readonly affinityCap?: number;
+  /** Affinity strategy: `"lru"` (in-memory binding map, default) or `"chbl"` (Consistent Hashing with Bounded Loads). */
+  readonly affinityMode?: AffinityMode;
+  /** Bounded-load multiplier used when `affinityMode` is `"chbl"`. Default `1.25`. */
+  readonly chblLoadFactor?: number;
 }
 
 interface MutableState {
@@ -212,6 +220,8 @@ export class ReferenceScheduler implements SchedulerPool {
   readonly #affinityTtlMs: number;
   readonly #affinityCapExplicit: boolean;
   #affinityCap: number;
+  readonly #affinityMode: AffinityMode;
+  readonly #chblLoadFactor: number;
   #leaseVersion = 0n;
 
   constructor(options: ReferenceSchedulerOptions) {
@@ -233,6 +243,12 @@ export class ReferenceScheduler implements SchedulerPool {
       throw new RangeError(`affinityCap must be an integer in [1, ${MAX_AFFINITY_CAP}]`);
     }
     this.#affinityCapExplicit = affinityCap !== undefined;
+    const affinityMode = options.affinityMode ?? "lru";
+    if (affinityMode !== "lru" && affinityMode !== "chbl") {
+      throw new RangeError(`affinityMode must be "lru" or "chbl"`);
+    }
+    this.#affinityMode = affinityMode;
+    this.#chblLoadFactor = assertValidChblLoadFactor(options.chblLoadFactor ?? DEFAULT_CHBL_LOAD_FACTOR);
     this.#accounts = this.#validatedAccounts(options.accounts);
     this.#affinityCap = affinityCap ?? deriveAffinityCap(this.#accounts.length);
     for (const account of this.#accounts) this.#byId.set(account.accountId, account);
@@ -322,7 +338,26 @@ export class ReferenceScheduler implements SchedulerPool {
       }
       return { kind: "unavailable" };
     }
-    if (bound !== null && affinity !== undefined) {
+    const poolKey = `${request.vendor}\u0000${request.model}`;
+    if (this.#affinityMode === "chbl" && affinity !== undefined) {
+      const picked = selectAccountChbl(
+        eligible.map((account) => ({
+          id: account.accountId,
+          weight: account.weight,
+          inFlight: this.#leases.get(account.accountId)?.length ?? 0,
+          maxConcurrency: account.maxConcurrency,
+          account,
+        })),
+        poolKey,
+        affinity,
+        { loadFactor: this.#chblLoadFactor },
+      );
+      if (picked !== undefined) {
+        this.#lease(picked.account.accountId, request.request_ref, replicaId ?? null, nowMs);
+        return { kind: "account", account_id: picked.account.accountId };
+      }
+    }
+    if (this.#affinityMode === "lru" && bound !== null && affinity !== undefined) {
       const sticky = eligible.find((account) => account.accountId === bound);
       if (sticky !== undefined) {
         this.#lease(sticky.accountId, request.request_ref, replicaId ?? null, nowMs);
@@ -330,9 +365,9 @@ export class ReferenceScheduler implements SchedulerPool {
         return { kind: "account", account_id: sticky.accountId };
       }
     }
-    const selected = this.#weighted(eligible, `${request.vendor}\u0000${request.model}`);
+    const selected = this.#weighted(eligible, poolKey);
     this.#lease(selected.accountId, request.request_ref, replicaId ?? null, nowMs);
-    if (affinity !== undefined) this.#bindAffinity(affinity, selected.accountId, nowMs);
+    if (this.#affinityMode === "lru" && affinity !== undefined) this.#bindAffinity(affinity, selected.accountId, nowMs);
     return { kind: "account", account_id: selected.accountId };
   }
 

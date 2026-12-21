@@ -10,9 +10,10 @@ import { lazyDefault } from './lazy';
 
 export { NO_PICK, type SeriesPick } from './chart-compare';
 
-/** One series of a chart. `tone` colours it: `primary` (ink) first, `secondary` and `tertiary` grays after it, `danger`
- *  for failures; the legend and the data table say what it is. A comparison (`TimeChart compare`) draws its own tones. */
-export type ChartSeries = { key: string; label: string; tone?: 'primary' | 'secondary' | 'tertiary' | 'danger' | 'neutral' };
+/** One series of a chart. `tone` colours it: `primary` (ink) first, `secondary` and `tertiary` grays after it,
+ *  and semantic `danger` / `warning` / `success` tones for outcomes; the legend and the data table say what it is.
+ *  A comparison (`TimeChart compare`) draws its own tones. */
+export type ChartSeries = { key: string; label: string; tone?: 'primary' | 'secondary' | 'tertiary' | 'danger' | 'warning' | 'success' | 'neutral' };
 /** One point on the time axis: its label (an hour, a day) and a value per series key. In a comparison a value may be
  *  null, a period with no figure: a gap in its line. `tick` is a shorter name on the time axis ("Now"), when the label
  *  ("Nov 29, 12:00–13:00") is long. */
@@ -26,7 +27,15 @@ export type ChartPoint = { key: string; label: string; tick?: string; values: Re
  * `onPickChange` hold the series picked out (`useSeriesPick`), so the charts of one section share it. `missing` is how
  * the readout and the table name a period with no figure (by default "No data").
  */
-export type ChartCompare = { values: Readonly<Record<string, ReactNode>>; titles?: Readonly<Record<string, string>>; pick: SeriesPick; onPickChange(next: SeriesPick): void; missing?: string };
+export type ChartCompare = {
+  values: Readonly<Record<string, ReactNode>>;
+  titles?: Readonly<Record<string, string>>;
+  pick: SeriesPick;
+  onPickChange(next: SeriesPick): void;
+  missing?: string;
+  /** `monochrome` (default) draws every line in gray and highlights the picked one in ink; `categorical` assigns each series a distinct colorblind-safe token. */
+  palette?: 'monochrome' | 'categorical';
+};
 
 /** The pick the charts of one section share: pass it to each as `compare={{ values, ...pick }}`. */
 export function useSeriesPick(): { pick: SeriesPick; onPickChange(next: SeriesPick): void } {
@@ -55,12 +64,16 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSig
  * The readout and the table say a missing value as missing, never as 0. The time axis names the first, middle and last
  * points.
  */
-export function TimeChart({ label, summary, series, points, kind = 'bar', stacked = true, format = n => n.toLocaleString('en-US'), axisFormat = n => compact.format(n), height = 200, domain, ticks, compare, className, actions }: {
+export function TimeChart({ label, meta, titleScale = 'default', summary, series, points, kind = 'bar', stacked = true, curve = 'monotone', format = n => n.toLocaleString('en-US'), axisFormat = n => compact.format(n), height = 200, domain, ticks, compare, className, actions }: {
   /**
    * What the chart shows, e.g. "Requests per hour". Names the figure and its table. A title with a definition is an
    * `InfoTip` (`<InfoTip term="Tool call errors">…</InfoTip>`): the plot and the hidden table are named by its words.
    */
   label: ReactNode;
+  /** Optional quiet summary line under the heading (e.g. average/peak or p50/p95). */
+  meta?: ReactNode;
+  /** `card` matches `ChartCard` heading scale and places actions beside the title above the legend row. */
+  titleScale?: 'default' | 'card';
   /** One sentence for screen readers, e.g. the totals. */
   summary: string;
   series: readonly ChartSeries[];
@@ -68,6 +81,8 @@ export function TimeChart({ label, summary, series, points, kind = 'bar', stacke
   kind?: 'bar' | 'area' | 'line';
   /** Stack the series (bars and areas); lines never stack. */
   stacked?: boolean;
+  /** Line/area interpolation: `monotone` (default) or `linear` (strictly piecewise-linear, zero overshoot). */
+  curve?: 'monotone' | 'linear';
   /** Exact values in the readout and the table, e.g. dollars. */
   format?: (value: number) => string;
   /** Short values on the value axis, e.g. "1.2K" or "$40". */
@@ -98,14 +113,37 @@ export function TimeChart({ label, summary, series, points, kind = 'bar', stacke
     <thead><tr><th scope="col">Time</th>{series.map(s => <th key={s.key} scope="col">{s.label}</th>)}</tr></thead>
     <tbody>{points.map(point => <tr key={point.key}><th scope="row">{point.label}</th>{series.map(s => <td key={s.key}>{cell(point.values[s.key])}</td>)}</tr>)}</tbody>
   </table>;
-  return <figure className={cx('ui-chart', compare && 'ui-chart--compare', className)} aria-labelledby={`${id}-label`}>
+  const categorical = compare?.palette === 'categorical';
+  const cardHead = titleScale === 'card';
+  const legendItems = !compare && series.length > 1
+    ? series.map(s => <span key={s.key} className="ui-chart__key"><span className="ui-chart__swatch" data-tone={s.tone ?? 'primary'} data-kind={kind} aria-hidden="true" />{s.label}</span>)
+    : null;
+  return <figure className={cx('ui-chart', cardHead && 'ui-chart--card', compare && 'ui-chart--compare', categorical && 'ui-chart--categorical', className)} aria-labelledby={`${id}-label`}>
     <figcaption className="ui-chart__head">
-      <span id={`${id}-label`} className="ui-chart__label">{label}</span>
-      <span className="ui-chart__legend">{!compare && series.length > 1 && series.map(s => <span key={s.key} className="ui-chart__key"><span className="ui-chart__swatch" data-tone={s.tone ?? 'primary'} data-kind={kind} aria-hidden="true" />{s.label}</span>)}{actions}</span>
+      {cardHead ? (
+        <>
+          <div className="ui-chart__top">
+            <span className="ui-chart__title-group">
+              <span id={`${id}-label`} className="ui-chart__label">{label}</span>
+              {meta != null && <span className="ui-chart__meta">{meta}</span>}
+            </span>
+            {actions != null && <span className="ui-chart__actions">{actions}</span>}
+          </div>
+          {legendItems && <span className="ui-chart__legend">{legendItems}</span>}
+        </>
+      ) : (
+        <>
+          <span className="ui-chart__title-group">
+            <span id={`${id}-label`} className="ui-chart__label">{label}</span>
+            {meta != null && <span className="ui-chart__meta">{meta}</span>}
+          </span>
+          <span className="ui-chart__legend">{legendItems}{actions}</span>
+        </>
+      )}
     </figcaption>
     <div className="ui-chart__plot" role="img" aria-label={`${words}. ${summary}`} style={{ height }} {...plotHandlers?.handlers}>
-      <Suspense fallback={null}><ChartPlot kind={compare ? 'line' : kind} stacked={stacked} series={series} points={points} format={format} axisFormat={axisFormat}
-        domain={domain} ticks={ticks} compare={compare && { shown, missing, reach: plotHandlers!.reach }} /></Suspense>
+      <Suspense fallback={null}><ChartPlot kind={compare ? 'line' : kind} stacked={stacked} curve={curve} series={series} points={points} format={format} axisFormat={axisFormat}
+        domain={domain} ticks={ticks} compare={compare && { shown, missing, palette: compare.palette ?? 'monochrome', reach: plotHandlers!.reach }} /></Suspense>
     </div>
     {compare && <CompareList labelledBy={`${id}-label`} series={series} compare={compare} shown={shown} />}
     {compare ? <div className="ui-sr-only">{table}</div> : table}
@@ -169,13 +207,13 @@ function CompareList({ labelledBy, series, compare, shown }: { labelledBy: strin
   return <ToggleGroup className="ui-chart__list" orientation="vertical" aria-labelledby={labelledBy} value={held}
     onPointerDown={event => { touch.current = event.pointerType !== 'mouse'; }} onKeyDown={() => { touch.current = false; }}
     onValueChange={next => onPickChange(pressSeries(pick, next[0] ?? pick.held, touch.current))}>
-    {series.map(s => <Tooltip key={s.key} content={titles?.[s.key]} describes>
+    {series.map((s, index) => <Tooltip key={s.key} content={titles?.[s.key]} describes>
       <Toggle value={s.key} className="ui-chart__row" data-look={seriesLook(s.key, shown)}
         onPointerEnter={event => { if (event.pointerType === 'mouse') onPickChange(hoverSeries(pick, s.key)); }}
         onPointerLeave={event => { if (event.pointerType === 'mouse') onPickChange(leaveSeries(pick, s.key)); }}
         onFocus={event => { if (event.currentTarget.matches(':focus-visible')) onPickChange(hoverSeries(pick, s.key)); }}
         onBlur={() => onPickChange(leaveSeries(pick, s.key))}>
-        <span className="ui-chart__dot" aria-hidden="true" />
+        <span className="ui-chart__dot" data-series={compare.palette === 'categorical' ? index % 8 : undefined} aria-hidden="true" />
         <span className="ui-chart__row-name">{s.label}</span>
         <span className="ui-chart__row-value">{values[s.key] ?? '—'}</span>
       </Toggle>

@@ -3,17 +3,9 @@
 // up to a minute (it attests every lane), so the page shows it running and keeps the last result "as of" its time.
 import { Badge, Button, Disclosure, EmptyState, List, Notice, Page, PageHeader, Panel, Progress, Skeleton, Stack, Text } from '../../ui';
 import { ApiError, write, type HealthView, type RelayInfo } from '../api';
+import { useAction } from '../actions';
 import { BUSY_MS, useLocal, useNow } from '../data';
-import { clockText, refusalText, relativeTime } from '../words';
-
-type Line = NonNullable<HealthView['lines']>[number];
-
-const STATUS: Record<Line['status'], { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }> = {
-  fail: { label: 'Problem', tone: 'danger' },
-  warn: { label: 'Warning', tone: 'warning' },
-  ok: { label: 'OK', tone: 'success' },
-  skip: { label: 'Skipped', tone: 'neutral' },
-};
+import { checkStatus, clockText, healthGroups, healthLineMessage, refusalText, startedText } from '../words';
 
 /** A check's id as a short title: `origin:https://lane.example` → "Lane lane.example". */
 export function checkTitle(id: string): string {
@@ -37,11 +29,11 @@ export function HealthPage({ relay }: { relay: RelayInfo }) {
   const now = useNow(15_000);
   const view = health.data;
   const lines = view?.lines ?? null;
-  const problems = (lines ?? []).filter(line => line.status === 'fail' || line.status === 'warn');
-  const passing = (lines ?? []).filter(line => line.status === 'ok');
-  const skipped = (lines ?? []).filter(line => line.status === 'skip');
+  const { problems, passing, skipped } = healthGroups(lines ?? []);
 
-  async function run() {
+  // One run at a time from any of the three buttons; each shows the press until the run's first answer.
+  const run = useAction(runChecks);
+  async function runChecks() {
     try {
       health.set(await write<HealthView>('POST', 'health/run'));
     } catch (error) {
@@ -52,20 +44,20 @@ export function HealthPage({ relay }: { relay: RelayInfo }) {
   return <Page>
     <Stack gap={6}>
       <PageHeader title="Health" description="The same checks as gray-assistant doctor."
-        actions={lines !== null && <Button variant="primary" loading={view?.running} onClick={() => void run()}>Run checks again</Button>} />
+        actions={lines !== null && <Button variant="primary" loading={view?.running || run.busy} onClick={() => void run.run()}>Run checks again</Button>} />
       {health.error && <Notice tone="danger" role="alert" actions={<Button size="sm" onClick={() => void health.reload()}>Try again</Button>}>Couldn’t read the checks: {refusalText(health.error.code)}</Notice>}
-      {view?.error && <Notice tone="danger" role="alert" actions={<Button size="sm" onClick={() => void run()}>Try again</Button>}>The checks couldn’t run: {refusalText(view.error)}</Notice>}
+      {view?.error && <Notice tone="danger" role="alert" actions={<Button size="sm" loading={run.busy} onClick={() => void run.run()}>Try again</Button>}>The checks couldn’t run: {refusalText(view.error)}</Notice>}
       {health.loading && <Skeleton lines={3} label="Loading the checks" />}
       {view?.running && <Panel>
         <Stack gap={2} role="status">
           <Text weight="medium">The checks are running</Text>
-          <Text size="support" tone="muted">Started {view.started_at_ms ? relativeTime(view.started_at_ms, now) : 'just now'}. Attesting each lane can take up to a minute.</Text>
+          <Text size="support" tone="muted">Started {view.started_at_ms ? startedText(view.started_at_ms, now) : 'just now'}. Attesting each lane can take up to a minute.</Text>
           <Progress label="Running the checks" />
         </Stack>
       </Panel>}
       {view && !view.running && lines === null && !view.error && <EmptyState title="Run the checks"
         description="They take up to a minute."
-        actions={<Button variant="primary" onClick={() => void run()}>Run checks</Button>} />}
+        actions={<Button variant="primary" loading={run.busy} onClick={() => void run.run()}>Run checks</Button>} />}
       {lines !== null && view && !view.running && <>
         {problems.length === 0
           ? <Notice tone="success" role="status" title="Every check passes">As of {view.finished_at_ms ? clockText(view.finished_at_ms, now) : 'the last run'}.</Notice>
@@ -74,15 +66,15 @@ export function HealthPage({ relay }: { relay: RelayInfo }) {
           </Notice>}
         {problems.length > 0 && <List aria-label="Checks that need attention">{problems.map(line => <li key={line.id} className="relay-ui-check">
           <Stack gap={2}>
-            <span className="relay-ui-check__title"><Badge tone={STATUS[line.status].tone} dot>{STATUS[line.status].label}</Badge><Text as="span" weight="medium">{checkTitle(line.id)}</Text></span>
-            <Text size="support">{line.message}</Text>
+            <span className="relay-ui-check__title"><Badge tone={checkStatus(line.status).tone} dot>{checkStatus(line.status).label}</Badge><Text as="span" weight="medium">{checkTitle(line.id)}</Text></span>
+            <Text size="support">{healthLineMessage(line.message)}</Text>
             {line.next_step && <Text size="support" tone="muted"><Text as="span" size="support" weight="medium">Next step: </Text>{line.next_step}</Text>}
           </Stack>
         </li>)}</List>}
         {passing.length > 0 && <Disclosure summary={`${passing.length} ${passing.length === 1 ? 'check passes' : 'checks pass'}`} defaultOpen={problems.length === 0}>
           <List aria-label="Checks that pass">{passing.map(line => <li key={line.id} className="relay-ui-check relay-ui-check--quiet">
             <span className="relay-ui-check__title"><Badge tone="success" dot>OK</Badge><Text as="span">{checkTitle(line.id)}</Text></span>
-            <Text size="meta" tone="muted">{line.message}</Text>
+            <Text size="meta" tone="muted">{healthLineMessage(line.message)}</Text>
           </li>)}</List>
         </Disclosure>}
         {skipped.length > 0 && <Text size="meta" tone="muted">Not run from this page: {skipped.map(line => checkTitle(line.id)).join(', ')}. gray-assistant doctor on your machine runs {skipped.length === 1 ? 'it' : 'them'}.</Text>}

@@ -31,6 +31,8 @@ export interface Request {
   tools: Tool[];
   /** Maps flattened upstream tool names back to their Responses `{ namespace, name }` pair. */
   toolNamespaces: Map<string, NamespacedToolName>;
+  /** OpenAI Responses freeform `custom` tool names lowered to `{ input: string }` function tools. */
+  customTools: Set<string>;
   toolChoice: Choice | undefined;
   parallelToolCalls: boolean | undefined;
   format: Format | undefined;
@@ -56,6 +58,11 @@ export interface Request {
    * tool, the Chat encoder writes no `tool_choice: "auto"` of its own for it.
    */
   droppedLiveWebSearch: boolean;
+  /**
+   * One or more unloaded Anthropic `defer_loading: true` tools were withheld (`gray-lane-translation-v8`). When that
+   * leaves no tool, Chat and Responses encoders omit a moot `tool_choice: "auto"`.
+   */
+  withheldDeferredTools: boolean;
 }
 
 export function emptyRequest(model: string): Request {
@@ -65,6 +72,7 @@ export function emptyRequest(model: string): Request {
     turns: [],
     tools: [],
     toolNamespaces: new Map(),
+    customTools: new Set(),
     toolChoice: undefined,
     parallelToolCalls: undefined,
     format: undefined,
@@ -83,6 +91,7 @@ export function emptyRequest(model: string): Request {
     promptCacheRetention: undefined,
     dropped: new Set(),
     droppedLiveWebSearch: false,
+    withheldDeferredTools: false,
   };
 }
 

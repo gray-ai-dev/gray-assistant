@@ -3,8 +3,8 @@
 // reader asks for less motion: the mark jumps, a row jumps, sections and bars appear at once. The animation features
 // load in their own chunk (`LazyMotion`), so the pages that bundle these primitives (the relay's and gray-client's)
 // carry only Motion's small core; until they arrive a mark or a row jumps.
-import { useState, useSyncExternalStore, type HTMLAttributes, type ReactNode } from 'react';
-import { AnimatePresence, LayoutGroup, LazyMotion } from 'motion/react';
+import { useEffect, useState, useSyncExternalStore, type HTMLAttributes, type ReactNode } from 'react';
+import { AnimatePresence, LayoutGroup, LazyMotion, animate, useMotionValue } from 'motion/react';
 import * as m from 'motion/react-m';
 import { cx } from './cx';
 import { reducedMotionSource } from './reduced-motion';
@@ -18,11 +18,55 @@ export function SlideGroup({ id, children }: { id: string; children: ReactNode }
 
 const reduced = reducedMotionSource(typeof matchMedia === 'function' ? query => matchMedia(query) : undefined);
 
-/** A selection mark's slide to its new place: a crisp critically-damped physical spring, or none where motion is
+/** A selection mark's slide to its new place: a crisp critically-damped Motion 15 physics spring, or none where motion is
  *  reduced. It follows the preference as it changes, so a mark or a row already on the page jumps from the next change on. */
 export function useSlide() {
   const still = useSyncExternalStore(reduced.subscribe, reduced.read, () => false);
-  return still ? { duration: 0 } : { type: 'spring' as const, stiffness: 520, damping: 38, mass: 0.72 };
+  return still ? { duration: 0 } : { type: 'spring' as const, visualDuration: 0.22, bounce: 0 };
+}
+
+/**
+ * Smoothly interpolates numeric readouts (KPIs, sliders, donut centres, tooltips) using Motion 15's
+ * `useMotionValue` + `animate` spring (`visualDuration: 0.35`, `bounce: 0`). Snaps immediately when
+ * `prefers-reduced-motion: reduce` is active or when the target value is non-finite.
+ */
+export function AnimatedNumber({
+  value,
+  format = (n: number) => Math.round(n).toLocaleString('en-US'),
+  round = false,
+  visualDuration = 0.35,
+  className,
+}: {
+  value: number;
+  format?: (value: number) => string;
+  /** Round intermediate interpolated frames to integers (ideal for count readouts). */
+  round?: boolean;
+  visualDuration?: number;
+  className?: string;
+}) {
+  const slide = useSlide();
+  const isReduced = 'duration' in slide && slide.duration === 0;
+  const safe = Number.isFinite(value) ? value : 0;
+  const mv = useMotionValue(safe);
+  const [shown, setShown] = useState(safe);
+
+  useEffect(() => {
+    if (isReduced || visualDuration <= 0) {
+      mv.set(safe);
+      setShown(safe);
+      return;
+    }
+    const controls = animate(mv, safe, {
+      type: 'spring',
+      visualDuration,
+      bounce: 0,
+      onUpdate: latest => setShown(round ? Math.round(latest) : latest),
+    });
+    return () => controls.stop();
+  }, [safe, isReduced, round, visualDuration, mv]);
+
+  const rendered = format(isReduced ? safe : shown);
+  return className ? <span className={cx('ui-animated-number', className)}>{rendered}</span> : <>{rendered}</>;
 }
 
 /**
@@ -100,5 +144,30 @@ export function ViewSwitch({ activeKey, index, className, children }: {
         </m.div>
       </AnimatePresence>
     </div>
+  </LazyMotion>;
+}
+
+/**
+ * Calm staggered entrance wrapper for chart cards (`opacity: 0, y: 8 -> opacity: 1, y: 0` over 240ms).
+ * Renders immediately with zero movement under `prefers-reduced-motion: reduce`.
+ */
+export function ChartReveal({ index = 0, className, children }: {
+  /** Card index in its row for a subtle 45ms stagger (clamped to 4 steps). */
+  index?: number;
+  className?: string;
+  children: ReactNode;
+}) {
+  const slide = useSlide();
+  const reduced = 'duration' in slide && slide.duration === 0;
+  const delay = Math.min(4, Math.max(0, index)) * 0.045;
+  return <LazyMotion features={motionFeatures} strict>
+    <m.div
+      className={cx('ui-chart-reveal', className)}
+      initial={reduced ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={reduced ? { duration: 0 } : { duration: 0.24, ease: VIEW_ENTER_EASE, delay }}
+    >
+      {children}
+    </m.div>
   </LazyMotion>;
 }

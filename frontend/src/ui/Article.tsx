@@ -34,6 +34,8 @@ export type ArticleProps = {
   /** A section chosen from the article's On this page list, after the article brought it into view: the page writes
    *  it into its address without opening the page again. Without it, the list's links open their addresses. */
   onSection?: (id: string) => void;
+  /** Rendered inside `<article>` right after the Markdown body (e.g., live reference tables whose `<h2>` joins `OnThisPage`). */
+  after?: ReactNode;
   /** Under the text, in its column: e.g. the previous and next pages (`Pager`). */
   foot?: ReactNode;
   /** The title's text, once it is on screen (for the document title). */

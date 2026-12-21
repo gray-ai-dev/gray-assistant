@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds the published gray-assistant image (Dockerfile beside this file) from this checkout's HEAD and pushes it, tagged
-# with the commit, to the repository the flags name, then signs it with cosign. Run it on the build box from a clean
-# checkout of the commit to publish (scripts/ops/box-run.sh <commit> -- deploy/relay/image/release.sh ...). Prints the
-# pushed digest last.
+# Builds the published gray-assistant image (Dockerfile beside this file) from this checkout's HEAD, checks that exact
+# image with check.sh, and pushes it, tagged with the commit, to the repository the flags name, then signs it with
+# cosign. Run it on the build box from a clean checkout of the commit to publish (scripts/ops/box-run.sh <commit> --
+# deploy/relay/image/release.sh ...). Prints the pushed digest last.
 #
 #   deploy/relay/image/release.sh --repository <registry>/<path> --username <user> --password-file <file>
 #       --sign-key-file <file> [--sign-password-file <file>]
@@ -19,8 +19,8 @@
 #   --sign-password-file  the key's password alone in a 0600 file, read into COSIGN_PASSWORD only; none: empty
 #   --source          the org.opencontainers.image.source label; none when not given
 #   --docker          the docker command (the box's is ~/gray-tee/bin/docker); default $DOCKER, else docker
-#   --dry-run         build for every platform without pushing, print each platform's manifest digest and the index
-#                     that would be pushed
+#   --dry-run         build for every platform and run check.sh without pushing, print each platform's manifest digest
+#                     and the index that would be pushed
 #
 # One build path with the published source's rebuild.sh (scripts/ops/public-source/templates/gray-assistant): the build
 # context is `git archive` of the commit, built with --no-cache and exported as an OCI layout with rebuild.sh's
@@ -33,6 +33,11 @@
 # (`<repository>:<tag>@sha256:...`) for operators who pin it. It is stamped with GRAY_ASSISTANT_VERSION=<kit version>+<tag>,
 # the kit version being deploy/relay/kit/VERSION at the commit: what `gray-assistant --version` prints and the agent reports
 # to Gray (the console's "gray-assistant <version>"), and the image's org.opencontainers.image.version.
+#
+# Checked before the push. The layout is loaded into the local image store (its ID is the index digest, asserted) and
+# deploy/relay/image/check.sh --image runs on it: the files, the text, the CLI and `init --pair` against a fake Gray,
+# on the build host's own platform, which --platforms must therefore include. A non-zero exit refuses the release,
+# nothing pushed or signed; a dry run runs the check too.
 #
 # Signature and provenance. The build attaches BuildKit's SLSA provenance (mode=max: the Dockerfile, every build
 # argument, the base images by digest) and an SPDX SBOM to the pushed index, and annotates the index with the commit
@@ -118,7 +123,17 @@ mkdir -p "$DOCKER_CONFIG"
 # buildx keeps its state in $DOCKER_CONFIG/buildx unless BUILDX_CONFIG names another directory; where docker runs as
 # root (the box) that directory is root's, and $work could not be removed (a directory was left in /tmp per release).
 export BUILDX_CONFIG="${BUILDX_CONFIG:-$HOME/.docker/buildx}"
-trap '"${dk[@]}" logout "$registry" >/dev/null 2>&1; rm -rf "$work" 2>/dev/null || true' EXIT
+check_tag="" index_was_there=1
+cleanup() {
+  if [ -n "$check_tag" ]; then
+    "${dk[@]}" image rm -f "$check_tag" >/dev/null 2>&1 || true
+    # The loaded image itself, unless the store held that index before this run.
+    [ "$index_was_there" = 1 ] || "${dk[@]}" image rm "$index" >/dev/null 2>&1 || true
+  fi
+  "${dk[@]}" logout "$registry" >/dev/null 2>&1
+  rm -rf "$work" 2>/dev/null || true
+}
+trap cleanup EXIT
 # cosign signs as this script's user with its own throwaway login: the build box's docker runs as root, so the
 # config.json its login writes is root's alone and cosign could not read it (kit 1.0.8's first run, 2026-11-05).
 cosign_config="$work/cosign"
@@ -130,6 +145,9 @@ if [ "$dry_run" = 0 ]; then
     <"$password_file" >/dev/null 2>&1 || die "cosign login to $registry failed"
 fi
 
+# check.sh runs the image on this host's platform, so that platform is built (checked now, not after the build).
+native=$("${dk[@]}" version --format '{{.Server.Os}}/{{.Server.Arch}}') || die "docker does not answer"
+[[ ",$platforms," == *",$native,"* ]] || die "--platforms $platforms leaves out $native, the platform check.sh runs the image on"
 echo "release.sh: building $image (gray-assistant $version) for $platforms"
 # Reproducible per platform (docs/design/public-source.md §7). Every time in the image is the commit's: SOURCE_DATE_EPOCH
 # sets the config's and history's times and, through the RUN steps' environment, useradd's day in /etc/shadow;
@@ -170,6 +188,20 @@ index=${listing%%$'\n'*}
 [[ $index =~ ^sha256:[0-9a-f]{64}$ ]] || die "the build's OCI layout holds no image index"
 while read -r platform digest; do echo "release.sh: $platform manifest $digest"; done <<<"${listing#*$'\n'}"
 echo "release.sh: index $index"
+# The image about to be pushed, checked before anything is pushed: the layout loaded into the local store (docker
+# loads an OCI index under its own digest, asserted here), then check.sh --image on it, which runs it as the store runs
+# it, on the build host's own platform. A FAIL there refuses the release (dry run too). The other platforms are not
+# run: the bundle is the same JavaScript for each (built once, on the build platform), and they differ only in the
+# pinned base, frpc and Caddy images, which the CLI checks would have to run under QEMU.
+"${dk[@]}" image inspect "$index" >/dev/null 2>&1 || index_was_there=0
+check_tag="gray-assistant-release-check:$tag-$$"
+loaded=$(tar -C "$layout" -cf - . | "${dk[@]}" load) || die "could not load the build's OCI layout into docker to check it"
+[ "$(sed -n 's/^Loaded image ID: //p' <<<"$loaded")" = "$index" ] || die "docker loaded the layout as '$loaded', not the index $index"
+"${dk[@]}" tag "$index" "$check_tag" || die "could not tag the loaded index $index to check it"
+echo "release.sh: checking $image@$index ($native) with deploy/relay/image/check.sh"
+"$root/deploy/relay/image/check.sh" --docker "$docker" --image "$check_tag" --compose-image "$image" --version "$version" >&2 \
+  || die "deploy/relay/image/check.sh failed on $image@$index; nothing pushed"
+echo "release.sh: check.sh passed on $image@$index ($native)"
 source_ref="oci-layout://$layout@$index"
 if [ "$dry_run" = 1 ]; then
   # What the push would send: `imagetools create` copies a single index unchanged, so it prints the layout's index.

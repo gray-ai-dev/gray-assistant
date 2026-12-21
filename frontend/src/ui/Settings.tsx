@@ -36,16 +36,19 @@ export function SettingsRow({ title, description, level = 3, details, children }
 }
 
 /** A titled group of settings: a section heading (`id` on it, which also names the section), an optional `lead` under
- *  it, `status` at its end reporting the group's last save, and the rows in one `SettingsList`. */
-export function SettingsGroup({ id, title, lead, status, danger, children }: {
+ *  it, `status` at its end reporting the group's last save, and the rows in one `SettingsList`.
+ *  Settings groups are interactive form cards (often stacked below the mobile fold or targeted by hash anchors), so
+ *  they render immediately without scroll-reveal opacity hiding (`resolve={false}` by default). */
+export function SettingsGroup({ id, title, lead, status, danger, resolve = false, children }: {
   id: string;
   title: string;
   lead?: string;
   status?: string;
   danger?: boolean;
+  resolve?: boolean;
   children: ReactNode;
 }) {
-  return <Section className="ui-settings-group" aria-labelledby={id} headingId={id} title={title} description={lead}
+  return <Section className="ui-settings-group" aria-labelledby={id} headingId={id} title={title} description={lead} resolve={resolve}
     actions={status !== undefined && <Text as="span" size="meta" tone="muted" role="status">{status}</Text>}>
     <SettingsList tone={danger ? 'danger' : 'default'}>{children}</SettingsList>
   </Section>;

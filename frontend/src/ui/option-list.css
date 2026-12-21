@@ -15,7 +15,7 @@
   .ui-option-list__row:not([data-unavailable]):hover .ui-option-list__arrow { color: var(--text); transform: translateX(2px); }
 }
 .ui-option-list__row:not([data-unavailable]):active { background: var(--surface-hover); }
-.ui-option-list__media { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: var(--muted-surface); color: var(--text); font-size: 18px; overflow: hidden; }
+.ui-option-list__media { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: var(--muted-surface); color: var(--text); font-size: var(--text-card); overflow: hidden; }
 .ui-option-list__media > svg[data-fill] { width: 100%; height: 100%; }
 .ui-option-list__text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .ui-option-list__link { color: var(--text); font-size: var(--text-body); font-weight: var(--weight-medium); line-height: var(--leading-snug); text-decoration: none; }

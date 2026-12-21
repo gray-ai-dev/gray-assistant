@@ -24,8 +24,10 @@ import {
   emptyRequest,
   flattenNamespacedTool,
   normalizedEffort,
+  reasoningBudget,
 } from "./ir.ts";
 import { Refusal, TRANSLATION_CODES as code } from "./refusal.ts";
+import { DEFAULT_MAX_TOKENS, MIN_THINKING_BUDGET, supportsOpenAiReasoningNoneV6Only, usesAnthropicAdaptiveThinking } from "./encode.ts";
 
 function invalid(param: string): Refusal {
   return new Refusal(code.INVALID, param);
@@ -162,6 +164,46 @@ export interface DecodeOptions {
    * frozen, refusing any `parts` member.
    */
   readonly acceptGeminiFunctionResponseParts?: boolean;
+  /**
+   * Honor Anthropic Messages `output_config.effort` when `thinking` is omitted (`gray-lane-translation-v6`, live),
+   * while preserving explicit `thinking: { type: "disabled" }` / `thinking: { type: "enabled" }` precedence.
+   * `false` keeps `v2` to `v5` frozen, dropping `effort` whenever `thinking.type !== "adaptive"`.
+   */
+  readonly acceptStandaloneAnthropicEffort?: boolean;
+  /**
+   * Accept OpenAI Responses freeform `custom` tools (`tools[].type === "custom"`,
+   * `tool_choice: { type: "custom", name }`, and `input[]` `custom_tool_call` / `custom_tool_call_output`),
+   * lowering them to `{ input: string }` function tools (`gray-lane-translation-v7`, live).
+   * `false` keeps `v2` to `v6` frozen, refusing them as built-in tools.
+   */
+  readonly acceptResponsesCustomTools?: boolean;
+  /**
+   * Accept Anthropic Messages `thinking.display` (`"summarized"` / `"omitted"` / null), dropping non-null values as
+   * `thinking_display` (`gray-lane-translation-v8`, live). `false` keeps `v2` to `v7` frozen.
+   */
+  readonly acceptAnthropicThinkingDisplay?: boolean;
+  /**
+   * Accept Anthropic Messages function-tool hints `defer_loading` and `eager_input_streaming` (`boolean | null`),
+   * withholding unloaded `defer_loading: true` tools not referenced in history (`tool_reference` / `tool_use` / named
+   * `tool_choice`) and dropping `defer_loading` / `eager_input_streaming` (`gray-lane-translation-v8`, live).
+   * `false` keeps `v2` to `v7` frozen.
+   */
+  readonly acceptAnthropicToolHints?: boolean;
+  /**
+   * Accept Anthropic Messages `messages[].role === "system"` (leading or mid-conversation, string or text-block array)
+   * (`gray-lane-translation-v8`, live). `false` keeps `v2` to `v7` frozen.
+   */
+  readonly acceptAnthropicSystemMessages?: boolean;
+  /**
+   * Accept Anthropic Messages `tool_use.caller` (`null` or `{ type: "direct" }`) echoed from earlier Anthropic turns
+   * (`gray-lane-translation-v8`, live). `false` keeps `v2` to `v7` frozen.
+   */
+  readonly acceptAnthropicToolUseCaller?: boolean;
+  /**
+   * Accept Anthropic Messages `tool_reference` blocks inside `tool_result.content[]`, lowering them to text and
+   * dropping `tool_reference` (`gray-lane-translation-v8`, live). `false` keeps `v2` to `v7` frozen.
+   */
+  readonly acceptAnthropicToolReference?: boolean;
 }
 
 const RESPONSES_WEB_SEARCH_KEYS: readonly string[] = [
@@ -333,6 +375,415 @@ export function hasTranslationV5Features(from: Protocol, to: Protocol, body: Jso
   }
 }
 
+function requestsDisabledReasoning(from: Protocol, body: JsonObject): boolean {
+  switch (from) {
+    case "open_ai_chat":
+      return get(body, "reasoning_effort") === "none";
+    case "open_ai_responses": {
+      const r = present(get(body, "reasoning"));
+      return isObject(r) && get(r, "effort") === "none";
+    }
+    case "anthropic_messages": {
+      const t = present(get(body, "thinking"));
+      if (!isObject(t)) return false;
+      const typ = get(t, "type");
+      if (typ === "disabled") return true;
+      if (typ === "adaptive") {
+        const oc = present(get(body, "output_config"));
+        return isObject(oc) && get(oc, "effort") === "none";
+      }
+      return false;
+    }
+    case "gemini": {
+      const gen = present(get(body, "generationConfig") ?? get(body, "generation_config"));
+      if (!isObject(gen)) return false;
+      const tc = present(get(gen, "thinkingConfig") ?? get(gen, "thinking_config"));
+      if (!isObject(tc)) return false;
+      const level = present(get(tc, "thinkingLevel") ?? get(tc, "thinking_level"));
+      if (typeof level === "string") return level.toLowerCase() === "none";
+      const budget = present(get(tc, "thinkingBudget") ?? get(tc, "thinking_budget"));
+      return budget === 0 || budget === 0n;
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether a request needs `gray-lane-translation-v6`, the lowest translation that writes it: v2 to v5 either drop or
+ * write different bytes for every request this answers true for, and v6 writes the same bytes as v5 for every other one.
+ * True when:
+ * - `from` is Anthropic Messages, `thinking` is omitted (or null), and `output_config.effort` is present and non-null
+ *   (v2..v5 dropped `effort`; v6 decodes it into `req.reasoning`);
+ * - `to` is OpenAI Chat or Responses, the model is a verified non-mandatory GPT-5.4+/5.5/5.6/6.x model that accepts
+ *   `effort: "none"` (`supportsOpenAiReasoningNoneV6Only`), and the request asks for disabled reasoning (v2..v5 dropped
+ *   `reasoning`; v6 emits `"none"`).
+ */
+export function hasTranslationV6Features(from: Protocol, to: Protocol, body: Json, pathModel?: string): boolean {
+  if (!isObject(body)) return false;
+  if (from === "anthropic_messages" && present(get(body, "thinking")) === undefined) {
+    const oc = present(get(body, "output_config"));
+    if (isObject(oc) && present(get(oc, "effort")) !== undefined) return true;
+  }
+  if (to === "open_ai_chat" || to === "open_ai_responses") {
+    const rawModel = present(get(body, "model"));
+    const model = typeof rawModel === "string" ? rawModel : pathModel;
+    if (model !== undefined && supportsOpenAiReasoningNoneV6Only(model) && requestsDisabledReasoning(from, body)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasResponsesCustomToolFeatures(body: JsonObject): boolean {
+  const tools = get(body, "tools");
+  if (isArray(tools) && tools.some((t) => isObject(t) && get(t, "type") === "custom")) return true;
+  const choice = get(body, "tool_choice");
+  if (isObject(choice) && get(choice, "type") === "custom") return true;
+  const input = get(body, "input");
+  if (
+    isArray(input) &&
+    input.some((item) => {
+      if (!isObject(item)) return false;
+      const typ = get(item, "type");
+      return typ === "custom_tool_call" || typ === "custom_tool_call_output";
+    })
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function decodedReasoningForV7(from: Protocol, body: JsonObject): Reasoning | undefined {
+  switch (from) {
+    case "open_ai_chat": {
+      const r = present(get(body, "reasoning_effort"));
+      if (typeof r !== "string") return undefined;
+      if (r === "none") return { kind: "disabled" };
+      const e = normalizedEffort(r);
+      return e === undefined ? undefined : { kind: "effort", effort: e };
+    }
+    case "open_ai_responses": {
+      const r = present(get(body, "reasoning"));
+      if (!isObject(r)) return undefined;
+      const e = present(get(r, "effort"));
+      if (typeof e !== "string") return undefined;
+      if (e === "none") return { kind: "disabled" };
+      const norm = normalizedEffort(e);
+      return norm === undefined ? undefined : { kind: "effort", effort: norm };
+    }
+    case "gemini": {
+      const gen = present(get(body, "generationConfig") ?? get(body, "generation_config"));
+      if (!isObject(gen)) return undefined;
+      const tc = present(get(gen, "thinkingConfig") ?? get(gen, "thinking_config"));
+      if (!isObject(tc)) return undefined;
+      // Sorted key order in `geminiGeneration` processes `thinkingBudget` before `thinkingLevel`, so `thinkingLevel` wins.
+      const level = present(get(tc, "thinkingLevel") ?? get(tc, "thinking_level"));
+      if (typeof level === "string") {
+        const lower = level.toLowerCase();
+        if (lower === "none") return { kind: "disabled" };
+        const norm = normalizedEffort(lower);
+        return norm === undefined ? undefined : { kind: "effort", effort: norm };
+      }
+      const budget = present(get(tc, "thinkingBudget") ?? get(tc, "thinking_budget"));
+      const n = typeof budget === "bigint" ? budget : typeof budget === "number" && Number.isInteger(budget) ? BigInt(budget) : undefined;
+      if (n === undefined) return undefined;
+      if (n === 0n) return { kind: "disabled" };
+      if (n === -1n) return { kind: "effort", effort: "medium" };
+      return n > 0n ? { kind: "budget", budget: n } : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function clientOmittedOutputCap(from: Protocol, body: JsonObject): boolean {
+  switch (from) {
+    case "open_ai_chat":
+      return present(get(body, "max_tokens")) === undefined && present(get(body, "max_completion_tokens")) === undefined;
+    case "open_ai_responses":
+      return present(get(body, "max_output_tokens")) === undefined;
+    case "gemini": {
+      const gen = present(get(body, "generationConfig") ?? get(body, "generation_config"));
+      if (!isObject(gen)) return true;
+      return present(get(gen, "maxOutputTokens") ?? get(gen, "max_output_tokens")) === undefined;
+    }
+    default:
+      return false;
+  }
+}
+
+function hasMidTurnSystem(from: Protocol, body: JsonObject): boolean {
+  if (from === "open_ai_responses") {
+    const input = present(get(body, "input"));
+    if (!isArray(input)) return false;
+    let leading = true;
+    for (const value of input) {
+      if (!isObject(value)) continue;
+      const typ = typeof get(value, "type") === "string" ? (get(value, "type") as string) : "message";
+      if (typ === "message") {
+        const r = get(value, "role");
+        if (r === "system" || r === "developer") {
+          if (!leading) return true;
+          continue;
+        }
+      }
+      leading = false;
+    }
+    return false;
+  }
+  if (from === "open_ai_chat") {
+    const messages = present(get(body, "messages"));
+    if (!isArray(messages)) return false;
+    let leading = true;
+    for (const value of messages) {
+      if (!isObject(value)) continue;
+      const r = get(value, "role");
+      if (r === "system" || r === "developer") {
+        if (!leading) return true;
+        continue;
+      }
+      leading = false;
+    }
+    return false;
+  }
+  return false;
+}
+
+function needsChatSystemOrUserMerge(from: Protocol, body: JsonObject): boolean {
+  switch (from) {
+    case "open_ai_responses": {
+      let leadingSystemCount = present(get(body, "instructions")) !== undefined ? 1 : 0;
+      const input = present(get(body, "input"));
+      if (!isArray(input)) return leadingSystemCount > 1;
+      let leading = true;
+      let prevChatRole: "user" | "assistant" | "tool" | undefined;
+      for (const value of input) {
+        if (!isObject(value)) continue;
+        const typ = typeof get(value, "type") === "string" ? (get(value, "type") as string) : "message";
+        if (typ === "message") {
+          const r = get(value, "role");
+          if (r === "system" || r === "developer") {
+            if (!leading) return true;
+            const c = present(get(value, "content"));
+            leadingSystemCount += typeof c === "string" ? 1 : isArray(c) ? c.length : 0;
+            if (leadingSystemCount > 1) return true;
+            continue;
+          }
+          leading = false;
+          if (r === "user") {
+            const c = present(get(value, "content"));
+            const nonEmpty = typeof c === "string" || (isArray(c) && c.length > 0);
+            if (nonEmpty) {
+              if (prevChatRole === "user") return true;
+              prevChatRole = "user";
+            }
+          } else if (r === "assistant") {
+            prevChatRole = "assistant";
+          }
+        } else if (typ === "function_call" || typ === "custom_tool_call" || typ === "reasoning") {
+          leading = false;
+          prevChatRole = "assistant";
+        } else if (typ === "function_call_output" || typ === "custom_tool_call_output") {
+          leading = false;
+          prevChatRole = "tool";
+          const output = get(value, "output");
+          if (isArray(output) && output.some((c) => isObject(c) && get(c, "type") === "input_image")) {
+            prevChatRole = "user";
+          }
+        } else {
+          leading = false;
+        }
+      }
+      return leadingSystemCount > 1;
+    }
+    case "anthropic_messages": {
+      const sys = present(get(body, "system"));
+      if (isArray(sys) && sys.length > 1) return true;
+      const messages = present(get(body, "messages"));
+      if (!isArray(messages)) return false;
+      let prevChatRole: "user" | "assistant" | "tool" | undefined;
+      for (const m of messages) {
+        if (!isObject(m)) continue;
+        const r = get(m, "role");
+        if (r === "assistant") {
+          prevChatRole = "assistant";
+        } else if (r === "user") {
+          const content = get(m, "content");
+          if (typeof content === "string") {
+            if (prevChatRole === "user") return true;
+            prevChatRole = "user";
+          } else if (isArray(content)) {
+            let hasResult = false;
+            let hasSpilledImage = false;
+            let hasDirectPart = false;
+            for (const b of content) {
+              if (!isObject(b)) continue;
+              const bt = get(b, "type");
+              if (bt === "tool_result") {
+                hasResult = true;
+                const c = get(b, "content");
+                if (isArray(c) && c.some((x) => isObject(x) && get(x, "type") === "image")) hasSpilledImage = true;
+              } else if (bt === "text" || bt === "image") {
+                hasDirectPart = true;
+              }
+            }
+            if (hasResult) prevChatRole = "tool";
+            if (hasSpilledImage) {
+              if (prevChatRole === "user") return true;
+              prevChatRole = "user";
+            }
+            if (hasDirectPart) {
+              if (prevChatRole === "user") return true;
+              prevChatRole = "user";
+            }
+          }
+        }
+      }
+      return false;
+    }
+    case "gemini": {
+      const sys = present(get(body, "systemInstruction") ?? get(body, "system_instruction"));
+      if (isObject(sys)) {
+        const parts = present(get(sys, "parts"));
+        if (isArray(parts) && parts.length > 1) return true;
+      }
+      const contents = present(get(body, "contents"));
+      if (!isArray(contents)) return false;
+      let prevChatRole: "user" | "assistant" | "tool" | undefined;
+      for (const entry of contents) {
+        if (!isObject(entry)) continue;
+        const r = typeof get(entry, "role") === "string" ? (get(entry, "role") as string) : "user";
+        const rawParts = get(entry, "parts");
+        const isAssistant = r === "model" && !(isArray(rawParts) && isGeminiFunctionResponseOnlyParts(rawParts));
+        if (isAssistant) {
+          prevChatRole = "assistant";
+        } else if (isArray(rawParts)) {
+          let hasResult = false;
+          let hasSpilledImage = false;
+          let hasDirectPart = false;
+          for (const part of rawParts) {
+            if (!isObject(part)) continue;
+            const fr = geminiFunctionResponseOf(part);
+            if (fr !== undefined) {
+              hasResult = true;
+              if (isObject(fr)) {
+                const frParts = present(get(fr, "parts"));
+                if (isArray(frParts) && frParts.length > 0) hasSpilledImage = true;
+              }
+            } else if (has(part, "text") || has(part, "inlineData") || has(part, "inline_data")) {
+              hasDirectPart = true;
+            }
+          }
+          if (hasResult) prevChatRole = "tool";
+          if (hasSpilledImage) {
+            if (prevChatRole === "user") return true;
+            prevChatRole = "user";
+          }
+          if (hasDirectPart) {
+            if (prevChatRole === "user") return true;
+            prevChatRole = "user";
+          }
+        }
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether a request needs `gray-lane-translation-v7`, the lowest translation that writes it: v2 to v6 either refuse
+ * or write different bytes for every request this answers true for, and v7 writes the same bytes as v6 for every
+ * other one. True when:
+ * 1. `from === "open_ai_responses"` with a `custom` tool in `tools[]`, `tool_choice: { type: "custom", ... }`, or
+ *    `custom_tool_call` / `custom_tool_call_output` in `input[]`;
+ * 2. `to === "anthropic_messages"`, the model uses adaptive thinking (`usesAnthropicAdaptiveThinking`), and
+ *    non-disabled reasoning is requested;
+ * 3. `to === "anthropic_messages"`, the model uses legacy `budget_tokens`, the client omitted an output cap,
+ *    `outputCap` (if written) is above `DEFAULT_MAX_TOKENS` (4096), and the decoded reasoning budget is `>= 4096`;
+ * 4. `to === "open_ai_chat"` with more than one leading system segment, any mid-turn system/developer turn, or
+ *    consecutive user messages (including a spilled tool-result image beside user content);
+ * 5. `(to === "anthropic_messages" || to === "gemini")` with any mid-turn system/developer turn.
+ */
+export function hasTranslationV7Features(
+  from: Protocol,
+  to: Protocol,
+  body: Json,
+  pathModel?: string,
+  outputCap?: bigint,
+): boolean {
+  if (!isObject(body)) return false;
+  if (from === "open_ai_responses" && hasResponsesCustomToolFeatures(body)) return true;
+  if (to === "anthropic_messages") {
+    const rawModel = present(get(body, "model"));
+    const effectiveModel = typeof rawModel === "string" ? rawModel : pathModel;
+    const reasoning = decodedReasoningForV7(from, body);
+    if (reasoning !== undefined && reasoning.kind !== "disabled") {
+      if (effectiveModel !== undefined && usesAnthropicAdaptiveThinking(effectiveModel)) return true;
+      if (
+        clientOmittedOutputCap(from, body) &&
+        (outputCap === undefined || outputCap > DEFAULT_MAX_TOKENS) &&
+        (reasoningBudget(reasoning) ?? MIN_THINKING_BUDGET) >= DEFAULT_MAX_TOKENS
+      ) {
+        return true;
+      }
+    }
+    if (hasMidTurnSystem(from, body)) return true;
+  } else if (to === "open_ai_chat") {
+    if (needsChatSystemOrUserMerge(from, body)) return true;
+  } else if (to === "gemini") {
+    if (hasMidTurnSystem(from, body)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a request needs `gray-lane-translation-v8`, the lowest translation that writes it: v2 to v7 refuse every
+ * request this answers true for, and v8 writes the same bytes as v7 for every other one. True when `from` is
+ * `anthropic_messages` and the body uses any Claude Code 2.1.x Messages extension:
+ * 1. `thinking.display` (any value, including null: v2..v7 refuse any key on `thinking` beyond `type`/`budget_tokens`);
+ * 2. `tools[].defer_loading` or `tools[].eager_input_streaming` on a function/custom tool (v2..v7 refuse both keys);
+ * 3. `messages[].role === "system"` (leading or mid-conversation: v2..v7 refuse `role: "system"`);
+ * 4. `messages[].content[].caller` on an assistant `tool_use` block (v2..v7 refuse `caller`);
+ * 5. `tool_reference` blocks inside a user `tool_result.content[]` array (v2..v7 refuse `tool_reference`).
+ */
+export function hasTranslationV8Features(from: Protocol, body: Json): boolean {
+  if (from !== "anthropic_messages" || !isObject(body)) return false;
+  const thinking = present(get(body, "thinking"));
+  if (isObject(thinking) && has(thinking, "display")) return true;
+  const tools = present(get(body, "tools"));
+  if (isArray(tools)) {
+    for (const item of tools) {
+      if (!isObject(item)) continue;
+      const typ = get(item, "type");
+      if ((typeof typ === "string" && typ !== "custom") || (typ !== undefined && !has(item, "input_schema"))) continue;
+      if (has(item, "defer_loading") || has(item, "eager_input_streaming")) return true;
+    }
+  }
+  const messages = present(get(body, "messages"));
+  if (isArray(messages)) {
+    for (const m of messages) {
+      if (!isObject(m)) continue;
+      const role = get(m, "role");
+      if (role === "system") return true;
+      const content = get(m, "content");
+      if (!isArray(content)) continue;
+      for (const block of content) {
+        if (!isObject(block)) continue;
+        const bType = get(block, "type");
+        if (role === "assistant" && bType === "tool_use" && has(block, "caller")) return true;
+        if (role === "user" && bType === "tool_result") {
+          const rc = get(block, "content");
+          if (isArray(rc) && rc.some((sub) => isObject(sub) && get(sub, "type") === "tool_reference")) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 /** `request`: decodes a client request of `protocol` into the IR, or throws a Refusal. */
 export function decodeRequest(protocol: Protocol, body: Json, pathModel: string | undefined, options?: DecodeOptions): Request {
   const o = obj(body, "body");
@@ -351,10 +802,23 @@ export function decodeRequest(protocol: Protocol, body: Json, pathModel: string 
       chat(o, req);
       break;
     case "open_ai_responses":
-      responses(o, req, options?.acceptClientMetadata ?? true, options?.acceptResponsesCodexTools ?? true, options?.acceptLiveWebSearch ?? true);
+      responses(
+        o,
+        req,
+        options?.acceptClientMetadata ?? true,
+        options?.acceptResponsesCodexTools ?? true,
+        options?.acceptLiveWebSearch ?? true,
+        options?.acceptResponsesCustomTools ?? true,
+      );
       break;
     case "anthropic_messages":
-      anthropic(o, req, options?.acceptMessagesContextManagement ?? true);
+      anthropic(o, req, options?.acceptMessagesContextManagement ?? true, options?.acceptStandaloneAnthropicEffort ?? true, {
+        thinkingDisplay: options?.acceptAnthropicThinkingDisplay ?? true,
+        toolHints: options?.acceptAnthropicToolHints ?? true,
+        systemMessages: options?.acceptAnthropicSystemMessages ?? true,
+        toolUseCaller: options?.acceptAnthropicToolUseCaller ?? true,
+        toolReference: options?.acceptAnthropicToolReference ?? true,
+      });
       break;
     case "gemini":
       gemini(o, req, options?.acceptGeminiModelFunctionResponse ?? true, options?.acceptGeminiFunctionResponseParts ?? true);
@@ -739,7 +1203,75 @@ function responsesFunctionTool(t: JsonObject, param: string, acceptDeferLoadingF
   return functionTool(f, param);
 }
 
-function responses(o: JsonObject, req: Request, acceptClientMetadata: boolean, acceptCodexTools: boolean, acceptLiveWebSearch: boolean): void {
+const RESPONSES_CUSTOM_TOOL_KEYS: readonly string[] = ["type", "name", "description", "format", "defer_loading"];
+
+const RESPONSES_CUSTOM_TOOL_PARAMETERS: JsonObject = {
+  type: "object",
+  properties: {
+    input: { type: "string", description: "Raw tool input text." },
+  },
+  required: ["input"],
+  additionalProperties: false,
+};
+
+function responsesCustomTool(t: JsonObject, param: string, req: Request): Tool {
+  for (const key of sortedKeys(t)) {
+    if (present(get(t, key)) === undefined) continue;
+    if (!RESPONSES_CUSTOM_TOOL_KEYS.includes(key)) throw feature(`${param}.${key}`);
+  }
+  const defer = present(get(t, "defer_loading"));
+  if (defer !== undefined && defer !== false) throw feature(`${param}.defer_loading`);
+  const name = text(get(t, "name"), `${param}.name`);
+  if (name.length === 0) throw invalid(`${param}.name`);
+  const rawDesc = present(get(t, "description"));
+  const baseDesc = rawDesc === undefined ? undefined : text(rawDesc, `${param}.description`);
+  let grammarNote: string | undefined;
+  const rawFormat = present(get(t, "format"));
+  if (rawFormat !== undefined) {
+    const fmt = obj(rawFormat, `${param}.format`);
+    const fmtType = get(fmt, "type");
+    if (fmtType === "text") {
+      for (const key of sortedKeys(fmt)) {
+        if (present(get(fmt, key)) === undefined) continue;
+        if (key !== "type") throw feature(`${param}.format.${key}`);
+      }
+    } else if (fmtType === "grammar") {
+      for (const key of sortedKeys(fmt)) {
+        if (present(get(fmt, key)) === undefined) continue;
+        if (!["type", "syntax", "definition"].includes(key)) throw feature(`${param}.format.${key}`);
+      }
+      const syntax = text(get(fmt, "syntax"), `${param}.format.syntax`);
+      if (syntax !== "lark" && syntax !== "regex") throw new Refusal(code.VALUE, `${param}.format.syntax`);
+      const definition = text(get(fmt, "definition"), `${param}.format.definition`);
+      if (definition.length === 0) throw invalid(`${param}.format.definition`);
+      req.dropped.add("custom_tool_format");
+      grammarNote = `Input must conform to this ${syntax} grammar:\n${definition}`;
+    } else if (typeof fmtType !== "string") {
+      throw invalid(`${param}.format.type`);
+    } else {
+      throw new Refusal(code.VALUE, `${param}.format.type`);
+    }
+  }
+  const descParts: string[] = [];
+  if (baseDesc !== undefined && baseDesc !== "") descParts.push(baseDesc);
+  descParts.push("Pass the raw tool input as the `input` string argument.");
+  if (grammarNote !== undefined) descParts.push(grammarNote);
+  return {
+    name,
+    description: descParts.join("\n"),
+    parameters: RESPONSES_CUSTOM_TOOL_PARAMETERS,
+    strict: undefined,
+  };
+}
+
+function responses(
+  o: JsonObject,
+  req: Request,
+  acceptClientMetadata: boolean,
+  acceptCodexTools: boolean,
+  acceptLiveWebSearch: boolean,
+  acceptCustomTools: boolean,
+): void {
   for (const [k, value] of members(o)) {
     const v = present(value);
     switch (k) {
@@ -780,9 +1312,15 @@ function responses(o: JsonObject, req: Request, acceptClientMetadata: boolean, a
             const typ = get(t, "type");
             if (typ === "function") {
               const fn = responsesFunctionTool(t, param, acceptCodexTools);
-              if (req.toolNamespaces.has(fn.name)) throw new Refusal(code.VALUE, `${param}.name`);
+              if (req.toolNamespaces.has(fn.name) || req.customTools.has(fn.name)) throw new Refusal(code.VALUE, `${param}.name`);
               seenToolNames.add(fn.name);
               req.tools.push(fn);
+            } else if (acceptCustomTools && typ === "custom") {
+              const customTool = responsesCustomTool(t, param, req);
+              if (seenToolNames.has(customTool.name)) throw new Refusal(code.VALUE, `${param}.name`);
+              seenToolNames.add(customTool.name);
+              req.customTools.add(customTool.name);
+              req.tools.push(customTool);
             } else if (acceptCodexTools && typ === "namespace") {
               for (const key of sortedKeys(t)) {
                 if (present(get(t, key)) === undefined) continue;
@@ -840,6 +1378,14 @@ function responses(o: JsonObject, req: Request, acceptClientMetadata: boolean, a
               if (ns.length === 0) throw invalid(`${k}.namespace`);
               name = flattenNamespacedTool(ns, rawName);
             }
+            req.toolChoice = { kind: "named", name };
+          } else if (acceptCustomTools && typ === "custom") {
+            for (const key of sortedKeys(v)) {
+              if (present(get(v, key)) === undefined) continue;
+              if (key !== "type" && key !== "name") throw feature(`${k}.${key}`);
+            }
+            const name = text(get(v, "name"), `${k}.name`);
+            if (name.length === 0) throw invalid(`${k}.name`);
             req.toolChoice = { kind: "named", name };
           } else if (typ === "allowed_tools") {
             throw feature(k);
@@ -1003,6 +1549,36 @@ function responses(o: JsonObject, req: Request, acceptClientMetadata: boolean, a
           part = { kind: "result", result: { id, name: undefined, content, isError: false } };
           break;
         }
+        case "custom_tool_call": {
+          if (!acceptCustomTools) throw new Refusal(code.BUILTIN_TOOL, p);
+          const split = splitId(text(get(item, "call_id"), `${p}.call_id`));
+          const name = text(get(item, "name"), `${p}.name`);
+          if (name.length === 0) throw invalid(`${p}.name`);
+          const rawInput = text(get(item, "input"), `${p}.input`);
+          role = "assistant";
+          part = { kind: "call", call: { id: split.id, name, arguments: toJsonString({ input: rawInput }), signature: split.signature } };
+          break;
+        }
+        case "custom_tool_call_output": {
+          if (!acceptCustomTools) throw new Refusal(code.BUILTIN_TOOL, p);
+          const id = splitId(text(get(item, "call_id"), `${p}.call_id`)).id;
+          const output = present(get(item, "output"));
+          let content: ResultPart[];
+          if (typeof output === "string") {
+            content = [{ kind: "text", text: output }];
+          } else if (isArray(output)) {
+            content = responsesContent(output, `${p}.output`, req).map((c): ResultPart => {
+              if (c.kind === "text") return { kind: "text", text: c.text };
+              if (c.kind === "image") return { kind: "image", image: c.image };
+              throw feature(`${p}.output`);
+            });
+          } else {
+            throw invalid(`${p}.output`);
+          }
+          role = "user";
+          part = { kind: "result", result: { id, name: undefined, content, isError: false } };
+          break;
+        }
         case "reasoning": {
           const s = present(get(item, "summary"));
           let summary = s === undefined ? "" : arr(s, `${p}.summary`).map((x) => text(get(x, "text"), `${p}.summary`)).join("\n\n");
@@ -1091,9 +1667,25 @@ const ANTHROPIC_BUILTIN_BLOCKS: readonly string[] = [
   "container_upload",
 ];
 
-function anthropic(o: JsonObject, req: Request, acceptContextManagement: boolean): void {
+interface AnthropicV8Options {
+  readonly thinkingDisplay: boolean;
+  readonly toolHints: boolean;
+  readonly systemMessages: boolean;
+  readonly toolUseCaller: boolean;
+  readonly toolReference: boolean;
+}
+
+function anthropic(
+  o: JsonObject,
+  req: Request,
+  acceptContextManagement: boolean,
+  acceptStandaloneEffort: boolean,
+  v8: AnthropicV8Options,
+): void {
   let adaptive = false;
   let effortHint: string | undefined;
+  const deferredTools: boolean[] = [];
+  const loadedToolNames = new Set<string>();
   for (const [k, value] of members(o)) {
     const v = present(value);
     switch (k) {
@@ -1130,6 +1722,7 @@ function anthropic(o: JsonObject, req: Request, acceptContextManagement: boolean
               throw new Refusal(code.BUILTIN_TOOL, param);
             }
             const f: JsonObject = {};
+            let isDeferred = false;
             for (const [tk, tv] of members(t)) {
               switch (tk) {
                 case "type":
@@ -1145,12 +1738,21 @@ function anthropic(o: JsonObject, req: Request, acceptContextManagement: boolean
                 case "strict":
                   setMember(f, tk, tv);
                   break;
+                case "defer_loading":
+                  if (!v8.toolHints) throw feature(`${param}.${tk}`);
+                  if (boolean(tv, `${param}.${tk}`) === true) isDeferred = true;
+                  break;
+                case "eager_input_streaming":
+                  if (!v8.toolHints) throw feature(`${param}.${tk}`);
+                  if (boolean(tv, `${param}.${tk}`) === true) req.dropped.add(tk);
+                  break;
                 default:
                   throw feature(`${param}.${tk}`);
               }
             }
             if (!has(f, "parameters")) throw invalid(`${param}.input_schema`);
             req.tools.push(functionTool(f, param));
+            deferredTools.push(isDeferred);
           });
         }
         break;
@@ -1188,7 +1790,23 @@ function anthropic(o: JsonObject, req: Request, acceptContextManagement: boolean
           } else {
             throw new Refusal(code.VALUE, k);
           }
-          if (Object.keys(t).some((key) => key !== "type" && key !== "budget_tokens")) throw feature(k);
+          if (v8.thinkingDisplay) {
+            for (const key of sortedKeys(t)) {
+              if (key === "type" || key === "budget_tokens") continue;
+              if (key === "display") {
+                const disp = present(get(t, "display"));
+                if (disp !== undefined) {
+                  const d = text(disp, "thinking.display");
+                  if (d !== "summarized" && d !== "omitted") throw new Refusal(code.VALUE, "thinking.display");
+                  req.dropped.add("thinking_display");
+                }
+                continue;
+              }
+              throw feature(k);
+            }
+          } else if (Object.keys(t).some((key) => key !== "type" && key !== "budget_tokens")) {
+            throw feature(k);
+          }
         }
         break;
       case "output_config":
@@ -1240,7 +1858,11 @@ function anthropic(o: JsonObject, req: Request, acceptContextManagement: boolean
   if (adaptive) {
     req.reasoning = effortHint !== undefined ? effortValue(effortHint, "output_config.effort") : { kind: "effort", effort: "high" };
   } else if (effortHint !== undefined) {
-    req.dropped.add("effort");
+    if (acceptStandaloneEffort && req.reasoning === undefined) {
+      req.reasoning = effortValue(effortHint, "output_config.effort");
+    } else {
+      req.dropped.add("effort");
+    }
   }
   const system = present(get(o, "system"));
   if (system === undefined) {
@@ -1260,10 +1882,32 @@ function anthropic(o: JsonObject, req: Request, acceptContextManagement: boolean
   }
   const messagesValue = get(o, "messages");
   if (messagesValue === undefined) throw invalid("messages");
+  let leading = true;
   arr(messagesValue, "messages").forEach((value, i) => {
     const p = `messages[${i}]`;
     const m = obj(value, p);
     const r = text(get(m, "role"), `${p}.role`);
+    if (r === "system" && v8.systemMessages) {
+      const content = get(m, "content");
+      let texts: string[];
+      if (typeof content === "string") {
+        texts = [content];
+      } else if (isArray(content)) {
+        texts = content.map((block, j) => {
+          const pp = `${p}.content[${j}]`;
+          const b = obj(block, pp);
+          if (get(b, "type") !== "text") throw feature(pp);
+          anthropicBlockExtras(b, pp, req, ["type", "text"]);
+          return text(get(b, "text"), pp);
+        });
+      } else {
+        throw invalid(`${p}.content`);
+      }
+      if (leading) req.system.push(...texts);
+      else req.turns.push({ role: "system", parts: texts.map((t): Part => ({ kind: "text", text: t })) });
+      return;
+    }
+    leading = false;
     let role: "user" | "assistant";
     if (r === "user") role = "user";
     else if (r === "assistant") role = "assistant";
@@ -1275,13 +1919,28 @@ function anthropic(o: JsonObject, req: Request, acceptContextManagement: boolean
     } else if (isArray(content)) {
       content.forEach((block, j) => {
         const pp = `${p}.content[${j}]`;
-        parts.push(anthropicBlock(obj(block, pp), role, pp, req));
+        parts.push(anthropicBlock(obj(block, pp), role, pp, req, v8, loadedToolNames));
       });
     } else {
       throw invalid(`${p}.content`);
     }
     req.turns.push({ role, parts });
   });
+  if (v8.toolHints && deferredTools.some(Boolean)) {
+    if (req.toolChoice?.kind === "named") loadedToolNames.add(req.toolChoice.name);
+    const kept: Tool[] = [];
+    let withheldAny = false;
+    req.tools.forEach((tool, idx) => {
+      if (deferredTools[idx] && !loadedToolNames.has(tool.name)) {
+        withheldAny = true;
+        return;
+      }
+      kept.push(tool);
+    });
+    req.tools = kept;
+    if (withheldAny) req.withheldDeferredTools = true;
+    req.dropped.add("defer_loading");
+  }
 }
 
 function anthropicBlockExtras(b: JsonObject, p: string, req: Request, known: readonly string[]): void {
@@ -1306,7 +1965,14 @@ function anthropicImage(b: JsonObject, p: string): Image {
   throw invalid(p);
 }
 
-function anthropicBlock(b: JsonObject, role: "user" | "assistant", p: string, req: Request): Part {
+function anthropicBlock(
+  b: JsonObject,
+  role: "user" | "assistant",
+  p: string,
+  req: Request,
+  v8: AnthropicV8Options,
+  loadedToolNames: Set<string>,
+): Part {
   const typ = text(get(b, "type"), `${p}.type`);
   const only = (r: "user" | "assistant") => {
     if (role !== r) throw invalid(p);
@@ -1323,11 +1989,28 @@ function anthropicBlock(b: JsonObject, role: "user" | "assistant", p: string, re
       throw new Refusal(code.FILE, p);
     case "tool_use": {
       only("assistant");
-      anthropicBlockExtras(b, p, req, ["type", "id", "name", "input"]);
+      anthropicBlockExtras(b, p, req, v8.toolUseCaller ? ["type", "id", "name", "input", "caller"] : ["type", "id", "name", "input"]);
+      if (v8.toolUseCaller) {
+        const rawCaller = present(get(b, "caller"));
+        if (rawCaller !== undefined) {
+          const co = obj(rawCaller, `${p}.caller`);
+          const ctype = text(get(co, "type"), `${p}.caller.type`);
+          if (ctype === "direct") {
+            for (const ck of sortedKeys(co)) {
+              if (present(get(co, ck)) !== undefined && ck !== "type") throw feature(`${p}.caller.${ck}`);
+            }
+          } else if (ctype.startsWith("code_execution")) {
+            throw new Refusal(code.BUILTIN_TOOL, `${p}.caller`);
+          } else {
+            throw feature(`${p}.caller`);
+          }
+        }
+      }
       const split = splitId(text(get(b, "id"), p));
       const input = get(b, "input");
       if (!isObject(input)) throw invalid(p);
       const name = text(get(b, "name"), p);
+      loadedToolNames.add(name);
       return { kind: "call", call: { id: split.id, name, arguments: toJsonString(input), signature: split.signature } };
     }
     case "tool_result": {
@@ -1351,6 +2034,14 @@ function anthropicBlock(b: JsonObject, role: "user" | "assistant", p: string, re
           if (t === "image") {
             anthropicBlockExtras(block, pp, req, ["type", "source"]);
             return { kind: "image", image: anthropicImage(block, pp) };
+          }
+          if (t === "tool_reference" && v8.toolReference) {
+            anthropicBlockExtras(block, pp, req, ["type", "tool_name"]);
+            const toolName = text(get(block, "tool_name"), `${pp}.tool_name`);
+            if (toolName.length === 0) throw invalid(`${pp}.tool_name`);
+            loadedToolNames.add(toolName);
+            req.dropped.add("tool_reference");
+            return { kind: "text", text: `Tool loaded: ${toolName}` };
           }
           if (t === "document") throw new Refusal(code.FILE, pp);
           throw feature(pp);

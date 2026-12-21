@@ -3,6 +3,7 @@ import * as m from 'motion/react-m';
 import { MagnifyingGlass, PanelLeftClose, PanelLeftOpen } from '../components/icons';
 import { IconButton } from './Button';
 import { cx } from './cx';
+import { useActiveOptionInView } from './focus';
 import { SearchInput } from './Field';
 import {
   filterJumpItems,
@@ -42,6 +43,22 @@ export type SidebarSpace = {
   current?: boolean;
 };
 
+export type SidebarLabels = {
+  spaces?: string;
+  searchPlaceholder?: string;
+  searchLabel?: string;
+  railSearchLabel?: string;
+  expand?: string;
+  collapse?: string;
+  empty?: string;
+  routeSingular?: string;
+  routePlural?: string;
+  hint?: string;
+  matching?: string;
+  theme?: string;
+  themeOptions?: Partial<Record<ThemePreference, string>>;
+};
+
 export type SidebarProps = {
   brand: ReactNode;
   /** Optional status/surface badge beside the brand (e.g. Operator). */
@@ -66,6 +83,7 @@ export type SidebarProps = {
   onToggleCollapse?: () => void;
   onNavigate?: () => void;
   navLabel?: string;
+  labels?: SidebarLabels;
   className?: string;
 };
 
@@ -130,6 +148,7 @@ export function Sidebar({
   onToggleCollapse,
   onNavigate,
   navLabel = 'Main navigation',
+  labels,
   className,
 }: SidebarProps) {
   const isRail = collapsed && !inDrawer;
@@ -152,9 +171,11 @@ export function Sidebar({
   }, [query, matches.length]);
 
   // The current page's link in view when the list is taller than the sidebar, including after
-  // async workspace/spaces controls mount or the rail collapses and shrinks the scroll container.
+  // async workspace/spaces controls mount, the rail collapses and shrinks the scroll container, or an item appears once
+  // its own read answers (Private pools, after the config's private_pools_ui) and pushes the current link down.
   const hasWorkspace = Boolean(workspace);
   const spaceCount = spaces.length;
+  const itemCount = groups.reduce((sum, group) => sum + group.items.length, 0);
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || showingJump) return;
@@ -171,7 +192,7 @@ export function Sidebar({
     const observer = new ResizeObserver(ensureActiveVisible);
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [activeHref, inDrawer, isRail, hasWorkspace, spaceCount, showingJump]);
+  }, [activeHref, inDrawer, isRail, hasWorkspace, spaceCount, itemCount, showingJump]);
 
   const commitJump = (href: string) => {
     setQuery('');
@@ -210,6 +231,7 @@ export function Sidebar({
   const activeOptionId = showingJump && activeIndex >= 0 && matches[activeIndex]
     ? `${listboxId}-opt-${matches[activeIndex]!.id}`
     : undefined;
+  useActiveOptionInView(activeOptionId);
 
   return (
     <div
@@ -230,7 +252,7 @@ export function Sidebar({
           {onToggleCollapse && (
             <IconButton
               size="sm"
-              label={isRail ? 'Expand sidebar' : 'Collapse sidebar'}
+              label={isRail ? (labels?.expand ?? 'Expand sidebar') : (labels?.collapse ?? 'Collapse sidebar')}
               aria-expanded={!isRail}
               icon={isRail ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
               onClick={onToggleCollapse}
@@ -239,10 +261,15 @@ export function Sidebar({
         </div>
       )}
 
-      <div className="ui-sidebar__controls" ref={jumpContainerRef} onBlur={handleSearchContainerBlur}>
+      <div
+        className="ui-sidebar__controls"
+        data-base-ui-swipe-ignore={inDrawer ? '' : undefined}
+        ref={jumpContainerRef}
+        onBlur={handleSearchContainerBlur}
+      >
         {workspace}
         {spaces.length > 1 && (
-          <nav aria-label="Spaces" className="ui-sidebar__spaces">
+          <nav aria-label={labels?.spaces ?? 'Spaces'} className="ui-sidebar__spaces">
             {spaces.map(space => <SpaceLink key={space.id} space={space} collapsed={isRail} onNavigate={onNavigate} />)}
           </nav>
         )}
@@ -252,7 +279,7 @@ export function Sidebar({
               size="sm"
               variant="secondary"
               className="ui-sidebar__rail-search"
-              label="Jump to page (⌘K)"
+              label={labels?.railSearchLabel ?? 'Jump to page (⌘K)'}
               icon={<MagnifyingGlass size={16} aria-hidden="true" />}
               onClick={onOpenCommand}
             />
@@ -261,9 +288,11 @@ export function Sidebar({
               ref={inputRef}
               size="sm"
               className="ui-sidebar__search"
-              placeholder="Jump to…"
-              shortcut={['⌘', 'K']}
-              aria-label="Jump to page"
+              placeholder={labels?.searchPlaceholder ?? 'Jump to…'}
+              // The keycap only where a keyboard is the way in: the phone and tablet drawer showed a desktop shortcut on a
+              // touch screen. The shortcut itself still opens the list wherever a keyboard is attached.
+              shortcut={inDrawer ? undefined : ['⌘', 'K']}
+              aria-label={labels?.searchLabel ?? 'Jump to page'}
               role="combobox"
               aria-expanded={showingJump}
               aria-controls={showingJump ? listboxId : undefined}
@@ -287,12 +316,12 @@ export function Sidebar({
         {showingJump && (
           <div className="ui-jump" onMouseDown={event => event.preventDefault()}>
             <div className="ui-jump__header">
-              <span>{matches.length} {matches.length === 1 ? 'route' : 'routes'}</span>
-              <span>↵ open · Esc close</span>
+              <span>{matches.length} {matches.length === 1 ? (labels?.routeSingular ?? 'route') : (labels?.routePlural ?? 'routes')}</span>
+              <span>{labels?.hint ?? '↵ open · Esc close'}</span>
             </div>
-            <div id={listboxId} role="listbox" aria-label="Matching pages" className="ui-jump__list">
+            <div id={listboxId} role="listbox" aria-label={labels?.matching ?? 'Matching pages'} className="ui-jump__list">
               {matches.length === 0 ? (
-                <div className="ui-jump__empty">No matching pages.</div>
+                <div className="ui-jump__empty">{labels?.empty ?? 'No matching pages.'}</div>
               ) : (
                 matches.map((item, index) => {
                   const selected = index === activeIndex;
@@ -301,6 +330,8 @@ export function Sidebar({
                       key={item.id}
                       id={`${listboxId}-opt-${item.id}`}
                       href={item.href}
+                      // An option is reached with the arrow keys from the search field, not with Tab.
+                      tabIndex={-1}
                       role="option"
                       aria-selected={selected}
                       className={cx('ui-jump__item', selected && 'ui-jump__item--active')}
@@ -342,9 +373,9 @@ export function Sidebar({
         </div>
       )}
 
-      <div className="ui-sidebar__footer">
+      <div className="ui-sidebar__footer" data-base-ui-swipe-ignore={inDrawer ? '' : undefined}>
         {account}
-        <ThemeSwitch value={theme} onValueChange={onThemeChange} compact={isRail} />
+        <ThemeSwitch value={theme} onValueChange={onThemeChange} compact={isRail} label={labels?.theme} optionLabels={labels?.themeOptions} />
       </div>
     </div>
   );

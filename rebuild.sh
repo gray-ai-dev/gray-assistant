@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Rebuilds the gray-assistant image of v1.13.0-7bf8a04e8bdd for one platform from this tree, with the build command of
+# Rebuilds the gray-assistant image of v1.14.0-d8266cfaa439 for one platform from this tree, with the build command of
 # deploy/relay/image/release.sh (the script Gray publishes with): the same Dockerfile, build arguments, labels and
 # annotations, and prints the platform's OCI manifest digest. Compare it with the published image's manifest for the
 # same platform (README.md, "Rebuild"):
 #
 #   ./rebuild.sh                              # linux/amd64
 #   PLATFORM=linux/arm64 ./rebuild.sh
-#   docker buildx imagetools inspect ghcr.io/gray-ai-dev/gray-assistant:7bf8a04e8bdd     # the published digests, per platform
+#   docker buildx imagetools inspect ghcr.io/gray-ai-dev/gray-assistant:d8266cfaa439     # the published digests, per platform
 #
 # The build fixes every time in the image to the commit's (SOURCE_DATE_EPOCH, rewrite-timestamp), as
 # deploy/relay/image/release.sh does when it passes SOURCE_DATE_EPOCH. rewrite-timestamp sets only the times later
@@ -16,14 +16,15 @@
 # reproducible yet", says how its files are compared.
 #
 # Needs docker with buildx and a builder that can export an OCI layout. Network: Docker Hub (three pinned images) and
-# npm's registry (the bundle stage runs npm ci from workers/package-lock.json).
+# npm's registry (the bundle stage runs npm ci from workers/package-lock.json and the relay-ui stage from
+# frontend/package-lock.json).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-commit=7bf8a04e8bdd6b1dad96ba4ac03f8d94fb63ff7d
-epoch=1797072612
+commit=d8266cfaa4396d9f448af4335484f324bc4406d9
+epoch=1797813252
 platform=${PLATFORM:-linux/amd64}
-image=ghcr.io/gray-ai-dev/gray-assistant:7bf8a04e8bdd
-version=1.13.0+7bf8a04e8bdd
+image=ghcr.io/gray-ai-dev/gray-assistant:d8266cfaa439
+version=1.14.0+d8266cfaa439
 out="$here/rebuild"
 command -v docker >/dev/null 2>&1 || { echo "rebuild.sh: docker is required" >&2; exit 2; }
 rm -rf "$out" && mkdir -p "$out"

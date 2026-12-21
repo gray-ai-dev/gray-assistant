@@ -1,15 +1,16 @@
 // Proxies: the relay's list of proxies, which accounts name by id. Each row is an address (scheme, host, port, user
 // name), whether a password is saved (never the password) and how many accounts leave through it. Add one in fields
 // or paste several, one a line; remove one no account uses; move a proxy's accounts to another in one step.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Trash } from '../../components/icons';
 import {
-  Button, Drawer, EmptyState, Field, FormGrid, Inline, Menu, MenuItem, MenuSeparator, Notice, Page, PageHeader, Panel, SegmentedControl, SelectField, Skeleton, Stack, StackedTable, TableBody, TableCell,
-  TableHead, TableHeaderCell, TableRow, Text, TextArea, TextInput, VisuallyHidden, toast, useConfirm,
+  Badge, Button, Drawer, EmptyState, Field, FormGrid, Inline, Menu, MenuItem, MenuSeparator, Notice, Page, PageHeader, Panel, SegmentedControl, SelectField, Skeleton, Stack, StackedTable, TableBody, TableCell,
+  TableHead, TableHeaderCell, TableRow, Text, TextArea, TextInput, VisuallyHidden, toast, useConfirm, useWrite,
 } from '../../ui';
-import { ApiError, write, type AccountsView, type ProxiesView, type Proxy } from '../api';
-import { useChanged, useLocal } from '../data';
-import { linesOf, proxyUrl, refusalText, refusalWords } from '../words';
+import { ApiError, write, type AccountsView, type PanelView, type ProxiesView, type Proxy } from '../api';
+import { moveDrawerKey, nextMove } from '../actions';
+import { useChanged, useLocal, useNow } from '../data';
+import { linesOf, proxyConnectionResets, proxyUrl, refusalText, refusalWords } from '../words';
 import { editable, ProxyPicker, SourceNotice } from './parts';
 
 const SCHEMES = ['socks5', 'socks5h', 'http', 'https'] as const;
@@ -25,11 +26,16 @@ export function ProxiesPage() {
   const file = source?.kind === 'file';
   const canEdit = editable(source);
   const proxies = useLocal<ProxiesView>('proxies', { enabled: file });
+  // Gray's panel view, for the connection reset warnings of the accounts each proxy carries (the Accounts screen reads it alike).
+  const panel = useLocal<PanelView>('panel', { live: 30_000 });
+  const now = useNow(30_000);
   const changed = useChanged();
   const confirm = useConfirm();
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
-  const [moving, setMoving] = useState<Proxy | null>(null), [moveOpen, setMoveOpen] = useState(false);
+  // A removal's refusal is said beside its row, so the run words nothing itself.
+  const removing = useWrite();
+  // The proxy whose accounts are being moved, and which opening of the drawer this is (each starts fresh).
+  const [move, setMove] = useState<{ proxy: Proxy; opening: number } | null>(null), [moveOpen, setMoveOpen] = useState(false);
   const list = proxies.data?.proxies ?? [];
   const note = (id: string, text: string | null) => setNotes(current => {
     const { [id]: _, ...rest } = current;
@@ -43,18 +49,17 @@ export function ProxiesPage() {
       return;
     }
     if (!await confirm({ title: `Remove ${proxy.id}?`, description: 'gray-assistant deletes its address and password from your machine. No account uses it.', confirmLabel: 'Remove proxy', tone: 'danger' })) return;
-    setBusy(proxy.id);
     note(proxy.id, null);
-    try {
-      await write('DELETE', `proxies/${encodeURIComponent(proxy.id)}`);
-      await changed();
-      toast.success(`Removed ${proxy.id}.`);
-    } catch (failure) {
-      note(proxy.id, refusal(failure));
-      await proxies.reload();
-    } finally {
-      setBusy(null);
-    }
+    await removing.run(async () => {
+      try {
+        await write('DELETE', `proxies/${encodeURIComponent(proxy.id)}`);
+        await changed();
+        toast.success(`Removed ${proxy.id}.`);
+      } catch (failure) {
+        note(proxy.id, refusal(failure));
+        await proxies.reload();
+      }
+    });
   }
 
   return <Page>
@@ -77,7 +82,7 @@ export function ProxiesPage() {
           <TableHeaderCell>Used by</TableHeaderCell>
           {canEdit && <TableHeaderCell kind="menu"><VisuallyHidden>Actions</VisuallyHidden></TableHeaderCell>}
         </TableRow></TableHead>
-        <TableBody>{list.map(proxy => <TableRow key={proxy.id}>
+        <TableBody>{list.map(proxy => { const resets = proxyConnectionResets(panel.data ?? undefined, accounts.data?.accounts ?? [], proxy.used_by, now); return <TableRow key={proxy.id}>
           <TableCell data-label="Proxy" wide><Stack gap={1}>
             <Text as="span" weight="medium" truncate className="relay-ui-name">{proxy.id}</Text>
             {notes[proxy.id] && <Text as="span" size="meta" tone="danger" role="alert">{notes[proxy.id]}</Text>}
@@ -91,17 +96,20 @@ export function ProxiesPage() {
           <TableCell data-label="Password">{proxy.has_password ? 'Password saved' : <Text as="span" size="support" tone="muted">No password</Text>}</TableCell>
           <TableCell data-label="Used by" title={proxy.used_by.length > 0 ? proxy.used_by.join(', ') : undefined}>{proxy.used_by.length === 0
             ? <Text as="span" size="support" tone="muted">{uses(0)}</Text>
-            : uses(proxy.used_by.length)}</TableCell>
+            : <Stack gap={1}>
+              <span>{uses(proxy.used_by.length)}</span>
+              {resets && <span><Badge tone="warning" title={resets.text}>{resets.badge}</Badge></span>}
+            </Stack>}</TableCell>
           {canEdit && <TableCell kind="menu"><Menu label={`Actions for ${proxy.id}`}>
-            <MenuItem disabled={busy !== null || proxy.used_by.length === 0} onSelect={() => { note(proxy.id, null); setMoving(proxy); setMoveOpen(true); }}>Move its accounts to…</MenuItem>
+            <MenuItem disabled={removing.busy || proxy.used_by.length === 0} onSelect={() => { note(proxy.id, null); setMove(previous => nextMove(previous, proxy)); setMoveOpen(true); }}>Move its accounts to…</MenuItem>
             <MenuSeparator />
-            <MenuItem tone="danger" disabled={busy !== null} icon={<Trash size={15} aria-hidden="true" />} onSelect={() => void remove(proxy)}>Remove proxy</MenuItem>
+            <MenuItem tone="danger" disabled={removing.busy} icon={<Trash size={15} aria-hidden="true" />} onSelect={() => void remove(proxy)}>Remove proxy</MenuItem>
           </Menu></TableCell>}
-        </TableRow>)}</TableBody>
+        </TableRow>; })}</TableBody>
       </StackedTable>}
       {canEdit && proxies.data && <AddProxies />}
     </Stack>
-    {moving && <MoveAccounts key={moving.id} proxy={moving} proxies={list} open={moveOpen} onOpenChange={setMoveOpen} />}
+    {move && <MoveAccounts key={moveDrawerKey(move.proxy.id, move.opening)} proxy={move.proxy} proxies={list} open={moveOpen} onOpenChange={setMoveOpen} />}
   </Page>;
 }
 
@@ -111,9 +119,9 @@ function AddProxies() {
   const [mode, setMode] = useState<'one' | 'several'>('one');
   const [one, setOne] = useState(EMPTY);
   const [several, setSeveral] = useState('');
-  const [busy, setBusy] = useState(false);
   // A refused address is said beside the field it is in; anything else above the form.
-  const [error, setError] = useState<{ field: boolean; text: string } | null>(null);
+  const adding = useWrite({ errorMessage: refusal });
+  const busy = adding.busy;
   const set = (patch: Partial<typeof EMPTY>) => setOne(current => ({ ...current, ...patch }));
   const lines = linesOf(several);
   const port = Number(one.port);
@@ -121,27 +129,23 @@ function AddProxies() {
   const ready = mode === 'one' ? one.host.trim() !== '' && portOk && (one.password === '' || one.username.trim() !== '') : lines.length > 0;
 
   async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
+    await adding.run(async () => {
       // The ids of the addresses sent, in their order; one the list had already answers the id it has.
       const ids = [...new Set((await write<{ ids: string[] }>('POST', 'proxies', { urls: mode === 'one' ? [proxyUrl(one)] : lines })).ids)];
       setOne(EMPTY);
       setSeveral('');
       await changed();
       toast.success(ids.length === 1 ? `Added ${ids[0]}.` : `Added ${ids.length} proxies.`, ids.length > 1 ? { description: ids.join(', ') } : undefined);
-    } catch (failure) {
-      setError({ field: failure instanceof ApiError && failure.field === 'proxy', text: refusal(failure) });
-    } finally {
-      setBusy(false);
-    }
+    });
   }
+  // The pasted addresses are the only input the server names (`proxy`); in fields, a refused address goes above.
+  const notice = adding.formError(mode === 'several' ? ['proxy'] : []);
 
   return <Panel title="Add proxies">
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       <Stack gap={4}>
-        {error && !(error.field && mode === 'several') && <Notice tone="danger" role="alert">{error.text}</Notice>}
-        <div><SegmentedControl aria-label="How many" value={mode} onValueChange={next => { setMode(next); setError(null); }} options={[{ value: 'one', label: 'One' }, { value: 'several', label: 'Paste several' }]} /></div>
+        {notice && <Notice tone="danger" role="alert">{notice}</Notice>}
+        <div><SegmentedControl aria-label="How many" value={mode} onValueChange={next => { setMode(next); adding.clear(); }} options={[{ value: 'one', label: 'One' }, { value: 'several', label: 'Paste several' }]} /></div>
         {/* As the address reads, scheme://host:port, then who signs in to it. */}
         {mode === 'one' ? <Stack gap={4}><FormGrid columns={3}>
           <Field label="Scheme">
@@ -162,7 +166,7 @@ function AddProxies() {
           <Field label="Password" optional hint="Never shown again." error={one.password !== '' && one.username.trim() === '' ? 'A password needs a user name.' : undefined}>
             <TextInput type="password" mono autoComplete="off" spellCheck={false} data-1p-ignore="" data-lpignore="true" value={one.password} disabled={busy} onChange={event => set({ password: event.target.value })} />
           </Field>
-        </FormGrid></Stack> : <Field label="Addresses" hint="One a line: scheme://user:password@host:port" error={error?.field ? error.text : undefined}>
+        </FormGrid></Stack> : <Field label="Addresses" hint="One a line: scheme://user:password@host:port" error={adding.fieldError('proxy')}>
           <TextArea mono rows={5} wrap="off" autoComplete="off" spellCheck={false} placeholder={'socks5://user:password@203.0.113.9:1080\nhttp://203.0.113.10:3128'} value={several} disabled={busy} onChange={event => setSeveral(event.target.value)} />
         </Field>}
         <Inline gap={2}>
@@ -178,23 +182,22 @@ function MoveAccounts({ proxy, proxies, open, onOpenChange }: { proxy: Proxy; pr
   const changed = useChanged();
   const others = proxies.filter(item => item.id !== proxy.id);
   const [choice, setChoice] = useState<string | null>(others[0]?.id ?? null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const moving = useWrite({ errorMessage: refusal });
+  const { busy, clear } = moving;
+  // Reopened for the same proxy, the sheet starts without the last refusal.
+  useEffect(() => { if (open) clear(); }, [open, clear]);
   async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
+    const done = await moving.run(async () => {
       await write('PUT', 'accounts/proxy', { account_ids: proxy.used_by, proxy_id: choice });
       await changed();
-      onOpenChange(false);
-      toast.success(`Moved ${uses(proxy.used_by.length).toLowerCase()} ${choice === null ? 'off any proxy' : `to ${choice}`}.`);
-    } catch (failure) {
-      setError(refusal(failure));
-    } finally {
-      setBusy(false);
-    }
+    });
+    if (!done) return;
+    onOpenChange(false);
+    toast.success(`Moved ${uses(proxy.used_by.length).toLowerCase()} ${choice === null ? 'off any proxy' : `to ${choice}`}.`);
   }
-  return <Drawer side="end" open={open} onOpenChange={onOpenChange} title={`Move ${proxy.id}’s accounts`}
+  const notice = moving.formError(['proxy_id']);
+  // The sheet stays while the move is sent: closed mid-write, its answer would have nowhere to show.
+  return <Drawer side="end" open={open} onOpenChange={next => { if (!next && busy) return; onOpenChange(next); }} closeDisabled={busy} title={`Move ${proxy.id}’s accounts`}
     description={`${uses(proxy.used_by.length)} ${proxy.used_by.length === 1 ? 'leaves' : 'leave'} through ${proxy.id} now.`}
     onSubmit={() => void submit()}
     footer={<Inline gap={2}>
@@ -202,8 +205,8 @@ function MoveAccounts({ proxy, proxies, open, onOpenChange }: { proxy: Proxy; pr
       <Button disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
     </Inline>}>
     <Stack gap={5}>
-      {error && <Notice tone="danger" role="alert">{error}</Notice>}
-      <Field label="Move them to" hint={others.length === 0 ? 'The list has no other proxy: add one first, or choose No proxy.' : undefined}>
+      {notice && <Notice tone="danger" role="alert">{notice}</Notice>}
+      <Field label="Move them to" hint={others.length === 0 ? 'The list has no other proxy: add one first, or choose No proxy.' : undefined} error={moving.fieldError('proxy_id')}>
         <ProxyPicker proxies={proxies} without={proxy.id} value={choice} onChange={setChoice} disabled={busy} />
       </Field>
       <Text size="support" tone="muted" preWrap>{proxy.used_by.join('\n')}</Text>

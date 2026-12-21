@@ -19,6 +19,7 @@ type SelectFieldProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value' | 
   autoComplete?: string;
   searchable?: boolean;
   searchPlaceholder?: string;
+  emptyText?: string;
 };
 
 function optionText(node: ReactNode): string {
@@ -48,7 +49,7 @@ function choiceGroups(children: ReactNode): ChoiceGroup[] {
   return groups;
 }
 
-export function SelectField({ value, defaultValue, onValueChange, children, required, disabled, name, form, autoComplete, searchable, searchPlaceholder = 'Search options…', className = '', id, ...triggerProps }: SelectFieldProps) {
+export function SelectField({ value, defaultValue, onValueChange, children, required, disabled, name, form, autoComplete, searchable, searchPlaceholder = 'Search options…', emptyText = 'No options found.', className = '', id, ...triggerProps }: SelectFieldProps) {
   const groups = useMemo(() => choiceGroups(children), [children]);
   const options = groups.flatMap(group => group.items);
   const [localValue, setLocalValue] = useState(() => String(defaultValue ?? options[0]?.value ?? ''));
@@ -81,7 +82,7 @@ export function SelectField({ value, defaultValue, onValueChange, children, requ
       <Combobox.Portal><Combobox.Positioner className="select-positioner" positionMethod={positionMethod} sideOffset={4} align="start" collisionPadding={8}>
         <Combobox.Popup className="select-popup" initialFocus={search}>
           <div className="select-search"><MagnifyingGlass size={16} aria-hidden="true" /><Combobox.Input ref={search} className="select-search-input" placeholder={searchPlaceholder} aria-label={searchPlaceholder.replace(/…$/, '')} aria-labelledby={undefined} /></div>
-          <Combobox.Empty className="select-empty">No options found.</Combobox.Empty>
+          <Combobox.Empty className="select-empty">{emptyText}</Combobox.Empty>
           <Combobox.List className="select-list">{(group: ChoiceGroup) => <Combobox.Group key={group.label} items={group.items}>
             {group.label && <Combobox.GroupLabel className="select-group-label">{group.label}</Combobox.GroupLabel>}
             <Combobox.Collection>{renderComboItem}</Combobox.Collection>

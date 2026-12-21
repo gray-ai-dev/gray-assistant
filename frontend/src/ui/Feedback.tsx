@@ -75,12 +75,12 @@ export function EmptyState({ icon, title, description, actions, size = 'md', var
 /** A short status or category label. Colour supports the text, never replaces it. */
 /**
  * A short label in a pill, in one of two kinds (DESIGN.md Components): a status (success, warning, danger) leads with
- * its 6px dot, as every status pill does; a neutral or info label (a capability, an API, a role) is the fill alone.
- * `dot` overrides the default either way.
+ * its 6px dot, as every status pill does; a neutral, info or accent label (a capability, an API, a role, an emphasis
+ * numeric callout) is the fill alone. `dot` overrides the default either way.
  */
 export function Badge({ tone = 'neutral', dot, plain, icon, className, children, title }: {
-  tone?: Tone;
-  /** A leading dot; on by default for the status tones. */
+  tone?: Tone | 'accent';
+  /** A leading dot; on by default for the status tones unless an `icon` is provided. */
   dot?: boolean;
   /** Inline dot and label with no filled capsule background, for compact rows. */
   plain?: boolean;
@@ -93,7 +93,7 @@ export function Badge({ tone = 'neutral', dot, plain, icon, className, children,
 }) {
   return <Tooltip content={title}>
     <span className={cx('ui-badge', tone !== 'neutral' && `ui-badge--${tone}`, plain && 'ui-badge--plain', className)}>
-      {(dot ?? (tone === 'success' || tone === 'warning' || tone === 'danger')) && <span className="ui-badge__dot" aria-hidden="true" />}{icon}{children}
+      {(dot ?? (!icon && (tone === 'success' || tone === 'warning' || tone === 'danger'))) && <span className="ui-badge__dot" aria-hidden="true" />}{icon}{children}
     </span>
   </Tooltip>;
 }

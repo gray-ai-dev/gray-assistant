@@ -5,7 +5,9 @@ import { usePhone } from './phone';
 
 export type TextProps = HTMLAttributes<HTMLElement> & {
   as?: ElementType;
-  /** body 16px, support 14px (explanations), meta 13px (timestamps, ids), micro 12px (units). */
+  /** In the console: body 16px (prose; the data size, 14px, inside a table, a list or a description list), support 14px
+   *  (explanations), meta 12px (timestamps, ids, a line under a value), micro 12px (units). `mono` sets the code size
+   *  (13px), or the line's own size in a meta or micro line. */
   size?: 'body' | 'support' | 'meta' | 'micro';
   tone?: 'default' | 'secondary' | 'muted' | 'success' | 'warning' | 'danger';
   weight?: 'regular' | 'medium' | 'strong';

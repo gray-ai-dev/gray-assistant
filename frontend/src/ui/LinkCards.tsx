@@ -26,22 +26,3 @@ export function Pager({ previous, next, labels }: {
     </a>}
   </nav>;
 }
-
-export type LinkTile = { href: string; title: ReactNode; description: ReactNode };
-
-/**
- * Links to other pages, each a card with its name and one line on what the page holds (Docs › Provide models: the
- * guides). The whole card is the link; an arrow at its foot says it goes somewhere. Cards sit side by side, one a row
- * once a card would be under 16rem. A list, named by `label` when the heading above it does not name it.
- */
-export function LinkTiles({ items, label }: { items: readonly LinkTile[]; label?: string }) {
-  return <ul className="ui-link-tiles" aria-label={label}>
-    {items.map(item => <li key={item.href}>
-      <a className="ui-link-tile" href={item.href}>
-        <span className="ui-link-tile__title">{item.title}</span>
-        <span className="ui-link-tile__description">{item.description}</span>
-        <ArrowRight className="ui-link-tile__arrow" size={16} aria-hidden="true" />
-      </a>
-    </li>)}
-  </ul>;
-}

@@ -21,33 +21,6 @@ export function resolveTheme(preference: ThemePreference, systemDark: boolean): 
   return systemDark ? 'dark' : 'light';
 }
 
-/**
- * Computes the next option for a WAI-ARIA `radiogroup` on Arrow/Home/End keys.
- * Returns `null` when the key does not change the selection.
- */
-export function nextThemePreference(
-  current: ThemePreference,
-  key: string,
-  options: readonly ThemePreference[] = THEME_OPTIONS,
-): ThemePreference | null {
-  if (options.length === 0) return null;
-  const index = Math.max(0, options.indexOf(current));
-  switch (key) {
-    case 'ArrowRight':
-    case 'ArrowDown':
-      return options[(index + 1) % options.length]!;
-    case 'ArrowLeft':
-    case 'ArrowUp':
-      return options[(index - 1 + options.length) % options.length]!;
-    case 'Home':
-      return options[0]!;
-    case 'End':
-      return options[options.length - 1]!;
-    default:
-      return null;
-  }
-}
-
 export type ShellJumpItem = {
   id: string;
   label: string;

@@ -7,9 +7,10 @@
 #
 # - The bundle stage installs workers/ from its lockfile (`npm ci`) and bundles relay-kit's CLI with the esbuild the
 #   lockfile pins (bundle.mjs). It runs on the build platform: the bundle is the same JavaScript for every platform.
-# - The final stage gets only /opt/gray-assistant (bundle.mjs's header lists it): the bundle, the one dependency file it
-#   loads at run time (dcap-qvl's collateral.js, bundled too), the npm licenses of the code in both, relay-kit's built
-#   page and the policy interpreter (wasm) at the paths the bundle finds them by; and frpc and Caddy, each copied
+# - The relay-ui stage installs frontend/ from its lockfile (`npm ci --ignore-scripts`) and builds relay-kit's page
+#   (`npm run build:relay-ui` -> /out-ui). It also runs on the build platform: static browser assets are platform-independent.
+# - The final stage gets only /opt/gray-assistant (bundle.mjs's header lists it): the bundle, the npm licenses of the
+#   code in it, relay-kit's built page and the policy interpreter (wasm) at the paths the bundle finds them by; and frpc and Caddy, each copied
 #   from its project's image and pinned by its multi-arch index digest. No workspace source, no other
 #   node_modules, no npm: the base image's npm and corepack are removed.
 # - GRAY_ASSISTANT_IMAGE is the reference this image is pushed as. `gray-assistant init --pair` writes a compose.yaml that
@@ -31,6 +32,14 @@ RUN cd workers \
  && cd .. \
  && GRAY_ASSISTANT_VERSION="$GRAY_ASSISTANT_VERSION" node bundle.mjs workers /out
 
+FROM --platform=$BUILDPLATFORM ${NODE_BASE} AS relay-ui
+WORKDIR /src
+COPY frontend ./frontend
+COPY workers ./workers
+RUN cd frontend \
+ && npm ci --ignore-scripts --no-audit --no-fund \
+ && RELAY_UI_OUT=/out-ui npm run build:relay-ui
+
 FROM ${FRPC_IMAGE} AS frpc
 
 FROM ${CADDY_IMAGE} AS caddy
@@ -51,7 +60,7 @@ RUN groupadd --system --gid 10001 relay \
  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 COPY --from=bundle /out /opt/gray-assistant
-COPY workers/packages/relay-kit/assets/ui /opt/gray-assistant/relay-kit/assets/ui
+COPY --from=relay-ui /out-ui /opt/gray-assistant/relay-kit/assets/ui
 COPY workers/vendor/relay-policy-wasmi/relay_policy_wasmi.wasm workers/vendor/relay-policy-wasmi/LICENSE /opt/gray-assistant/vendor/relay-policy-wasmi/
 COPY --from=frpc /usr/bin/frpc /usr/local/bin/frpc
 COPY --from=caddy /caddy /usr/local/bin/caddy

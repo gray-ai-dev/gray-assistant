@@ -9,12 +9,23 @@ import './toast.css';
  * dismiss, motion, polite live region and Alt+T shortcut are as shipped; the design system only skins it, through
  * Sonner's own `classNames` on unstyled toasts. The region is named for what it holds: results of the user's actions.
  *
+ * Layer: above sheets (200) and dialogs (210), below the popups a person opens (menus, selects, pickers: 250),
+ * tooltips (300) and the opaque sign-in over an ended session (260). Sonner's own sheet puts the stack above everything
+ * (z-index 999999999), and a row menu opened near the bottom-right sat under a toast for its few seconds: the click
+ * meant for "Edit" landed on the toast. `TOAST_LAYER` overrides it inline (Sonner's sheet is unlayered, so a rule in
+ * the ui layer does not).
+ *
+ * Desktop toasts sit at `bottom-center` so right-aligned table row `Actions` controls and right-hand sheet footers
+ * never sit under a toast (nor keep the pointer parked over the toast stack after clicking Save in a sheet footer).
  * On phones (`usePhone()`, <= 600px) toasts appear at `top-center` below the sticky `TopBar` (`--appbar-height`)
- * instead of `bottom-right` so neither header controls nor lower action buttons / sheet footers are covered.
+ * so neither header controls nor lower action buttons / sheet footers are covered.
  */
+/** The toast stack's z-index: between dialogs (210/211) and popups (250). */
+export const TOAST_LAYER = 240;
+
 export function ToastRegion() {
   const phone = usePhone();
-  return <Toaster position={phone ? 'top-center' : 'bottom-right'} gap={10} visibleToasts={4} closeButton containerAriaLabel="Action results"
+  return <Toaster position={phone ? 'top-center' : 'bottom-center'} gap={10} visibleToasts={4} closeButton containerAriaLabel="Action results" style={{ zIndex: TOAST_LAYER }}
     mobileOffset={{ top: 'calc(var(--appbar-height, 0px) + 12px)', right: 16, left: 16 }}
     icons={{ success: <CheckCircle size={18} aria-hidden="true" />, info: <Info size={18} aria-hidden="true" />, warning: <WarningCircle size={18} aria-hidden="true" />, error: <XCircle size={18} aria-hidden="true" />, close: <X size={14} aria-hidden="true" /> }}
     toastOptions={{ unstyled: true, classNames: { toast: 'ui-toast', content: 'ui-toast__content', title: 'ui-toast__title', description: 'ui-toast__description', icon: 'ui-toast__icon', closeButton: 'ui-toast__close', actionButton: 'ui-toast__action' } }} />;

@@ -1,8 +1,18 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ReferenceLine,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { cx } from '../cx';
+import { useSlide } from '../motion';
 import { wordsOf } from '../words';
-import { ChartCard, ChartLegend, ChartTooltip, useElementWidth } from './ChartCard';
-import { computeRunningLayout, formatDayShort, nearestIndex, niceTicks, placeTooltipBeside, type RunningPoint } from './chart-math';
+import { ChartCard, ChartLegend, ChartTooltip } from './ChartCard';
+import { buildRunningSeries, type RunningDatum, type RunningPoint } from './chart-math';
 
 export type { RunningPoint };
 
@@ -38,138 +48,225 @@ export type RunningAreaProps = {
   className?: string;
 };
 
-/** The value axis is as wide as its longest label (DESIGN.md Reports); mono digits at the meta size are about 7px. */
-const gutterFor = (labels: readonly string[]) => Math.max(36, Math.max(0, ...labels.map(label => label.length)) * 7 + 12);
+const FILL = { width: '100%', height: '100%' } as const;
+const TICK_STYLE = { fill: 'var(--muted)', fontSize: 12 };
+
+type TooltipState = {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: RunningDatum }>;
+};
+
+function RunningAreaTooltipContent({
+  active,
+  payload,
+  formatValue,
+  tooltipPrevious,
+}: TooltipState & {
+  formatValue: (value: number) => string;
+  tooltipPrevious: (amount: string) => string;
+}) {
+  const point = active ? payload?.[0]?.payload : undefined;
+  if (!point) return null;
+  const detail = point.previousTotal != null ? tooltipPrevious(formatValue(point.previousTotal)) : undefined;
+  return <ChartTooltip dot={false} label={point.shortDate} value={formatValue(point.total)} detail={detail} />;
+}
+
+type EndDotProps = { cx?: number; cy?: number; index?: number };
 
 /**
- * A running total over a period, day by day: an ink line over a yellow fill, the previous period's running total on
- * the same day as a dashed gray line, and the latest total as a dot. Pointer and arrow keys read any day.
+ * Cumulative running total built on Recharts 3 (`<AreaChart responsive>`, scoped `<linearGradient>` via `useId()`,
+ * `<YAxis width="auto">`, declarative `<Tooltip>`). Draws an ink line over a brand-yellow gradient fill, optional
+ * dashed previous-period comparison line, keyboard scrubbing, and accessible `ChartDataTable`.
  */
-export function RunningArea({ data, title = 'Running total', formatValue, axisFormat, height = 200, actions, labels, className }: RunningAreaProps) {
+export function RunningArea({
+  data,
+  title = 'Running total',
+  formatValue,
+  axisFormat,
+  height = 200,
+  actions,
+  labels,
+  className,
+}: RunningAreaProps) {
   const L = { ...RUNNING_AREA_LABELS, ...labels };
   const axis = axisFormat ?? formatValue;
-  const [plotRef, viewWidth] = useElementWidth<HTMLDivElement>(640);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const tipRef = useRef<HTMLDivElement | null>(null);
-  const [tipWidth, setTipWidth] = useState(180);
+  const gradientId = `ui-running-grad-${useId().replace(/:/g, '')}`;
+  const slide = useSlide();
+  const reduced = 'duration' in slide && slide.duration === 0;
+  const [keyboardIndex, setKeyboardIndex] = useState<number | null>(null);
 
-  // The gutter needs the tick labels, and the ticks need only the largest total, so it is known before the layout.
-  const gutter = useMemo(() => {
-    let total = 0, previous = 0;
-    for (const d of data) {
-      if (Number.isFinite(d.value) && d.value > 0) total += d.value;
-      if (d.previous != null && Number.isFinite(d.previous) && d.previous > 0) previous += d.previous;
-    }
-    return gutterFor(niceTicks(Math.max(total, previous)).map(axis));
-  }, [data, axis]);
-  const layout = useMemo(() => computeRunningLayout(data, { width: viewWidth, height, gutter }), [data, viewWidth, height, gutter]);
-  const n = layout.points.length;
-  const shown = activeIndex != null && activeIndex < n ? layout.points[activeIndex] : null;
-  const last = n ? layout.points[n - 1] : null;
+  const series = useMemo(() => buildRunningSeries(data), [data]);
+  const axisRef = useRef(axis);
+  axisRef.current = axis;
+  const yDomain = useMemo<[number, number]>(() => [0, series.scaleTop], [series.scaleTop]);
+  const yTicks = useMemo(() => [...series.valueTicks], [series.valueTicks]);
+  const yFormatKey = yTicks.map(v => axis(v)).join('|');
+  const yTickFormatter = useMemo(
+    () => (value: number) => axisRef.current(value),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [yFormatKey],
+  );
+  const n = series.points.length;
+  const safeKeyboardIndex = keyboardIndex != null && keyboardIndex < n ? keyboardIndex : null;
+  const shown = safeKeyboardIndex != null ? series.points[safeKeyboardIndex] ?? null : null;
+  const last = n > 0 ? series.points[n - 1] : null;
 
-  useLayoutEffect(() => {
-    if (!tipRef.current) return;
-    const measured = Math.round(tipRef.current.offsetWidth);
-    if (measured > 0 && measured !== tipWidth) setTipWidth(measured);
-  }, [activeIndex, tipWidth]);
-
-  const xs = useMemo(() => layout.points.map(p => p.x), [layout.points]);
-  const pick = (event: PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    setActiveIndex(nearestIndex(xs, event.clientX - rect.left));
-  };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (n === 0) return;
-    if (event.key === 'ArrowRight') setActiveIndex(i => (i == null ? 0 : Math.min(n - 1, i + 1)));
-    else if (event.key === 'ArrowLeft') setActiveIndex(i => (i == null ? n - 1 : Math.max(0, i - 1)));
-    else if (event.key === 'Home') setActiveIndex(0);
-    else if (event.key === 'End') setActiveIndex(n - 1);
-    else if (event.key === 'Escape') setActiveIndex(null);
+    if (event.key === 'ArrowRight') setKeyboardIndex(i => (i == null ? 0 : Math.min(n - 1, i + 1)));
+    else if (event.key === 'ArrowLeft') setKeyboardIndex(i => (i == null ? n - 1 : Math.max(0, i - 1)));
+    else if (event.key === 'Home') setKeyboardIndex(0);
+    else if (event.key === 'End') setKeyboardIndex(n - 1);
+    else if (event.key === 'Escape') setKeyboardIndex(null);
     else return;
     event.preventDefault();
   };
 
   const titleText = wordsOf(title) || L.fallbackTitle;
-  const blank = layout.empty || layout.zero;
+  const blank = series.empty || series.zero;
+
   const tableData = useMemo(() => ({
     caption: titleText,
-    columns: layout.hasPrevious ? [L.dayColumn, L.dayValueColumn, L.totalColumn, L.previousColumn] : [L.dayColumn, L.dayValueColumn, L.totalColumn],
-    rows: layout.points.map(p => [
-      formatDayShort(p.date),
+    columns: series.hasPrevious
+      ? [L.dayColumn, L.dayValueColumn, L.totalColumn, L.previousColumn]
+      : [L.dayColumn, L.dayValueColumn, L.totalColumn],
+    rows: series.points.map(p => [
+      p.shortDate,
       formatValue(p.value),
       formatValue(p.total),
-      ...(layout.hasPrevious ? [p.previousTotal == null ? '—' : formatValue(p.previousTotal)] : []),
+      ...(series.hasPrevious ? [p.previousTotal == null ? '—' : formatValue(p.previousTotal)] : []),
     ]),
-  }), [titleText, L.dayColumn, L.dayValueColumn, L.totalColumn, L.previousColumn, layout.points, layout.hasPrevious, formatValue]);
+  }), [titleText, L.dayColumn, L.dayValueColumn, L.totalColumn, L.previousColumn, series.points, series.hasPrevious, formatValue]);
 
   const summary = blank
     ? L.summaryEmpty(titleText)
-    : `${L.summary(titleText, formatValue(layout.total), n)}${last?.previousTotal != null ? L.summaryPrevious(formatValue(last.previousTotal)) : ''}`;
-  const tipLabel = shown ? formatDayShort(shown.date) : '';
+    : `${L.summary(titleText, formatValue(series.total), n)}${last?.previousTotal != null ? L.summaryPrevious(formatValue(last.previousTotal)) : ''}`;
+  const tipLabel = shown ? shown.shortDate : '';
   const tipValue = shown ? formatValue(shown.total) : '';
   const tipDetail = shown?.previousTotal != null ? L.tooltipPrevious(formatValue(shown.previousTotal)) : undefined;
-  const tipLeft = shown ? placeTooltipBeside(shown.x, 6, tipWidth, layout.plotWidth, 10, 0) : 0;
+
+  const motion = { isAnimationActive: !reduced, animationDuration: 360, animationEasing: 'ease-out' as const };
+  const plotHeight = Math.max(120, height) + 28;
+  const targetDotIndex = safeKeyboardIndex ?? (n - 1);
 
   return (
     <ChartCard title={title} action={actions} data={blank ? undefined : tableData} className={cx('ui-running', className)}>
-      {/* Measured whether or not there is a plot, so the width is known when the first figures arrive. */}
-      <div ref={plotRef} className="ui-running__frame">
-      {blank ? (
-        <div className="ui-charts-empty" role="status">{L.empty}</div>
-      ) : (
-        <>
+      <div className="ui-running__frame">
+        {blank ? (
+          <div className="ui-charts-empty" role="status">{L.empty}</div>
+        ) : (
           <div
             className="ui-running__plot"
             role="img"
             aria-label={`${summary}${shown ? ` Selected: ${tipLabel}, ${tipValue}${tipDetail ? `, ${tipDetail}` : ''}.` : ''}`}
             tabIndex={0}
-            onPointerMove={pick}
-            onPointerDown={pick}
-            onPointerLeave={event => { if (event.pointerType === 'mouse') setActiveIndex(null); }}
+            style={{ height: plotHeight }}
             onKeyDown={handleKeyDown}
-            onBlur={() => setActiveIndex(null)}
+            onBlur={() => setKeyboardIndex(null)}
           >
-            <svg className="ui-running__svg" width={viewWidth} height={height} aria-hidden="true">
-              {layout.valueTicks.map(tick => (
-                <g key={tick.value}>
-                  <line className={tick.value === 0 ? 'ui-running__baseline' : 'ui-running__grid'} x1={0} x2={layout.plotWidth} y1={tick.y} y2={tick.y} />
-                  <text className="ui-running__value" x={viewWidth} y={tick.y} textAnchor="end" dominantBaseline="middle">{axis(tick.value)}</text>
-                </g>
-              ))}
-              {layout.area && <path className="ui-running__area" d={layout.area} />}
-              {layout.previousLine && <path className="ui-running__previous" d={layout.previousLine} />}
-              <path className="ui-running__line" d={layout.line} />
-              {shown && <line className="ui-running__guide" x1={shown.x} x2={shown.x} y1={Math.min(shown.y, shown.previousY ?? shown.y)} y2={height} />}
-              {shown?.previousY != null && <circle className="ui-running__dot ui-running__dot--previous" cx={shown.x} cy={shown.previousY} r={3.5} />}
-              {shown
-                ? <circle className="ui-running__dot" cx={shown.x} cy={shown.y} r={5} />
-                : last && <circle className="ui-running__dot" cx={last.x} cy={last.y} r={4} />}
-            </svg>
+            <AreaChart
+              responsive
+              style={FILL}
+              data={[...series.points]}
+              margin={{ top: 10, right: 4, bottom: 2, left: 6 }}
+              accessibilityLayer={false}
+            >
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--accent-brand)" stopOpacity={0.36} />
+                  <stop offset="100%" stopColor="var(--accent-brand)" stopOpacity={0.04} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 3" />
+              <XAxis
+                dataKey="shortDate"
+                tickLine={false}
+                axisLine={{ stroke: 'var(--strong-border)' }}
+                interval="equidistantPreserveStart"
+                minTickGap={24}
+                tick={TICK_STYLE}
+              />
+              <YAxis
+                orientation="right"
+                width="auto"
+                tickLine={false}
+                axisLine={false}
+                domain={yDomain}
+                ticks={yTicks}
+                interval={0}
+                tickFormatter={yTickFormatter}
+                tick={TICK_STYLE}
+              />
+              <Tooltip
+                cursor={{ stroke: 'var(--chart-2)', strokeDasharray: '2 3' }}
+                isAnimationActive={false}
+                content={(hovered: TooltipState) => (
+                  <RunningAreaTooltipContent
+                    {...hovered}
+                    formatValue={formatValue}
+                    tooltipPrevious={L.tooltipPrevious}
+                  />
+                )}
+              />
+              {shown && (
+                <ReferenceLine x={shown.shortDate} stroke="var(--chart-2)" strokeDasharray="2 3" />
+              )}
+              {series.hasPrevious && (
+                <Area
+                  type="monotone"
+                  dataKey="previousTotal"
+                  name={L.previousPeriod}
+                  fill="none"
+                  stroke="var(--chart-2)"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 3"
+                  dot={false}
+                  activeDot={{ r: 3.5, fill: 'var(--chart-2)', stroke: 'var(--surface)', strokeWidth: 2 }}
+                  connectNulls={false}
+                  {...motion}
+                />
+              )}
+              <Area
+                type="monotone"
+                dataKey="total"
+                name={L.thisPeriod}
+                stroke="var(--chart-1)"
+                strokeWidth={1.75}
+                fill={`url(#${gradientId})`}
+                dot={({ cx: px, cy: py, index }: EndDotProps) => {
+                  if (index !== targetDotIndex || px == null || py == null) return <g key={`dot-empty-${index}`} />;
+                  return (
+                    <circle
+                      key={`dot-${index}`}
+                      cx={px}
+                      cy={py}
+                      r={safeKeyboardIndex != null ? 5 : 4}
+                      fill="var(--chart-1)"
+                      stroke="var(--surface)"
+                      strokeWidth={2}
+                    />
+                  );
+                }}
+                activeDot={{ r: 5, fill: 'var(--chart-1)', stroke: 'var(--surface)', strokeWidth: 2 }}
+                {...motion}
+              />
+            </AreaChart>
+
             {shown && (
-              <div ref={tipRef} className="ui-running__tooltip" style={{ left: tipLeft }}>
+              <div className="ui-running__tooltip">
                 <ChartTooltip dot={false} label={tipLabel} value={tipValue} detail={tipDetail} />
               </div>
             )}
           </div>
-          <div className="ui-running__axis" aria-hidden="true" style={{ width: layout.plotWidth }}>
-            {layout.ticks.map(tick => (
-              <span
-                key={`${tick.index}-${tick.label}`}
-                className="ui-running__tick"
-                style={{ left: tick.x, transform: tick.align === 'start' ? 'translateX(-6px)' : tick.align === 'end' ? 'translateX(calc(-100% + 6px))' : 'translateX(-50%)' }}
-              >
-                {tick.label}
-              </span>
-            ))}
-          </div>
-        </>
-      )}
+        )}
       </div>
       {!blank && (
-        <ChartLegend items={[
-          { label: L.thisPeriod, swatch: 'area' },
-          ...(layout.hasPrevious ? [{ label: L.previousPeriod, swatch: 'dash' as const }] : []),
-        ]} />
+        <ChartLegend
+          items={[
+            { label: L.thisPeriod, swatch: 'area' },
+            ...(series.hasPrevious ? [{ label: L.previousPeriod, swatch: 'dash' as const }] : []),
+          ]}
+        />
       )}
     </ChartCard>
   );

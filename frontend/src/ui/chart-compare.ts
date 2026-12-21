@@ -99,10 +99,10 @@ function monotonePath(run: readonly Placed[]): Placed[] {
   return path;
 }
 
-/** How far (x, y) is from a run of points as the plot draws it: a dot alone, a straight line between two, else the curve. */
-function distanceToRun(x: number, y: number, run: readonly Placed[]) {
+/** How far (x, y) is from a run of points as the plot draws it: a dot alone, straight segments when linear or two points, else the monotone curve. */
+function distanceToRun(x: number, y: number, run: readonly Placed[], curve: 'monotone' | 'linear' = 'monotone') {
   if (run.length === 1) return Math.hypot(x - run[0]!.x, y - run[0]!.y);
-  const path = run.length === 2 ? run : monotonePath(run);
+  const path = curve === 'linear' || run.length === 2 ? run : monotonePath(run);
   let best = Infinity;
   for (let index = 0; index < path.length - 1; index++) best = Math.min(best, distanceToSegment(x, y, path[index]!, path[index + 1]!));
   return best;
@@ -110,16 +110,22 @@ function distanceToRun(x: number, y: number, run: readonly Placed[]) {
 
 /**
  * The series whose line passes nearest (x, y), within `radius` px, or null. A line is measured as the plot draws it
- * (ChartPlot.tsx, `type="monotone"`): each run of points between missing values (null) a monotone curve of its own,
- * nothing of it across the gap, a run of two a straight line and a point standing alone a dot. Points are in the
- * plot's pixels, one per time point, in order.
+ * (ChartPlot.tsx, `type="monotone"` or `"linear"`): each run of points between missing values (null) a segment/curve
+ * of its own, nothing of it across the gap, a run of two a straight line and a point standing alone a dot. Points are
+ * in the plot's pixels, one per time point, in order.
  */
-export function nearestSeries(lines: readonly { key: string; points: readonly Point[] }[], x: number, y: number, radius: number): string | null {
+export function nearestSeries(
+  lines: readonly { key: string; points: readonly Point[] }[],
+  x: number,
+  y: number,
+  radius: number,
+  curve: 'monotone' | 'linear' = 'monotone',
+): string | null {
   let best: string | null = null, bestDistance = radius;
   for (const line of lines) {
     let run: Placed[] = [];
     const measure = () => {
-      if (run.length) { const distance = distanceToRun(x, y, run); if (distance <= bestDistance) { bestDistance = distance; best = line.key; } }
+      if (run.length) { const distance = distanceToRun(x, y, run, curve); if (distance <= bestDistance) { bestDistance = distance; best = line.key; } }
       run = [];
     };
     for (const point of line.points) { if (placed(point)) run.push(point); else measure(); }

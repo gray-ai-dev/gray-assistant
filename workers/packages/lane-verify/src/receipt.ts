@@ -77,8 +77,14 @@
  * turns or Responses requests using `namespace` tools, offline `web_search` with `external_web_access: false`, or
  * function `defer_loading: false`), `gray-lane-translation-v5` (signed for Responses requests carrying a `web_search`
  * that may search the web, Messages requests carrying `context_management`, Gemini requests carrying
- * `functionResponse.parts`, and tool results carrying images sent to a Chat or Gemini upstream), or
- * `gray-lane-translation-v1` (signed by earlier entries), each replayed with its own frozen rules. A receipt is
+ * `functionResponse.parts`, and tool results carrying images sent to a Chat or Gemini upstream),
+ * `gray-lane-translation-v6` (signed for standalone Anthropic `output_config.effort` without `thinking` and disabled
+ * reasoning on verified non-mandatory GPT-5.4+/5.5/5.6/6.x models), `gray-lane-translation-v7` (signed for Responses
+ * freeform `custom` tools, Anthropic adaptive thinking on Claude 4.7+/5.x/Fable/Mythos models, legacy Anthropic
+ * placeholder `max_tokens` preservation, Chat leading-system / consecutive-user merging, and mid-turn system folding),
+ * `gray-lane-translation-v8` (signed for Anthropic Messages `thinking.display`, tool `defer_loading` /
+ * `eager_input_streaming`, `messages[].role === "system"`, `tool_use.caller`, and `tool_result` `tool_reference`
+ * blocks), or `gray-lane-translation-v1` (signed by earlier entries), each replayed with its own frozen rules. A receipt is
  * replayed under the translation it names and no other.
  * The forwarded hash must be that replay's, the event's `from` the
  * API the receipt's endpoint names, its `dropped` the replay's names plus at most the client headers the receipt cannot
@@ -101,11 +107,14 @@ import {
   EVENT_RELAY_STACK_FEED_INCOMPLETE,
   EVENT_RELAY_STACK_MODEL,
   EVENT_REQUEST_CONTINUATION_EXPANDED,
+  EVENT_REQUEST_DIALECT,
   EVENT_REQUEST_FORWARDED,
   EVENT_REQUEST_MODIFIED,
   EVENT_REQUEST_RECEIVED,
   EVENT_REQUEST_TRANSLATED,
   EVENT_RESPONSE_RETURNED,
+  STACK_RESPONSE_REWRITE_POLICIES,
+  STACK_RESPONSE_REWRITE_POLICY_ID_FORM,
   EVENT_UPSTREAM_RESPONSE,
   EVENT_UPSTREAM_VERIFIED,
   KNOWN_EVENT_TYPES,
@@ -137,6 +146,7 @@ import {
   relayStackChangesOverflowSchema,
   relayStackModelSchema,
   requestContinuationExpandedSchema,
+  requestDialectSchema,
   requestModifiedSchema,
   requestTranslatedSchema,
   sealKeyset,
@@ -144,6 +154,7 @@ import {
   utf8Bytes,
   verifyReceipt,
   type ReceiptDocument,
+  type ReceiptPriceGuard,
   type RelayAppend,
   type RelayAppendedText,
   type RelayStackChanges,
@@ -153,14 +164,17 @@ import {
   type SealedKeyset,
   type StackTlsHello,
   type TranslatedApi,
+  type UpstreamDialect,
   type WorkloadKeyset,
 } from "@gray/attest";
 import {
+  isBedrockRuntimeHost,
   GRAY_LANE_REWRITES_V1,
   GRAY_LANE_REWRITES_V2,
   GRAY_LANE_REWRITES_V2_TEXT,
   HEADER_DROPPED,
   StackEventDigester,
+  dialectEncoder,
   formBodyBoundary,
   isLaneProtocol,
   isPositionForProtocol,
@@ -185,7 +199,14 @@ import {
   verifyForwarded,
   verifyForwardedWithChanges,
 } from "@gray/lane/receipt";
+import {
+  ATTESTED_SESSIONS_PER_RECEIPT_MAX,
+  SESSION_ID_PATTERN,
+  verifyAttestedUpstreamSession,
+  type VerifiedAttestedUpstream,
+} from "./c8s/session.ts";
 import { applyRelayChanges } from "./relay-patch.ts";
+import type { AttestedUpstreamAnchor } from "./release-list.ts";
 import { isWholeJsonBody, readStreamEnd } from "./response-end.ts";
 import { PACKAGE_VERSION } from "./version.ts";
 
@@ -210,6 +231,12 @@ export interface ReceiptCheck {
   readonly status: ReceiptCheckStatus;
   readonly detail: string;
 }
+
+export type FetchAttestedSessionResult =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly reason: string; readonly retryable?: boolean };
+
+export type AttestedSessionFetcher = (sessionId: string) => Promise<FetchAttestedSessionResult>;
 
 export interface VerifyResponseReceiptOptions {
   /** The exact request body the customer sent. */
@@ -262,6 +289,19 @@ export interface VerifyResponseReceiptOptions {
    * `partialReason` instead of a silent skip.
    */
   readonly requireStackTransparency?: boolean;
+  /**
+   * 1.13.0: the `receipt_events` markers of the attested release whose VM signed this receipt (a stack VM's inner
+   * receipt, `verifyPeerReceipts`). A response rewrite policy this verifier does not know is UNSUPPORTED ("update
+   * gray-lane-verify") only when that release publishes its id here; otherwise the receipt FAILs, so a receipt cannot
+   * turn an answer it cannot tie into UNSUPPORTED by naming a policy no release published. Absent: none published.
+   */
+  readonly publishedReceiptEvents?: readonly string[];
+  /** Signed attested-upstream trust anchors from the release list, used to verify `upstream.verified` sessions. */
+  readonly attestedUpstreams?: readonly AttestedUpstreamAnchor[];
+  /** Pre-supplied canonical `c8s-session/1` JSON documents keyed by 64-hex `session_id`. */
+  readonly attestedSessions?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
+  /** Optional lazy fetcher for canonical `c8s-session/1` JSON documents absent from `attestedSessions`. */
+  readonly fetchAttestedSession?: AttestedSessionFetcher;
 }
 
 /** What a `request.continuation_expanded` event records for a zero-retention continuation turn. */
@@ -351,6 +391,12 @@ export interface ResponseReceiptVerification {
    */
   readonly translation: ReceiptTranslation | null;
   /**
+   * The dialect the receipt names (`request.dialect`): Gray sent the request to the provider's API in its own dialect
+   * (an Amazon Bedrock Converse body), encoded from the Responses body by the frozen encoder it names. Null for a
+   * receipt that names none.
+   */
+  readonly dialect: ReceiptDialect | null;
+  /**
    * Zero-retention continuation expansion (`request.continuation_expanded`) applied inside the attested entry TEE.
    * Null when the receipt carries no such event.
    */
@@ -359,6 +405,10 @@ export interface ResponseReceiptVerification {
   readonly partialResponse: PartialResponse | null;
   /** Non-null iff `verdict === "partial"`: distinguishes short client reads from missing/truncated stack checks. */
   readonly partialReason: PartialReason | null;
+  /** Verified attested-upstream sessions cited by `upstream.verified` (`result: "verified"`), or `[]` when absent or on failure. */
+  readonly attestedUpstreams: readonly VerifiedAttestedUpstream[];
+  /** Signed top-level `price_guard` disclosure (`reason`, `multiple_bps`), or null when absent or on verification failure. */
+  readonly priceGuard: ReceiptPriceGuard | null;
 }
 
 /** What a translated receipt's `request.translated` says, as the receipt records it (the checks say whether it replays). */
@@ -371,6 +421,16 @@ export interface ReceiptTranslation {
   readonly dropped: readonly string[];
   /** The output cap Gray wrote into the translated body, or null when it wrote none. */
   readonly output_cap: bigint | null;
+}
+
+/** What a dialect receipt's `request.dialect` says, as the receipt records it (the checks say whether it replays). */
+export interface ReceiptDialect {
+  readonly dialect: UpstreamDialect;
+  readonly declared_in: string;
+  /** The customer's fields the encoded request does not carry, by name, sorted. */
+  readonly dropped: readonly string[];
+  /** The salted commitment to the route's upstream model (@gray/lane `bedrockModelCommitment`); the receipt names no ARN. */
+  readonly upstream_model_commitment: string;
 }
 
 /** One upstream attempt of a relay-stack receipt, as the receipt records it. */
@@ -509,9 +569,12 @@ export async function verifyResponseReceiptText(text: string, options: VerifyRes
     relayImage: null,
     arrival: null,
     translation: null,
+    dialect: null,
     continuationExpanded: null,
     partialResponse: null,
     partialReason: null,
+    attestedUpstreams: [],
+    priceGuard: null,
   });
   if (typeof text !== "string") return parseFail("not JSON text: the served value is not a string");
   let value: Json;
@@ -547,18 +610,24 @@ export async function verifyResponseReceipt(receipt: Json, options: VerifyRespon
     relayImage: null as string | null,
     arrival: null as string | null,
     translation: null as ReceiptTranslation | null,
+    dialect: null as ReceiptDialect | null,
     continuationExpanded: null as ReceiptContinuationExpanded | null,
     partialResponse: null as PartialResponse | null,
     partialReason: null as PartialReason | null,
+    attestedUpstreams: [] as VerifiedAttestedUpstream[],
+    priceGuard: null as ReceiptPriceGuard | null,
   };
   const result = (): ResponseReceiptVerification => {
     const verdict = receiptVerdictOf(checks);
+    const ok = checks.every((check) => check.status !== "fail" && check.status !== "partial" && check.status !== "unsupported");
     return {
-      ok: checks.every((check) => check.status !== "fail" && check.status !== "partial" && check.status !== "unsupported"),
+      ok,
       verdict,
       checks,
       ...state,
       partialReason: verdict === "partial" ? state.partialReason : null,
+      attestedUpstreams: verdict !== "fail" && verdict !== "unsupported" ? state.attestedUpstreams : [],
+      priceGuard: verdict !== "fail" && verdict !== "unsupported" ? state.priceGuard : null,
     };
   };
 
@@ -636,6 +705,7 @@ export async function verifyResponseReceipt(receipt: Json, options: VerifyRespon
   state.responseBodyHash = bodyHashOf(document, EVENT_RESPONSE_RETURNED);
   state.relayImage = document.relay_image;
   state.arrival = document.arrival ?? null;
+  state.priceGuard = document.price_guard ?? null;
   const implied = protocolForEndpoint(document.endpoint);
   state.protocol = options.protocol ?? implied;
 
@@ -661,7 +731,7 @@ export async function verifyResponseReceipt(receipt: Json, options: VerifyRespon
     return result();
   }
 
-  const eventCompat = cryptoOk ? detectUnsupportedEvents(document.event_log) : null;
+  const eventCompat = cryptoOk ? detectUnsupportedEvents(document.event_log, new Set(options.publishedReceiptEvents ?? [])) : null;
   checks.push(...receiptChecks(verification, document, options, checkRawResponseBody, eventCompat));
   if (clientLeft && options.responseBytes !== undefined) checks.push(clientLeftRawCheck(options.responseBytes, state.responseBodyHash));
 
@@ -675,6 +745,22 @@ export async function verifyResponseReceipt(receipt: Json, options: VerifyRespon
   // or a document that did not canonicalize could otherwise make a plausible-looking append list
   // pass a check it should fail (F-01).
   if (!verification.ok) return result();
+
+  if (document.price_guard !== undefined) {
+    checks.push(
+      pass(
+        "price_guard",
+        `${document.price_guard.reason} (${(Number(document.price_guard.multiple_bps) / 10_000).toFixed(2)}x)`,
+      ),
+    );
+  }
+
+  state.attestedUpstreams = await verifyAttestedUpstreamsInReceipt({
+    events: document.event_log,
+    servedAt: document.served_at,
+    options,
+    checks,
+  });
 
   if (state.protocol === null) {
     checks.push(fail("protocol", `the receipt endpoint ${JSON.stringify(document.endpoint)} is not a lane protocol`));
@@ -702,6 +788,16 @@ export async function verifyResponseReceipt(receipt: Json, options: VerifyRespon
     checks.push(pass("protocol", state.protocol));
     if (options.expectedRelayImage !== undefined) checks.push(relayImageCheck(document.relay_image, options.expectedRelayImage));
     translationChecks({ document, at: translatedAt, protocol: state.protocol, forwardedHash: state.forwardedBodyHash, options, checks, state });
+    return result();
+  }
+  // A request the entry sent in its endpoint's own dialect (an Amazon Bedrock Converse body). The event-log check held
+  // the event to once, in a single-forward log, after every request.modified and before request.forwarded, with no
+  // relay policy and no translation.
+  const dialectAt = document.event_log.findIndex((event) => eventType(event) === EVENT_REQUEST_DIALECT);
+  if (dialectAt >= 0) {
+    checks.push(pass("protocol", state.protocol));
+    if (options.expectedRelayImage !== undefined) checks.push(relayImageCheck(document.relay_image, options.expectedRelayImage));
+    dialectChecks({ document, at: dialectAt, protocol: state.protocol, forwardedHash: state.forwardedBodyHash, continuationExpanded, options, checks, state });
     return result();
   }
   if (state.protocol === "gemini") {
@@ -1036,6 +1132,115 @@ function standardApiChecks(input: {
   else if (bodyHash(replayed) === forwardedHash) checks.push(pass("forwarded_body_hash", `${forwardedHash} = SHA-256(${what})`));
   else checks.push(fail("forwarded_body_hash", `${forwardedHash} is not SHA-256(${what}), which is ${bodyHash(replayed)}`));
   return modified;
+}
+
+/**
+ * A dialect receipt's content check (`request.dialect`, the Bedrock design adjustments, section 3 item 8): the forwarded
+ * hash must be SHA-256 of `E(F)`, where `F` is the Responses body Gray would forward to any other Responses route (your
+ * body, or the continuation's expansion when you supply it, with Gray's declared ops) and `E` the frozen encoder the
+ * event names (@gray/lane `DIALECT_ENCODERS`). The event's `dropped` must be the encoder's; every attempt went to a
+ * provider's own API (`provider_api_not_tee`). The answer's conversion back is not replayed: `response.returned` hashes
+ * the bytes you got, as on every endpoint route's receipt. The route's upstream model is named by its commitment only.
+ */
+function dialectChecks(input: {
+  readonly document: ReceiptDocument;
+  readonly at: number;
+  readonly protocol: ReceiptProtocol;
+  readonly forwardedHash: string | null;
+  readonly continuationExpanded: ReceiptContinuationExpanded | null;
+  readonly options: VerifyResponseReceiptOptions;
+  readonly checks: ReceiptCheck[];
+  readonly state: { dialect: ReceiptDialect | null; modified: RequestModifiedEvent[] };
+}): void {
+  const { document, at, protocol, options, checks } = input;
+  const events = document.event_log;
+  const parsed = requestDialectSchema.safeParse(events[at]);
+  if (!parsed.success) {
+    checks.push(fail("dialect", parsed.error.issues.map((issue) => issue.message).join("; ")));
+    return;
+  }
+  const event = parsed.data;
+  input.state.dialect = { dialect: event.dialect, declared_in: event.declared_in, dropped: [...event.dropped], upstream_model_commitment: event.upstream_model_commitment };
+  // A Converse body is encoded from a Responses body: the dialect is a Responses route's.
+  if (protocolForEndpoint(document.endpoint) !== "open_ai_responses") {
+    checks.push(fail("dialect", `the receipt names the ${event.dialect} dialect, which Gray uses on an open_ai_responses route only, but its endpoint ${JSON.stringify(document.endpoint)} is not one`));
+    return;
+  }
+  if (protocol !== "open_ai_responses") {
+    checks.push(fail("dialect", `the receipt names the ${event.dialect} dialect for open_ai_responses, not ${protocol} (--protocol)`));
+    return;
+  }
+  const encoder = dialectEncoder(event.declared_in);
+  if (encoder === null) {
+    checks.push(fail("dialect", `the receipt names the encoder ${event.declared_in}, which this verifier does not carry`));
+    return;
+  }
+  checks.push(pass("dialect", `Gray sent the request in the ${event.dialect} dialect (${event.declared_in}); the upstream model is committed as ${event.upstream_model_commitment}`));
+  if (findEvent(events, EVENT_RELAY_POLICY_APPLIED) !== undefined || findEvent(events, EVENT_RELAY_POLICY_REFUSED) !== undefined) {
+    checks.push(fail("dialect", "a dialect receipt carries a relay_policy event: Gray uses a dialect for endpoint routes only"));
+    return;
+  }
+
+  const modified: RequestModifiedEvent[] = [];
+  for (const raw of findEvents(events, EVENT_REQUEST_MODIFIED)) {
+    const parsedModified = requestModifiedSchema.safeParse(raw);
+    if (!parsedModified.success) {
+      checks.push(fail("request_modified", parsedModified.error.issues.map((issue) => issue.message).join("; ")));
+      return;
+    }
+    modified.push(parsedModified.data as RequestModifiedEvent);
+  }
+  input.state.modified = modified;
+  if (modified.length > 0) checks.push(pass("request_modified", `${modified.length} declared op(s) on the Responses body`));
+  if (modified.some((op) => op.op === "remove_member" && op.path === "/provider")) checks.push(routingPreferenceCheck(options.receivedBody, events));
+
+  const upstreams = findEvents(events, EVENT_UPSTREAM_VERIFIED);
+  const elsewhere = upstreams.find((upstream) => get(upstream, "reason") !== PROVIDER_API_NOT_TEE);
+  if (upstreams.length === 0) {
+    checks.push(fail("dialect_route", "the receipt records no upstream.verified, so no provider's API: Gray uses a dialect for a provider's own API only"));
+  } else if (elsewhere !== undefined) {
+    const reason = get(elsewhere, "reason");
+    checks.push(fail("dialect_route", `Gray uses a dialect for a provider's own API only (${PROVIDER_API_NOT_TEE}), but an attempt's upstream.verified reason is ${typeof reason === "string" ? reason : "(none)"}`));
+  } else {
+    const host = get(upstreams[0]!, "upstream_name");
+    checks.push(pass("dialect_route", `the request went to a provider's own API${typeof host === "string" ? ` (${host})` : ""}`));
+  }
+
+  const forwardedHash = input.forwardedHash;
+  if (forwardedHash === null) {
+    checks.push(fail("request_forwarded_hash", "a non-refused receipt must carry request.forwarded"));
+    return;
+  }
+  // F: the continuation's expansion when the receipt names one (its bytes stay sealed in the entry unless you supply
+  // them), else your own body; then Gray's declared ops, as on every Responses receipt.
+  let base: Uint8Array | undefined = options.receivedBody;
+  let baseName = "your body";
+  if (input.continuationExpanded !== null) {
+    base = options.expandedBody;
+    baseName = "the expanded body";
+    if (base === undefined) {
+      checks.push(skip("forwarded_body_hash", `not compared: ${forwardedHash} encodes the expanded body ${input.continuationExpanded.expanded_body_sha256}, which stays sealed in the entry, so it is not replayed`));
+      return;
+    }
+  }
+  const policy = textPolicyOf(modified);
+  const responses = modified.length === 0 ? base : replayForwarded(base, "open_ai_responses", modified, [], policy);
+  if (responses === null) {
+    checks.push(fail("forwarded_body_hash", `${forwardedHash} is not checked: Gray's declared ops do not replay on ${baseName}`));
+    return;
+  }
+  const encoded = encoder(responses);
+  if (!encoded.ok) {
+    checks.push(fail("forwarded_body_hash", `${forwardedHash} is not checked: ${event.declared_in} refuses ${baseName} (${encoded.code} at ${encoded.param === "" ? "the body" : encoded.param})`));
+    return;
+  }
+  const what = `${event.declared_in}(${modified.length} declared op(s) on ${baseName})`;
+  const actual = bodyHash(encoded.bytes);
+  if (actual === forwardedHash) checks.push(pass("forwarded_body_hash", `${forwardedHash} = SHA-256(${what})`));
+  else checks.push(fail("forwarded_body_hash", `${forwardedHash} is not SHA-256(${what}), which is ${actual}`));
+  const same = encoded.dropped.length === event.dropped.length && encoded.dropped.every((name, i) => name === event.dropped[i]);
+  if (same) checks.push(pass("dialect_dropped", encoded.dropped.length === 0 ? "the encoded body carries every field of yours" : `the encoder drops ${encoded.dropped.join(", ")}`));
+  else checks.push(fail("dialect_dropped", `the receipt lists [${event.dropped.join(", ")}] as dropped; the encoder drops [${encoded.dropped.join(", ")}]`));
 }
 
 /**
@@ -1495,7 +1700,7 @@ function stackChecks(
   const rewrites: LaneResponseRewrite[] = Array.isArray(rewritesValue)
     ? rewritesValue.map((entry) => {
         const seq = get(entry, "seq");
-        return { ...(typeof seq === "bigint" ? { seq: Number(seq) } : {}), op: "remove_member", path: String(get(entry, "path")), declaredIn: String(get(entry, "declared_in")) };
+        return { ...(typeof seq === "bigint" ? { seq: Number(seq) } : {}), op: get(entry, "op") === "fill_output" ? "fill_output" : "remove_member", path: String(get(entry, "path")), declaredIn: String(get(entry, "declared_in")) };
       })
     : [];
   const rewritesText = rewrites.map((rewrite) => `${rewrite.seq === undefined ? "" : `event ${rewrite.seq}: `}${rewrite.op} ${rewrite.path}`).join(", ");
@@ -1515,7 +1720,8 @@ function stackChecks(
       checks.push(fail("served_attempt", `a codex_terminal_response answers a Responses request, not ${protocol}`));
     }
   } else if (rewrites.length > 0) {
-    checks.push(pass("served_attempt", `attempt ${servedAttempt}: its upstream.response's answer with Gray's declared rewrites (gray-lane-response-rewrites-v1: ${rewritesText}); the bytes received tie it (response_served_attempt)`));
+    const policies = [...new Set(rewrites.map((rewrite) => rewrite.declaredIn))].join(", ");
+    checks.push(pass("served_attempt", `attempt ${servedAttempt}: its upstream.response's answer with Gray's declared rewrites (${policies}: ${rewritesText}); the bytes received tie it (response_served_attempt)`));
   } else if (served === undefined) {
     // A peer log (an entry's outer receipt): the attempt is a provider's VM's, whose inner receipt holds its upstream.response.
     checks.push(skip("served_attempt", `not checked here: a provider's VM answered attempt ${servedAttempt} over the peer hop, and its inner receipt ties the answer (--peers)`));
@@ -1705,8 +1911,13 @@ const PROVIDER_API_NOT_TEE = "provider_api_not_tee";
 /**
  * docs/design/one-address.md: the receipt says Gray took the customer's routing preference out of the body
  * (`remove_member /provider`), so the preference is in the received bytes and the verifier reads it. Where it asked for
- * verifiable routes (`provider.verifiable: true`), every attempt the receipt records must be at one: a route to an
- * official vendor from inside the VM, never a provider's own API (`upstream.verified` with `provider_api_not_tee`).
+ * verifiable routes (`provider.trusted_hosts: true`, or `provider.verifiable: true`, its earlier name, which the gateway
+ * reads as the same preference since 2026-12-15), every attempt the receipt records must be at a trusted host: a route
+ * to an official vendor from inside the VM, or an AWS Bedrock runtime host (`bedrock-runtime.<region>.amazonaws.com`,
+ * a listed region; @gray/lane `isBedrockRuntimeHost`), which the owner put in the same tier on 2026-12-16. Any other
+ * provider's own API (`upstream.verified` with `provider_api_not_tee`) fails. The Bedrock host is the one the VM's
+ * egress dialed and verified; whether that endpoint had passed Gray's model invocation logging check when it was
+ * chosen is Gray's routing decision, which the receipt does not record, so this check cannot see it.
  * The preference's other members (`only`, `order`, ...) name routes the receipt does not, so they are not checked here,
  * and neither is a preference sent in the `x-gray-routing` header or stored as a key's default, which the receipt does
  * not carry.
@@ -1720,10 +1931,17 @@ function routingPreferenceCheck(receivedBody: Uint8Array, events: readonly Json[
   }
   const provider = isObject(body) ? get(body, "provider") : undefined;
   if (provider === undefined) return fail("routing_preference", "the receipt removed /provider, but the received body has none");
-  if (!isObject(provider) || get(provider, "verifiable") !== true) return pass("routing_preference", "the body's routing preference asks for no verifiable route");
-  const unverifiable = findEvents(events, EVENT_UPSTREAM_VERIFIED).filter((event) => get(event, "reason") === PROVIDER_API_NOT_TEE);
-  if (unverifiable.length > 0) {
-    const host = get(unverifiable[0]!, "upstream_name");
+  // Either name asks for it: a check that read one name only would pass a request sent under the other unchecked.
+  if (!isObject(provider) || (get(provider, "trusted_hosts") !== true && get(provider, "verifiable") !== true)) {
+    return pass("routing_preference", "the body's routing preference asks for no verifiable route");
+  }
+  const untrusted = findEvents(events, EVENT_UPSTREAM_VERIFIED).filter((event) => {
+    if (get(event, "reason") !== PROVIDER_API_NOT_TEE) return false;
+    const host = get(event, "upstream_name");
+    return typeof host !== "string" || !isBedrockRuntimeHost(host);
+  });
+  if (untrusted.length > 0) {
+    const host = get(untrusted[0]!, "upstream_name");
     return fail("routing_preference", `the body asked for verifiable routes, but an attempt went to a provider's API${typeof host === "string" ? ` (${host})` : ""}`);
   }
   return pass("routing_preference", "the body asked for verifiable routes, and every attempt the receipt records is at one");
@@ -1745,12 +1963,15 @@ interface UnsupportedEventAnalysis {
  * this verifier does not know:
  * - unknown event kinds (never silently ignored);
  * - unknown translation policies (`request.translated.declared_in`);
- * - unknown refusal codes (`attempt.refused.code`, `relay_policy.refused.reason_code`).
+ * - unknown refusal codes (`attempt.refused.code`, `relay_policy.refused.reason_code`);
+ * - unknown response rewrite policies (`response.returned.rewrites[].declared_in`) that the signing VM's attested release
+ *   publishes in `receipt_events` (`published`); an unpublished one FAILs. Gray changed the answer under rules
+ *   this verifier cannot undo, so it cannot tie the answer to the vendor's, and says so rather than call it altered.
  *
  * Replaces only those unknown values with valid stand-ins and runs `checkEventLog` on the sanitized log
  * so any real structural/schema defect still produces `FAIL` rather than `UNSUPPORTED`.
  */
-function detectUnsupportedEvents(events: readonly Json[]): UnsupportedEventAnalysis | null {
+function detectUnsupportedEvents(events: readonly Json[], published: ReadonlySet<string>): UnsupportedEventAnalysis | null {
   const reasons: string[] = [];
   const sanitized: Json[] = [];
   let inAttempt = false;
@@ -1819,6 +2040,34 @@ function detectUnsupportedEvents(events: readonly Json[]): UnsupportedEventAnaly
       }
       inAttempt = false;
       forwardedInAttempt = false;
+    } else if (type === EVENT_RESPONSE_RETURNED) {
+      const rewrites = get(event, "rewrites");
+      if (Array.isArray(rewrites)) {
+        const future = (policy: Json | undefined): policy is string =>
+          typeof policy === "string" && FORWARD_COMPAT_ID_FORM.test(policy) && !(STACK_RESPONSE_REWRITE_POLICIES as readonly string[]).includes(policy);
+        const unknown = rewrites.map((entry) => get(entry, "declared_in")).filter(future);
+        // Only a policy the attested release publishes is a newer verifier's to undo; any other is not Gray's to name.
+        // An id must have the policy form too: the release's feature markers (relay_stack_v2) are listed beside them.
+        const unpublished = unknown.find((policy) => !STACK_RESPONSE_REWRITE_POLICY_ID_FORM.test(policy) || !published.has(policy));
+        if (unpublished !== undefined && malformedUnknown === null) {
+          const why = STACK_RESPONSE_REWRITE_POLICY_ID_FORM.test(unpublished)
+            ? "this verifier does not know it, and the signing VM's attested release lists no such receipt_events marker"
+            : "not a response rewrite policy id";
+          malformedUnknown = `event ${index} (response.returned) names a response rewrite policy its attested release does not publish: ${JSON.stringify(cleanToken(unpublished))} (${why})`;
+        }
+        if (unknown.length > 0) {
+          for (const policy of new Set(unknown)) reasons.push(`response rewrite policy ${cleanToken(policy)} in response.returned`);
+          // Each entry of an unknown policy stands in as a known one, so the rest of the log (and any malformed entry
+          // beside it) is still held to its shape.
+          const standIn = rewrites.map((entry) => {
+            if (!future(get(entry, "declared_in"))) return entry;
+            const seq = get(entry, "seq");
+            return { ...(seq === undefined ? {} : { seq }), op: "remove_member", path: "/usage/iterations", declared_in: STACK_RESPONSE_REWRITE_POLICIES[0] } as Json;
+          });
+          sanitized.push({ ...(event as JsonObject), rewrites: standIn });
+          continue;
+        }
+      }
     } else if (type === EVENT_ATTEMPT_STARTED) {
       inAttempt = true;
       forwardedInAttempt = false;
@@ -2204,4 +2453,213 @@ function cleanToken(text: string): string {
 
 function unsupportedCheck(id: string, what: string): ReceiptCheck {
   return { id, status: "unsupported", detail: `this receipt uses ${what} that gray-lane-verify ${PACKAGE_VERSION} does not know; update gray-lane-verify` };
+}
+
+type SuppliedSessionLookup =
+  | { readonly state: "found"; readonly text: string }
+  | { readonly state: "invalid"; readonly detail: string }
+  | { readonly state: "absent" };
+
+function lookupSuppliedAttestedSession(
+  sessions: ReadonlyMap<string, string> | Readonly<Record<string, string>> | undefined,
+  sessionId: string,
+): SuppliedSessionLookup {
+  if (sessions === undefined) return { state: "absent" };
+  if (
+    sessions instanceof Map ||
+    (typeof sessions === "object" &&
+      sessions !== null &&
+      typeof (sessions as ReadonlyMap<string, unknown>).get === "function" &&
+      typeof (sessions as ReadonlyMap<string, unknown>).has === "function")
+  ) {
+    const map = sessions as ReadonlyMap<string, unknown>;
+    if (!map.has(sessionId)) return { state: "absent" };
+    const value = map.get(sessionId);
+    if (typeof value !== "string") {
+      return {
+        state: "invalid",
+        detail: `invalid_utf8: supplied attestedSessions entry for ${sessionId} is not a string`,
+      };
+    }
+    return { state: "found", text: value };
+  }
+  if (typeof sessions !== "object" || sessions === null || Array.isArray(sessions)) {
+    return {
+      state: "invalid",
+      detail: "invalid_utf8: supplied attestedSessions is not a map or plain object",
+    };
+  }
+  if (!Object.hasOwn(sessions, sessionId)) return { state: "absent" };
+  const value = (sessions as Readonly<Record<string, unknown>>)[sessionId];
+  if (typeof value !== "string") {
+    return {
+      state: "invalid",
+      detail: `invalid_utf8: supplied attestedSessions entry for ${sessionId} is not a string`,
+    };
+  }
+  return { state: "found", text: value };
+}
+
+type ResolvedSessionText =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly detail: string };
+
+/**
+ * Verifies every `upstream.verified` event carrying `result: "verified"` (both `required: true`
+ * and `required: false`) against its content-addressed `c8s-session/1` document, the receipt's
+ * signed `served_at`, and `options.attestedUpstreams`. Invoked only after the outer receipt's
+ * cryptographic checks pass, before protocol-specific branches.
+ */
+async function verifyAttestedUpstreamsInReceipt(input: {
+  readonly events: readonly Json[];
+  readonly servedAt: bigint;
+  readonly options: VerifyResponseReceiptOptions;
+  readonly checks: ReceiptCheck[];
+}): Promise<VerifiedAttestedUpstream[]> {
+  const { events, servedAt, options, checks } = input;
+  const verifiedEvents = findEvents(events, EVENT_UPSTREAM_VERIFIED).filter(
+    (ev) => get(ev, "result") === "verified",
+  );
+  if (verifiedEvents.length === 0) return [];
+
+  const checkIdFor = (index: number): string =>
+    verifiedEvents.length === 1 ? "attested_upstream" : `attested_upstream:${index + 1}`;
+
+  type ParsedEventEntry =
+    | {
+        readonly ok: true;
+        readonly checkId: string;
+        readonly sessionId: string;
+        readonly modelId: string;
+        readonly required: boolean;
+      }
+    | { readonly ok: false; readonly checkId: string; readonly detail: string };
+
+  const parsedEntries: ParsedEventEntry[] = [];
+  const uniqueSessionIds = new Set<string>();
+  for (let index = 0; index < verifiedEvents.length; index += 1) {
+    const ev = verifiedEvents[index]!;
+    const checkId = checkIdFor(index);
+    const sessionId = get(ev, "session_id");
+    const modelId = get(ev, "model_id");
+    const required = get(ev, "required");
+    if (typeof sessionId !== "string" || !SESSION_ID_PATTERN.test(sessionId)) {
+      parsedEntries.push({
+        ok: false,
+        checkId,
+        detail: "invalid_session_id: upstream.verified event has missing or malformed 64-hex session_id",
+      });
+      continue;
+    }
+    if (typeof modelId !== "string" || modelId.length === 0) {
+      parsedEntries.push({
+        ok: false,
+        checkId,
+        detail: "invalid_event: upstream.verified event has missing or empty model_id",
+      });
+      continue;
+    }
+    if (typeof required !== "boolean") {
+      parsedEntries.push({
+        ok: false,
+        checkId,
+        detail: "invalid_event: upstream.verified event has non-boolean required flag",
+      });
+      continue;
+    }
+    uniqueSessionIds.add(sessionId);
+    parsedEntries.push({ ok: true, checkId, sessionId, modelId, required });
+  }
+
+  if (uniqueSessionIds.size > ATTESTED_SESSIONS_PER_RECEIPT_MAX) {
+    checks.push(
+      fail(
+        "attested_upstream",
+        `too_many_attested_sessions: receipt references more than ${ATTESTED_SESSIONS_PER_RECEIPT_MAX} attested upstream sessions (${uniqueSessionIds.size} unique)`,
+      ),
+    );
+    return [];
+  }
+
+  const resolvedBySessionId = new Map<string, ResolvedSessionText>();
+  const resolveSessionText = async (sessionId: string): Promise<ResolvedSessionText> => {
+    const cached = resolvedBySessionId.get(sessionId);
+    if (cached !== undefined) return cached;
+
+    const supplied = lookupSuppliedAttestedSession(options.attestedSessions, sessionId);
+    let resolved: ResolvedSessionText;
+    if (supplied.state === "found") {
+      resolved = { ok: true, text: supplied.text };
+    } else if (supplied.state === "invalid") {
+      resolved = { ok: false, detail: supplied.detail };
+    } else if (options.fetchAttestedSession !== undefined) {
+      try {
+        const fetched = await options.fetchAttestedSession(sessionId);
+        if (!fetched.ok) {
+          resolved = {
+            ok: false,
+            detail: `session_fetch_failed: failed to fetch attested upstream session ${sessionId} (${cleanToken(fetched.reason)})`,
+          };
+        } else if (typeof fetched.text !== "string") {
+          resolved = {
+            ok: false,
+            detail: `invalid_utf8: fetched attested upstream session ${sessionId} is not a string`,
+          };
+        } else {
+          resolved = { ok: true, text: fetched.text };
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        resolved = {
+          ok: false,
+          detail: `session_fetch_failed: failed to fetch attested upstream session ${sessionId} (${cleanToken(message)})`,
+        };
+      }
+    } else {
+      resolved = {
+        ok: false,
+        detail: `session_missing: attested upstream session document missing for ${sessionId}`,
+      };
+    }
+    resolvedBySessionId.set(sessionId, resolved);
+    return resolved;
+  };
+
+  const attestedUpstreams = options.attestedUpstreams ?? [];
+  const verifiedList: VerifiedAttestedUpstream[] = [];
+  let allOk = true;
+
+  for (const entry of parsedEntries) {
+    if (!entry.ok) {
+      allOk = false;
+      checks.push(fail(entry.checkId, entry.detail));
+      continue;
+    }
+    const resolved = await resolveSessionText(entry.sessionId);
+    if (!resolved.ok) {
+      allOk = false;
+      checks.push(fail(entry.checkId, resolved.detail));
+      continue;
+    }
+    const verified = await verifyAttestedUpstreamSession({
+      event: { sessionId: entry.sessionId, modelId: entry.modelId, required: entry.required },
+      servedAt,
+      canonicalText: resolved.text,
+      attestedUpstreams,
+    });
+    if (!verified.ok) {
+      allOk = false;
+      checks.push(fail(entry.checkId, `${verified.code}: ${verified.detail}`));
+      continue;
+    }
+    verifiedList.push(verified.verified);
+    checks.push(
+      pass(
+        entry.checkId,
+        `cluster=${verified.verified.providerCluster} anchor=${verified.verified.anchorId} model=${verified.verified.modelId} seq=${verified.verified.logSeq} session=${verified.verified.sessionId.slice(0, 12)}...`,
+      ),
+    );
+  }
+
+  return allOk ? verifiedList : [];
 }

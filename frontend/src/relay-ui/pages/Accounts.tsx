@@ -11,7 +11,7 @@ import type { Account, AccountsView, PanelView } from '../api';
 import { BUSY_MS, LIVE_MS, useLocal, useNow } from '../data';
 import { href } from '../router';
 import { accountPath, bulkProxyPath } from '../screens';
-import { kindPhrase, panelAccount, panelState, parkReason, proxyAddress, refusalText, VENDOR_LABEL } from '../words';
+import { connectionResetWords, failingOnGray, kindPhrase, panelAccount, panelConnectionReset, panelState, parkReason, problemsFirst, proxyAddress, refusalText, VENDOR_LABEL } from '../words';
 import { editable, SourceNotice, StateCell } from './parts';
 
 /** How often the panel view is asked again: gray-assistant keeps Gray's answer for 30 seconds. */
@@ -34,8 +34,14 @@ export function AccountsPage() {
   const groups = useMemo(() => [...new Set(list.map(groupOf).filter((name): name is string => name !== null))].sort((a, b) => a.localeCompare(b)), [list, gray]);
   // A group that no account names any more (it was renamed on Gray) falls back to every account.
   const active = group === ALL || group === UNGROUPED || groups.includes(group.slice(2)) ? group : ALL;
-  const shown = list.filter(account => active === ALL || (active === UNGROUPED ? groupOf(account) === null : groupOf(account) === active.slice(2)));
-  const picked = shown.filter(account => selected.has(account.account_id));
+  // Problems first (Brief 23): what Gray holds or sees failing, then what waits or rests, then the rest.
+  const grouped = list.filter(account => active === ALL || (active === UNGROUPED ? groupOf(account) === null : groupOf(account) === active.slice(2)));
+  const shown = problemsFirst(gray, grouped, now);
+  const failing = failingOnGray(gray, list, now);
+  // Gray did not answer: the read failed, or gray-assistant has no answer from Gray to give.
+  const grayDown = !panel.loading && (panel.error !== null || panel.data === null);
+  // In the source's order, whatever the list's: a bulk change names its accounts as accounts.json lists them.
+  const picked = grouped.filter(account => selected.has(account.account_id));
   const allShown = shown.length > 0 && picked.length === shown.length;
 
   function toggle(id: string, on: boolean) {
@@ -52,6 +58,12 @@ export function AccountsPage() {
           : <Button variant="primary" disabled title={source.problem ? 'Fix accounts.json first.' : 'accounts.json is read-only here.'}>Add account</Button>)} />
       {accounts.error && <Notice tone="danger" role="alert" actions={<Button size="sm" onClick={() => void accounts.reload()}>Try again</Button>}>Couldn’t read the accounts: {refusalText(accounts.error.code)}</Notice>}
       <SourceNotice source={source} />
+      {list.length > 0 && grayDown && <Notice tone="warning" role="status" title="Gray isn’t answering">
+        The accounts’ states on Gray are unknown until it answers again. Everything on this page still works.
+      </Notice>}
+      {failing.length > 0 && <Notice tone="danger" role="alert" title={failing.length === 1 ? `Gray holds ${failing[0]!.account_id} or sees it failing` : `Gray holds ${failing.length} accounts or sees them failing`}>
+        {failing.length === 1 ? 'It is listed first.' : 'They are listed first.'} Open an account to see why and its next step.
+      </Notice>}
       {accounts.loading && <Skeleton rows={4} label="Loading the accounts" />}
       {view && source?.kind === 'file' && !source.problem && list.length === 0 && <EmptyState title="No accounts yet"
         description="Add an account and sign it in, or paste API keys."
@@ -86,6 +98,7 @@ export function AccountsPage() {
             <TableBody>{shown.map(account => {
               const to = href(accountPath(account.account_id));
               const accountGroup = groupOf(account);
+              const reset = panelConnectionReset(gray, account);
               return <TableRow key={account.account_id} href={to} inactive={account.status !== 'active' && account.status !== 'limited'}>
                 {canEdit && <TableCell className="relay-ui-select"><Checkbox label={<VisuallyHidden>Select {account.account_id}</VisuallyHidden>} checked={selected.has(account.account_id)}
                   onCheckedChange={on => toggle(account.account_id, on)} /></TableCell>}
@@ -105,7 +118,8 @@ export function AccountsPage() {
                   ? <Badge>{accountGroup}</Badge>
                   : <Text as="span" size="meta" tone="muted">{gray ? 'Ungrouped' : 'Not available'}</Text>}</TableCell>
                 <TableCell data-label="State on Gray" wide>
-                  <StateCell state={panelState(gray, account, now)} leftOut={account.sealed.state === 'parked' ? parkReason(account.sealed.reason) : null} />
+                  <StateCell state={panelState(gray, account, now)} leftOut={account.sealed.state === 'parked' ? parkReason(account.sealed.reason) : null}
+                    reset={reset && connectionResetWords(reset, now)} />
                 </TableCell>
               </TableRow>;
             })}</TableBody>

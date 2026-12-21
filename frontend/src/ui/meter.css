@@ -28,9 +28,18 @@
 /* Inside right-aligned numeric table cells, align the meter to the trailing edge on desktop; return to start alignment in StackedTable mobile cards. */
 .ui-cell--numeric .ui-usage-meter { margin-left: auto; }
 .ui-cell--numeric .ui-usage-meter__readout { justify-content: flex-end; }
+/* Compact 2-line table variant: readout on line 1, slim 4px inline bar beside secondary note on line 2. */
+.ui-usage-meter--compact { gap: 2px; }
+.ui-usage-meter--compact .ui-usage-meter__readout { flex-wrap: nowrap; min-height: 20px; align-items: center; font-size: var(--text-data); line-height: var(--leading-snug); white-space: nowrap; }
+.ui-usage-meter--compact .ui-usage-meter__sub { display: inline-flex; align-items: center; gap: 6px; min-height: 16px; color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-snug); white-space: nowrap; }
+.ui-usage-meter--compact .ui-usage-meter__meter--inline { flex: none; width: 2.75rem; }
+.ui-usage-meter--compact .ui-usage-meter__meter--inline .ui-usage-meter__track { height: 4px; }
+.ui-usage-meter--compact .ui-usage-meter__note { color: var(--muted); font-size: var(--text-meta); line-height: var(--leading-snug); }
+.ui-cell--numeric .ui-usage-meter--compact .ui-usage-meter__sub { justify-content: flex-end; }
 @media (max-width: 600px) {
   .ui-table--stack .ui-cell--numeric .ui-usage-meter { margin-left: 0; max-width: none; }
   .ui-table--stack .ui-cell--numeric .ui-usage-meter__readout { justify-content: flex-start; }
+  .ui-table--stack .ui-cell--numeric .ui-usage-meter--compact .ui-usage-meter__sub { justify-content: flex-start; }
 }
 
 /* ShareBar: inline proportion bar on a flat track, paired with a tabular percentage readout. */

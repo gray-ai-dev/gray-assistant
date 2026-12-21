@@ -19,6 +19,7 @@
 import type { Outcome, PickDecision, PickRequest, LeaseTable, Vendor } from "@gray/relay-connector";
 import {
   ReferenceScheduler,
+  type AffinityMode,
   type SchedulerAccount,
   type SchedulerAccountsSnapshot,
   type SchedulerOutcomeReport,
@@ -39,6 +40,8 @@ export interface DaemonSchedulerPoolOptions {
   readonly inflightTtlMs: number;
   readonly affinityTtlMs?: number;
   readonly affinityCap?: number;
+  readonly affinityMode?: AffinityMode;
+  readonly chblLoadFactor?: number;
   readonly rateLimitedMs: number;
   readonly overloadedMs: number;
 }
@@ -63,6 +66,8 @@ export class DaemonSchedulerPool implements SchedulerPool {
       inflightTtlMs: options.inflightTtlMs,
       ...(options.affinityTtlMs === undefined ? {} : { affinityTtlMs: options.affinityTtlMs }),
       ...(options.affinityCap === undefined ? {} : { affinityCap: options.affinityCap }),
+      ...(options.affinityMode === undefined ? {} : { affinityMode: options.affinityMode }),
+      ...(options.chblLoadFactor === undefined ? {} : { chblLoadFactor: options.chblLoadFactor }),
       rateLimitedMs: options.rateLimitedMs,
       overloadedMs: options.overloadedMs,
     });

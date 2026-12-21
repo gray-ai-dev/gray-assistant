@@ -7,8 +7,8 @@ import { lazyDefault } from './lazy';
 export type DateTimeFieldProps = {
   label: ReactNode;
   hideLabel?: boolean;
-  /** Adds a muted "(optional)" after the label. */
-  optional?: boolean;
+  /** Adds a muted "(optional)" (or custom label) after the label. */
+  optional?: boolean | string;
   hint?: ReactNode;
   error?: ReactNode;
   value: number | null | undefined;
@@ -20,6 +20,9 @@ export type DateTimeFieldProps = {
   disabled?: boolean;
   /** `day` for a date alone. */
   granularity?: 'day' | 'minute';
+  /** Names the reader's zone after the time ("GMT+7"); on by default, since a time without its zone is read as UTC by
+   *  anyone who works with the API. */
+  showTimeZone?: boolean;
   className?: string;
 };
 

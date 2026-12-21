@@ -12,16 +12,25 @@
  */
 import { type Json, type JsonObject, isArray, isObject } from "@gray/json";
 import { type Protocol, isGeneration } from "../types.ts";
-import { type DecodeOptions, decodeRequest, hasGeminiModelFunctionResponse, hasResponsesV4Features, hasTranslationV5Features } from "./decode.ts";
+import {
+  type DecodeOptions,
+  decodeRequest,
+  hasGeminiModelFunctionResponse,
+  hasResponsesV4Features,
+  hasTranslationV5Features,
+  hasTranslationV6Features,
+  hasTranslationV7Features,
+  hasTranslationV8Features,
+} from "./decode.ts";
 import { type EncodeOptions, encodeRequest } from "./encode.ts";
 import { type NamespacedToolName, flattenNamespacedTool } from "./ir.ts";
 import { Refusal, TRANSLATION_CODES } from "./refusal.ts";
 import { type ResponseContext, decodeResponse, mintedReasoningId, renderResponse } from "./response.ts";
 import { Carrier, splitId } from "./carrier.ts";
 
-export { applyOutputCap } from "./encode.ts";
+export { applyOutputCap, usesAnthropicAdaptiveThinking } from "./encode.ts";
 export { flattenNamespacedTool, type NamespacedToolName };
-export { hasGeminiModelFunctionResponse, hasResponsesV4Features, hasTranslationV5Features };
+export { hasGeminiModelFunctionResponse, hasResponsesV4Features, hasTranslationV5Features, hasTranslationV6Features, hasTranslationV7Features, hasTranslationV8Features };
 export { Refusal, TRANSLATION_CODES, type TranslationCode } from "./refusal.ts";
 export type { ResponseContext } from "./response.ts";
 export { StreamTranslator, TRANSLATOR_CALL_BYTES, TRANSLATOR_OP_BYTES, errorFrame } from "./stream.ts";
@@ -81,6 +90,8 @@ export interface TranslatedRequest {
   readonly streamUsage: boolean;
   /** Flattened upstream tool name -> client Responses `{ namespace, name }` map, when any `namespace` tools were declared. */
   readonly toolNamespaces?: ReadonlyMap<string, NamespacedToolName>;
+  /** OpenAI Responses freeform `custom` tool names lowered to `{ input: string }` function tools, when any were declared. */
+  readonly customTools?: ReadonlySet<string>;
 }
 
 function runTranslateRequest(
@@ -93,15 +104,29 @@ function runTranslateRequest(
 ): TranslatedRequest {
   if (from === to || !isGeneration(from) || !isGeneration(to)) throw new Refusal(TRANSLATION_CODES.FEATURE, "protocol");
   const request = decodeRequest(from, body, pathModel, options);
+  // A frozen translation (v2 to v7) refuses every body this answers true for while decoding, so what follows from it
+  // is `gray-lane-translation-v8`'s alone, and every other request keeps v7's output.
+  const v8 = hasTranslationV8Features(from, body);
+  if (v8) refuseWithoutUserTurn(request);
   request.stream = stream;
-  const encoded = encodeRequest(to, request, options);
+  const encoded = encodeRequest(to, request, { ...options, reportSystemFolded: v8 });
   return {
     body: encoded,
     dropped: [...request.dropped].sort(),
     outputCap: request.maxTokens,
     streamUsage: request.streamUsage,
     ...(request.toolNamespaces.size === 0 ? {} : { toolNamespaces: request.toolNamespaces }),
+    ...(request.customTools.size === 0 ? {} : { customTools: request.customTools }),
   };
+}
+
+/**
+ * `gray-lane-translation-v8`: a request whose decoded conversation has no user turn is refused. v8 is the first to read
+ * Anthropic `role: "system"` messages, which join the system prompt, so a body of only those (or of only assistant
+ * turns) would reach the upstream with nothing for the model to answer.
+ */
+function refuseWithoutUserTurn(request: { readonly turns: readonly { readonly role: string }[] }): void {
+  if (!request.turns.some((t) => t.role === "user")) throw new Refusal(TRANSLATION_CODES.INVALID, "messages");
 }
 
 /**
@@ -127,6 +152,43 @@ const WITHOUT_V5: DecodeOptions & EncodeOptions = Object.freeze({
 });
 
 /**
+ * What `gray-lane-translation-v6` added, off: a frozen translation passes these so that live defaults never reach it
+ * (standalone Anthropic `output_config.effort` without `thinking`, and `effort: "none"` on verified GPT-5.4+/5.5/5.6/6.x
+ * models).
+ */
+const WITHOUT_V6: DecodeOptions & EncodeOptions = Object.freeze({
+  acceptStandaloneAnthropicEffort: false,
+  acceptGpt6ReasoningNone: false,
+});
+
+/**
+ * What `gray-lane-translation-v7` added, off: a frozen translation passes these so that live defaults never reach it
+ * (Responses freeform `custom` tools, Anthropic adaptive thinking on Claude 4.7+/5.x/Fable/Mythos models, legacy
+ * Anthropic placeholder `max_tokens` preservation, Chat leading-system / consecutive-user merging, and folding
+ * mid-turn system/developer messages into user turns).
+ */
+const WITHOUT_V7: DecodeOptions & EncodeOptions = Object.freeze({
+  acceptResponsesCustomTools: false,
+  anthropicAdaptiveThinking: false,
+  anthropicLegacyThinkingPlaceholderCap: false,
+  mergeChatSystemAndUser: false,
+  foldMidTurnSystemToUser: false,
+});
+
+/**
+ * What `gray-lane-translation-v8` added, off: a frozen translation passes these so that live defaults never reach it
+ * (Anthropic Messages `thinking.display`, tool `defer_loading` / `eager_input_streaming`, `messages[].role === "system"`,
+ * `tool_use.caller`, and `tool_result` `tool_reference` blocks).
+ */
+const WITHOUT_V8: DecodeOptions = Object.freeze({
+  acceptAnthropicThinkingDisplay: false,
+  acceptAnthropicToolHints: false,
+  acceptAnthropicSystemMessages: false,
+  acceptAnthropicToolUseCaller: false,
+  acceptAnthropicToolReference: false,
+});
+
+/**
  * `gray-lane-translation-v2`'s `translateRequest`, frozen before Responses top-level
  * `client_metadata` was accepted in `gray-lane-translation-v3`.
  */
@@ -136,6 +198,9 @@ export function translateRequestV2(from: Protocol, to: Protocol, body: Json, pat
     acceptGeminiModelFunctionResponse: false,
     acceptResponsesCodexTools: false,
     ...WITHOUT_V5,
+    ...WITHOUT_V6,
+    ...WITHOUT_V7,
+    ...WITHOUT_V8,
   });
 }
 
@@ -150,6 +215,9 @@ export function translateRequestV3(from: Protocol, to: Protocol, body: Json, pat
     acceptGeminiModelFunctionResponse: false,
     acceptResponsesCodexTools: false,
     ...WITHOUT_V5,
+    ...WITHOUT_V6,
+    ...WITHOUT_V7,
+    ...WITHOUT_V8,
   });
 }
 
@@ -164,13 +232,61 @@ export function translateRequestV4(from: Protocol, to: Protocol, body: Json, pat
     acceptGeminiModelFunctionResponse: true,
     acceptResponsesCodexTools: true,
     ...WITHOUT_V5,
+    ...WITHOUT_V6,
+    ...WITHOUT_V7,
+    ...WITHOUT_V8,
+  });
+}
+
+/**
+ * `gray-lane-translation-v5`'s `translateRequest`, frozen before `gray-lane-translation-v6` additions (standalone
+ * Anthropic `output_config.effort` without `thinking`, and `effort: "none"` on verified GPT-5.4+/5.5/5.6/6.x models).
+ */
+export function translateRequestV5(from: Protocol, to: Protocol, body: Json, pathModel: string | undefined, stream: boolean): TranslatedRequest {
+  return runTranslateRequest(from, to, body, pathModel, stream, {
+    acceptClientMetadata: true,
+    acceptGeminiModelFunctionResponse: true,
+    acceptResponsesCodexTools: true,
+    ...WITHOUT_V6,
+    ...WITHOUT_V7,
+    ...WITHOUT_V8,
+  });
+}
+
+/**
+ * `gray-lane-translation-v6`'s `translateRequest`, frozen before `gray-lane-translation-v7` additions (Responses
+ * freeform `custom` tools, Anthropic adaptive thinking, legacy Anthropic placeholder cap, Chat system/user merging,
+ * and mid-turn system folding).
+ */
+export function translateRequestV6(from: Protocol, to: Protocol, body: Json, pathModel: string | undefined, stream: boolean): TranslatedRequest {
+  return runTranslateRequest(from, to, body, pathModel, stream, {
+    acceptClientMetadata: true,
+    acceptGeminiModelFunctionResponse: true,
+    acceptResponsesCodexTools: true,
+    ...WITHOUT_V7,
+    ...WITHOUT_V8,
+  });
+}
+
+/**
+ * `gray-lane-translation-v7`'s `translateRequest`, frozen before `gray-lane-translation-v8` additions (Anthropic
+ * Messages `thinking.display`, tool `defer_loading` / `eager_input_streaming`, `messages[].role === "system"`,
+ * `tool_use.caller`, and `tool_result` `tool_reference` blocks).
+ */
+export function translateRequestV7(from: Protocol, to: Protocol, body: Json, pathModel: string | undefined, stream: boolean): TranslatedRequest {
+  return runTranslateRequest(from, to, body, pathModel, stream, {
+    acceptClientMetadata: true,
+    acceptGeminiModelFunctionResponse: true,
+    acceptResponsesCodexTools: true,
+    ...WITHOUT_V8,
   });
 }
 
 /** Checks that a client request can be decoded at all, independently of any target: refusals that hold for every target surface before routing. */
 export function checkRequest(from: Protocol, body: Json, pathModel: string | undefined): void {
   if (!isGeneration(from)) throw new Refusal(TRANSLATION_CODES.FEATURE, "protocol");
-  decodeRequest(from, body, pathModel);
+  const request = decodeRequest(from, body, pathModel);
+  if (hasTranslationV8Features(from, body)) refuseWithoutUserTurn(request);
 }
 
 /** Translates a complete upstream response body into the client protocol. */

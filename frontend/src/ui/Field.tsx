@@ -3,6 +3,7 @@ import { Field as BaseField } from '@cloudflare/kumo/primitives/field';
 import { Input as BaseInput } from '@cloudflare/kumo/primitives/input';
 import { NumberField as BaseNumberField } from '@cloudflare/kumo/primitives/number-field';
 import { MagnifyingGlass, X } from '../components/icons';
+import { useLocale } from '../runtime/locale-context';
 import { cx } from './cx';
 import { resolveMoneyInputParts } from './money-meter';
 import { compactsCleanly } from './number';
@@ -16,8 +17,8 @@ export type FieldProps = {
   label: ReactNode;
   /** Keeps the label for assistive technology only. */
   hideLabel?: boolean;
-  /** Adds a muted "(optional)" after the label. */
-  optional?: boolean;
+  /** Adds a muted "(optional)" (or custom label) after the label. */
+  optional?: boolean | string;
   /** Muted text at the right of the label row, e.g. a counter or unit. */
   aside?: ReactNode;
   /** Helper text under the control. */
@@ -39,11 +40,13 @@ export const useInsideField = () => useContext(InsideField);
  *  it, marks it invalid and disables it; every `ui` control picks that up without wiring at the call site. The label
  *  is not a native `label`: clicking it focuses the control, and never opens a select's menu. */
 export function Field({ label, hideLabel, optional, aside, hint, error, disabled, className, children }: FieldProps) {
+  const { locale } = useLocale();
+  const optionalText = typeof optional === 'string' ? optional : locale === 'zh' ? '（选填）' : '(optional)';
   return <InsideField.Provider value>
     <BaseField.Root className={cx('ui-field', className)} disabled={disabled} invalid={error ? true : undefined}>
       <div className={hideLabel ? undefined : 'ui-field__label-row'}>
         <BaseField.Label nativeLabel={false} render={<div />} className={hideLabel ? 'ui-sr-only' : 'ui-field__label'}>
-          {label}{optional && <>{' '}<span className="ui-field__optional">(optional)</span></>}
+          {label}{optional && <>{' '}<span className="ui-field__optional">{optionalText}</span></>}
         </BaseField.Label>
         {aside != null && !hideLabel && <span className="ui-field__aside">{aside}</span>}
       </div>

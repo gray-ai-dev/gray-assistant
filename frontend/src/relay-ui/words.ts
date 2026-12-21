@@ -1,8 +1,10 @@
 // The local page's words: vendor and credential names, states, times and the sentences for the server's closed
 // refusal codes. Pure, so `words.test.mjs` reads each in Node.
 import { COMPATIBLE_VENDORS, compatibleRows, isCompatibleVendor } from '../runtime/lane-vendors.ts';
+import { connectionResetBadge, connectionResetsFoldText, connectionResetText, lastHourSince, type ConnectionReset } from '../runtime/relay-stack-calls.ts';
 import { serverStateText, shortReason, type AccountHealth } from '../runtime/relay-stack-health.ts';
-import type { Account, AgentState, CredentialType, PanelAccount, PanelView, PastedCredentialType, Proxy, PushView, RelayInfo, Vendor } from './api';
+import type { Account, AgentState, CredentialType, HealthStatus, PanelAccount, PanelView, PastedCredentialType, Proxy, PushView, RelayInfo, Vendor } from './api';
+import { formatClock, formatRelative } from '../ui/time.ts';
 
 export const VENDORS: readonly Vendor[] = ['anthropic', 'openai', 'chatgpt_codex', ...COMPATIBLE_VENDORS.map(v => v.id)];
 
@@ -73,12 +75,16 @@ export function relayCommand(relay: { config_path: string; config_default: boole
   return relay.config_default ? `gray-assistant ${verb}` : `gray-assistant ${verb} --config ${relay.config_path}`;
 }
 
-export const AGENT_WORDS: Record<AgentState, { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }> = {
+const AGENT_WORDS: Record<AgentState, { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }> = {
   running: { label: 'Running', tone: 'success' },
   stale: { label: 'Not reporting', tone: 'warning' },
   stopped: { label: 'Stopped', tone: 'danger' },
   not_running: { label: 'Not running', tone: 'neutral' },
 };
+
+export function agentStatus(agent: { state: AgentState; paused: boolean }) {
+  return agent.paused ? { label: 'Paused', tone: 'warning' as const } : AGENT_WORDS[agent.state];
+}
 
 /** Why the agent left an account out (its closed park reasons), in words. */
 const PARK_REASONS: Record<string, string> = {
@@ -109,6 +115,21 @@ export function ctAlertText(tunnel: RelayInfo['tunnel']): { title: string; detai
 export function parkReason(reason: string | null): string {
   if (reason === null) return 'gray-assistant left it out.';
   return PARK_REASONS[reason] ?? `gray-assistant left it out (${reason.replaceAll('_', ' ')}).`;
+}
+
+/**
+ * Turns a trailing snake_case park reason inside a health check line (for example
+ * `"claude-old is left out of every bundle: invalid_credential_format"`) into plain words from `PARK_REASONS`.
+ */
+export function healthLineMessage(message: string): string {
+  const trimmed = message.trim();
+  if (Object.hasOwn(PARK_REASONS, trimmed)) return PARK_REASONS[trimmed]!;
+  const colon = message.lastIndexOf(': ');
+  if (colon !== -1) {
+    const code = message.slice(colon + 2).trim();
+    if (Object.hasOwn(PARK_REASONS, code)) return `${message.slice(0, colon)}: ${PARK_REASONS[code]}`;
+  }
+  return message;
 }
 
 /** The account's credential as one short phrase. */
@@ -279,6 +300,38 @@ export function panelAccount(panel: PanelView | undefined, account: Pick<Account
   return panel?.accounts.find(item => item.account_id === (account.panel_id ?? account.account_id)) ?? null;
 }
 
+/**
+ * The connection reset warning Gray's panel holds for an account (the health read's `connection_resets`), or null: none,
+ * Gray does not answer, or a console before the warning. Found by the account's panel id, as its state is.
+ */
+export function panelConnectionReset(panel: PanelView | undefined, account: Pick<Account, 'account_id' | 'panel_id'>): ConnectionReset | null {
+  const id = account.panel_id ?? account.account_id;
+  return (Array.isArray(panel?.health.connection_resets) ? panel.health.connection_resets : []).find(r => r?.account_id === id) ?? null;
+}
+
+/** An account's warning as a badge and the sentence behind it, the words Gray's panel and alert use. */
+export function connectionResetWords(reset: ConnectionReset, now: number): { badge: string; text: string } {
+  return { badge: connectionResetBadge(reset), text: `${connectionResetText(reset, lastHourSince(clockText(reset.since_ms, now)))}.` };
+}
+
+/**
+ * The warnings of the accounts that leave through a proxy (its `used_by`, by this machine's account ids), as a badge of
+ * their summed counts and the sentence behind it; null when none holds one. Read through the accounts, not the panel's
+ * proxy ids, which name the panel's records rather than this list's.
+ */
+export function proxyConnectionResets(panel: PanelView | undefined, accounts: readonly Pick<Account, 'account_id' | 'panel_id'>[], usedBy: readonly string[], now: number): { badge: string; text: string } | null {
+  const list = usedBy.flatMap(id => {
+    const account = accounts.find(item => item.account_id === id);
+    const reset = account ? panelConnectionReset(panel, account) : null;
+    return reset ? [reset] : [];
+  });
+  if (list.length === 0) return null;
+  if (list.length === 1) return connectionResetWords(list[0]!, now);
+  const resets = list.reduce((sum, r) => sum + r.resets, 0), calls = list.reduce((sum, r) => sum + r.calls, 0);
+  const since = Math.min(...list.map(r => r.since_ms));
+  return { badge: connectionResetBadge({ resets, calls }), text: `${connectionResetsFoldText(list, lastHourSince(clockText(since, now)))}.` };
+}
+
 /** The tone of each state of Gray's panel (relay-stack-state.ts): problems red, what ends by itself amber. */
 const STATE_TONE: Readonly<Record<AccountHealth['state'], 'success' | 'warning' | 'danger' | 'neutral'>> = {
   serving: 'success', paused: 'neutral', not_served: 'danger', waiting_credential: 'warning', held: 'danger', at_limit: 'warning', cooling: 'warning',
@@ -312,6 +365,21 @@ export function panelState(panel: PanelView | undefined, account: Pick<Account, 
   return { known: true, label, tone: health.reason === 'credential_expired' ? 'danger' : STATE_TONE[health.state] ?? 'neutral', short, reason: text.reason };
 }
 
+/** Where an account sorts in the list: what Gray holds or sees failing (red) first, then what waits or rests (amber), then the rest. */
+function attentionRank(state: PanelState): number {
+  if (!state.known) return 2;
+  return state.tone === 'danger' ? 0 : state.tone === 'warning' ? 1 : 2;
+}
+/** The accounts in the order the list shows them: problems first, worst first, each kind in the source's order. */
+export function problemsFirst<T extends Pick<Account, 'account_id' | 'panel_id'>>(panel: PanelView | undefined, accounts: readonly T[], now: number): T[] {
+  return accounts.map((account, index) => ({ account, index, rank: attentionRank(panelState(panel, account, now)) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index).map(item => item.account);
+}
+/** The accounts Gray holds or sees failing (a red state on its panel), in the source's order. */
+export function failingOnGray<T extends Pick<Account, 'account_id' | 'panel_id'>>(panel: PanelView | undefined, accounts: readonly T[], now: number): T[] {
+  return accounts.filter(account => attentionRank(panelState(panel, account, now)) === 0);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Times
 
@@ -319,22 +387,25 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
 /** "just now", "3 minutes ago", "in 2 days", in whole units; precise enough for a status line. */
 export function relativeTime(ms: number, now: number): string {
-  const delta = ms - now;
-  const size = Math.abs(delta);
-  if (size < 45_000) return delta < 0 ? 'just now' : 'in a moment';
-  const format = new Intl.RelativeTimeFormat('en-US', { numeric: 'always' });
-  if (size < HOUR) return format.format(Math.round(delta / MINUTE), 'minute');
-  if (size < DAY) return format.format(Math.round(delta / HOUR), 'hour');
-  return format.format(Math.round(delta / DAY), 'day');
+  // Intl throws RangeError on a time that is not a number.
+  if (!Number.isFinite(ms) || !Number.isFinite(now)) return '';
+  return formatRelative(ms, now, { style: 'status' });
 }
+
+/** "Started 3 minutes ago" for a run that started at `ms`; never in the future, when the relay's clock runs ahead. */
+export const startedText = (ms: number, now: number) => Number.isFinite(ms) && Number.isFinite(now) ? relativeTime(Math.min(ms, now), now) : 'just now';
 
 /** A remaining time as days and hours ("3 days 4 hours", "40 minutes"). */
 export function durationText(ms: number): string {
+  if (!Number.isFinite(ms)) return '';
   if (ms <= 0) return 'now';
-  if (ms < HOUR) return `${Math.max(1, Math.round(ms / MINUTE))} minute${Math.round(ms / MINUTE) === 1 ? '' : 's'}`;
-  const days = Math.floor(ms / DAY), hours = Math.round((ms % DAY) / HOUR);
-  if (days === 0) return `${hours} hour${hours === 1 ? '' : 's'}`;
-  return hours === 0 ? `${days} day${days === 1 ? '' : 's'}` : `${days} day${days === 1 ? '' : 's'} ${hours} hour${hours === 1 ? '' : 's'}`;
+  const unit = (count: number, name: string) => `${count} ${name}${count === 1 ? '' : 's'}`;
+  // Rounded once, then split, so a rounding never gives "60 minutes" or "1 day 24 hours".
+  const minutes = Math.max(1, Math.round(ms / MINUTE));
+  if (minutes < 60) return unit(minutes, 'minute');
+  const total = Math.round(ms / HOUR), days = Math.floor(total / 24), hours = total % 24;
+  if (days === 0) return unit(hours, 'hour');
+  return hours === 0 ? unit(days, 'day') : `${unit(days, 'day')} ${unit(hours, 'hour')}`;
 }
 
 /**
@@ -342,11 +413,8 @@ export function durationText(ms: number): string {
  * (the year only when it isn't this year's). The kit's output and the API say UTC, so a time without its zone misleads.
  */
 export function clockText(ms: number, now: number): string {
-  const date = new Date(ms), today = new Date(now);
   // As Gray's panel writes a moment (relay-stack-state.ts clockText): the time alone today, else with its day.
-  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
-  const sameYear = date.getFullYear() === today.getFullYear();
-  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  return formatClock(ms, { now });
 }
 
 /** A countdown like "14:05" for the device code. */
@@ -354,3 +422,32 @@ export function countdown(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Health and sign-in
+
+const CHECK_STATUS: Record<HealthStatus, { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }> = {
+  fail: { label: 'Problem', tone: 'danger' },
+  warn: { label: 'Warning', tone: 'warning' },
+  ok: { label: 'OK', tone: 'success' },
+  skip: { label: 'Skipped', tone: 'neutral' },
+};
+
+const KNOWN_STATUS = new Set<string>(Object.keys(CHECK_STATUS));
+
+/** A check's status as a badge; one this page does not know needs attention as a warning. */
+export const checkStatus = (status: string) => KNOWN_STATUS.has(status) ? CHECK_STATUS[status as HealthStatus] : CHECK_STATUS.warn;
+
+/** A run's checks in the page's three groups: what needs attention, what passes, and what this page does not run. */
+export function healthGroups<L extends { status: string }>(lines: readonly L[]): { problems: L[]; passing: L[]; skipped: L[] } {
+  return {
+    // A status this page does not know (a newer gray-assistant) needs attention: dropped, it left "Every check passes".
+    problems: lines.filter(line => line.status === 'fail' || line.status === 'warn' || !KNOWN_STATUS.has(line.status)),
+    passing: lines.filter(line => line.status === 'ok'),
+    skipped: lines.filter(line => line.status === 'skip'),
+  };
+}
+
+/** What a sign-in's field takes back, by the prompt's `paste`. */
+export const pasteKind = (paste: string | null | undefined): 'code' | 'address' | 'other' | null =>
+  paste == null ? null : paste === 'code' || paste === 'address' ? paste : 'other';

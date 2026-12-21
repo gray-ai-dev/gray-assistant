@@ -1,0 +1,3 @@
+/* The reader's zone after the time in a DateTimeField ("GMT+7"): read, never typed. Imported by the lazy
+   DateTimePicker alone, so a page without a date field (and the relay and client pages) carries none of it. */
+.ui-date-field__segment[data-type="timeZoneName"] { color: var(--muted); padding-inline-start: 4px; white-space: nowrap; }
