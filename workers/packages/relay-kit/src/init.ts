@@ -265,6 +265,14 @@ export function isRelayImagePlaceholder(image: string): boolean {
   return image.endsWith(`/replace-with-your-image@sha256:${"0".repeat(64)}`);
 }
 
+/** Where the kit's compose mounts the config for every command (`GRAY_ASSISTANT_CONFIG` there). */
+export const KIT_CONTAINER_CONFIG = "/etc/gray-assistant/gray-assistant.jsonc";
+/**
+ * Set to "1" only by the compose file `init --pair` and `upgrade` write, in the agent and page services: the one sign
+ * that a command runs as `docker compose run … agent` (`agentCli`). The config path cannot say it: the image sets
+ * GRAY_ASSISTANT_CONFIG to the same path, which is also a host install's default (ruled 2026-12-21).
+ */
+export const KIT_COMPOSE_MARKER = "GRAY_ASSISTANT_KIT_COMPOSE";
 /** The container paths the kit's compose mounts: the kit and the state volume. */
 export const KIT_MOUNT = "/run/secrets";
 /** The page's port the kit's compose.yaml publishes on the host's 127.0.0.1 (the ui's DEFAULT_UI_PORT). */
@@ -397,7 +405,7 @@ ${phase1Only}
     ${isRelayImagePlaceholder(options.relayImage)
       ? `// TODO: init --pair never copies your image or registry from Gray's pairing answer without --relay-image.
     // Set stack.relay_images and stack.registry.host to the digest from your own registry or CI, then confirm it:
-    //   docker compose run --rm --no-deps agent stack images confirm <digest-from-your-registry-or-ci>`
+    //   docker compose run --rm --no-deps agent stack images confirm <registry>/<repository>@sha256:<64 hex>`
       : "// Your image, pinned by digest: the only one the VM is told to run."}
     "relay_images": [${j(options.relayImage)}],
     // The read-only pull token the VM gets once its quote checks out: ${
@@ -495,11 +503,12 @@ export function pairedComposeText(image: string, relayId: string, keep: { readon
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
     environment:
-      GRAY_ASSISTANT_CONFIG: /etc/gray-assistant/gray-assistant.jsonc
+      GRAY_ASSISTANT_CONFIG: ${KIT_CONTAINER_CONFIG}
+      ${KIT_COMPOSE_MARKER}: "1"
     logging:
       driver: local
     volumes:
-      - ./${INIT_FILES.config}:/etc/gray-assistant/gray-assistant.jsonc:ro
+      - ./${INIT_FILES.config}:${KIT_CONTAINER_CONFIG}:ro
       - .:${KIT_MOUNT}:ro
       - ${volume}:${STATE_MOUNT}
     networks:

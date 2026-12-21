@@ -1,14 +1,14 @@
-# gray-assistant v1.14.0 (v1.14.0-d8266cfaa439)
+# gray-assistant v1.14.1 (v1.14.1-4681006a7a5f)
 
-The source of `gray-assistant` 1.14.0, built from Gray's commit `d8266cfaa4396d9f448af4335484f324bc4406d9`. gray-assistant is the agent a relay runs
+The source of `gray-assistant` 1.14.1, built from Gray's commit `4681006a7a5f00352658d2f69f42e7dc2b291c37`. gray-assistant is the agent a relay runs
 on its own server, and it holds the relay's account credentials. It checks a lane CVM's attestation and Gray's signed
 release list. It seals each credential to a boot it has verified. It accepts Gray's releases. It also serves the
 relay's page, where the relay enters its keys.
 
-This tree holds exactly the 531 files that the published image `ghcr.io/gray-ai-dev/gray-assistant:d8266cfaa439` and the
+This tree holds exactly the 533 files that the published image `ghcr.io/gray-ai-dev/gray-assistant:4681006a7a5f` and the
 relay's page are built from, at the paths they have in Gray's repository. Tests, documentation and Gray's other
 services are not included. Each release is one commit in this repository, and its parent is the release published
-before it, so `git diff <previous tag> v1.14.0-d8266cfaa439` shows the code that changed between the two.
+before it, so `git diff <previous tag> v1.14.1-4681006a7a5f` shows the code that changed between the two.
 
 | Part | Where its source is |
 |-|-|
@@ -20,14 +20,14 @@ before it, so `git diff <previous tag> v1.14.0-d8266cfaa439` shows the code that
 
 ## From a version to this tag
 
-The image's tag is the first 12 hex digits of the commit (`ghcr.io/gray-ai-dev/gray-assistant:d8266cfaa439`), and its version
-label is `1.14.0+d8266cfaa439`. This repository's tag is `v<kit version>-<the same 12 hex digits>`.
+The image's tag is the first 12 hex digits of the commit (`ghcr.io/gray-ai-dev/gray-assistant:4681006a7a5f`), and its version
+label is `1.14.1+4681006a7a5f`. This repository's tag is `v<kit version>-<the same 12 hex digits>`.
 `deploy/relay/kit/cosign.sh verify-image <image>` checks Gray's signature on an image with the key in
 `deploy/relay/kit/keys/gray-assistant-cosign.pub`. The signed payload names the commit.
 
 ## What to review
 
-> Review this tree (and `git diff <the tag you run now> v1.14.0-d8266cfaa439`) for any way gray-assistant could retain or transmit
+> Review this tree (and `git diff <the tag you run now> v1.14.1-4681006a7a5f`) for any way gray-assistant could retain or transmit
 > the relay's account keys other than sealed to a CVM boot it has verified. Trace: (1) where credentials enter: the
 > relay's page (`frontend/src/relay-ui/`) and the server behind it (`workers/packages/relay-kit/src/node/ui/`), the
 > configuration and its sources (`workers/packages/relay-kit/src/node/source/`), and the sign-in command that relays a
@@ -42,7 +42,7 @@ label is `1.14.0+d8266cfaa439`. This repository's tag is `v<kit version>-<the sa
 
 `./rebuild.sh` builds the image for one platform (linux/amd64 by default, `PLATFORM=linux/arm64` for the other)
 with the build command of `deploy/relay/image/release.sh`. It prints `rebuild.sh: manifest sha256:…`. Compare that
-digest with the published image's manifest for the same platform: `docker buildx imagetools inspect --raw ghcr.io/gray-ai-dev/gray-assistant:d8266cfaa439`
+digest with the published image's manifest for the same platform: `docker buildx imagetools inspect --raw ghcr.io/gray-ai-dev/gray-assistant:4681006a7a5f`
 lists one manifest per platform.
 
 The page is built during `docker build` (`deploy/relay/image/Dockerfile`'s `relay-ui` stage) into

@@ -6,6 +6,7 @@
 import type { KmsLeaseOutcome } from '../../../workers/packages/lane-wire/src/stack-health.ts';
 import type { PoolPairState, RelayPoolState } from '../../../workers/packages/dark-pool/src/rfq-constants.ts';
 import { endpointProtocolLabel } from './endpoint-protocols.ts';
+import { formatBoundedClientNames, MAX_CLIENT_TOOLTIP_NAMES } from './i18n/client-names.ts';
 import { COMPATIBLE_VENDORS, compatibleRows, type CompatibleVendor } from './lane-vendors.ts';
 import type { Locale } from './locale.ts';
 import type { Status } from './provider-status.ts';
@@ -285,8 +286,14 @@ export type StackProxyCheck = {
 export type StackClientOption = { id: string; name: string };
 export type StackRoute = {
   endpoint_id: string; endpoint_enabled: boolean; requested_model: string; upstream_model: string; vendor: StackVendor; protocol: string; visible: boolean;
-  /** Confirmed client app ids admitted on this route; null/undefined allows all clients. */
+  /** Confirmed client app ids admitted on this route; null/undefined allows all clients (unless deployment settings restrict it). */
   accepted_clients?: string[] | null;
+  /** Effective confirmed client app ids enforced on this route (explicit per-route override or inherited from deployment settings); null when unrestricted. */
+  readonly effective_accepted_clients?: readonly string[] | null;
+  /** Source of `effective_accepted_clients`: per-route override (`route`), deployment settings (`settings`), or null when unrestricted. */
+  readonly accepted_clients_source?: 'route' | 'settings' | null;
+  /** Confirmed client app ids declared by deployment settings for this route even when overridden by a per-route list; null when settings impose none. */
+  readonly settings_accepted_clients?: readonly string[] | null;
 };
 export type AppendPosition = 'system_start' | 'system_end' | 'instructions_before' | 'instructions_after';
 export type StackAppend = { append_id: string; position: AppendPosition; text: string; sha256: string; created_ms: number; updated_ms: number };
@@ -1115,6 +1122,13 @@ export function acceptedClientsSummary(accepted: readonly string[] | null | unde
   const names = accepted.map(id => labels.get(id) ?? id);
   const sep = lang === 'zh' ? '、' : ', ';
   return names.length <= 2 ? names.join(sep) : `${names.slice(0, 2).join(sep)} +${names.length - 2}`;
+}
+
+/** Bounded popover detail listing client names when `acceptedClientsSummary` collapses 3+ clients into `+N`. */
+export function acceptedClientsTitle(accepted: readonly string[] | null | undefined, labels: ReadonlyMap<string, string>, lang: Locale = 'en'): string | undefined {
+  if (!accepted || accepted.length <= 2) return undefined;
+  const names = accepted.map(id => labels.get(id) ?? id);
+  return formatBoundedClientNames(names, lang, MAX_CLIENT_TOOLTIP_NAMES) || undefined;
 }
 
 /** Canonicalizes a MultiSelectField selection to the API's accepted_clients payload (empty -> null). */

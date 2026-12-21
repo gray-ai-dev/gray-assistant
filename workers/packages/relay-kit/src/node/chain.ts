@@ -49,6 +49,7 @@ import { editRelayConfig } from "./config-edit.ts";
 import { buildKeyFromText } from "./scheduler-load.ts";
 import { defaultPost, type StackPost } from "./stack.ts";
 import { readFileText, readPrivateFile, writePrivateFile } from "./files.ts";
+import { agentCli } from "./agent-cli.ts";
 
 /** The largest config and key file read. */
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -339,7 +340,7 @@ async function kindOnChain(chain: AgreedChain, contract: Address, hash: Hex, giv
 export function upgradeVerdict(hash: Hex): { readonly ok: boolean; readonly detail: string } {
   const upgrade = publishedUpgrade(hash);
   if (upgrade === null || upgrade.version === null) {
-    return { ok: false, detail: `${hash} is not an upgrade Gray publishes (this kit's abi/implementations.json): veto it with \`gray-assistant releases reject ${hash} --kind implementation\`` };
+    return { ok: false, detail: `${hash} is not an upgrade Gray publishes (this kit's abi/implementations.json): veto it with \`${agentCli()} releases reject ${hash} --kind implementation\`` };
   }
   return { ok: true, detail: `an upgrade Gray publishes: from ${upgrade.from} to implementation ${upgrade.version} at ${upgrade.to} (code ${upgrade.codeHash}), ${upgrade.data === "0x" ? "no call" : `call ${upgrade.data}`}` };
 }
@@ -632,13 +633,13 @@ export async function verifyActionConfirmation(input: VerifyActionConfirmationIn
   const alreadyWord = input.initialHeadBlock != null ? " already" : "";
   emit(`[3/4] head agreed on both RPCs at block ${headBlock} (${input.action.action}${alreadyWord} active; finalized ${finLabel}, finality ETA ${formatEta(nominalEta)})`);
   if (input.action.action === "pause") {
-    emit("note: Ctrl-C does not undo the pause; re-run `gray-assistant pause` later to resume finality verification (exit 4 until finalized)");
+    emit(`note: Ctrl-C does not undo the pause; re-run \`${agentCli()} pause\` later to resume finality verification (exit 4 until finalized)`);
     const timingDesc =
       nominalEta === null
         ? `chain finality (ETA unknown for chain ${input.chainId}) plus at most one 10-minute KMS re-check (up to 1 h if KMS is unreachable)`
         : `finality (${formatEta(nominalEta)}) plus at most one 10-minute KMS re-check (~21-31 min on Base; up to 1 h if KMS is unreachable)`;
     emit(
-      `note: on-chain pause takes effect after ${timingDesc}; run \`gray-assistant credentials revoke --relay ...\` and upload it now to cut in-flight credentials immediately`,
+      `note: on-chain pause takes effect after ${timingDesc}; run \`${agentCli()} credentials revoke --relay ...\` and upload it now to cut in-flight credentials immediately`,
     );
   } else {
     emit(`note: Ctrl-C does not undo the on-chain ${input.action.action}; re-run or verify once finality completes (exit 4 until finalized)`);

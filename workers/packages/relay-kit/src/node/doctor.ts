@@ -51,7 +51,7 @@ import { fetchReleaseList, ReleaseListError, type VerifiedReleaseList } from "..
 import { SCHEDULER_ENDPOINTS } from "../endpoints.ts";
 import { RelayKitError } from "../errors.ts";
 import { isRelayImagePlaceholder, RELAY_ID_PLACEHOLDER } from "../init.ts";
-import { IMAGE_CONFIRM_COMMAND, isStackImageConfirmed } from "./stack-images.ts";
+import { imageConfirmCommand, isStackImageConfirmed } from "./stack-images.ts";
 import { attestLane, loadQuoteVerifier } from "./attest.ts";
 import { configArgumentFor, loadRelayConfigFile, type LoadedRelayConfig } from "./config-file.ts";
 import { isGroupOrOtherReadable, readPrivateFile } from "./files.ts";
@@ -80,6 +80,7 @@ import type { LaneBinding } from "../lane-binding.ts";
 import type { DaemonStackInstance } from "../daemon/types.ts";
 import { normalizeHttpsOrigin } from "../verified-report.ts";
 import { probeServedCertificate } from "./tunnel/supervisor.ts";
+import { agentCli } from "./agent-cli.ts";
 
 export type DoctorStatus = "ok" | "warn" | "fail" | "skip";
 
@@ -138,7 +139,7 @@ export interface PendingReleases {
 
 /** What a missing or unreadable accounts file of the `file` source is fixed with (`./accounts-import.ts`). */
 export const ACCOUNTS_IMPORT_HINT =
-  "put your accounts.json in the kit directory and run `gray-assistant accounts import /run/secrets/accounts.json` (the container sees the kit directory there), or pipe it: `docker compose run --rm --no-deps -T agent accounts import - < accounts.json`; it is checked and written here as 0600";
+  `put your accounts.json in the kit directory and run \`${agentCli()} accounts import /run/secrets/accounts.json\` (the container sees the kit directory there), or pipe it: \`docker compose run --rm --no-deps -T agent accounts import - < accounts.json\`; it is checked and written here as 0600`;
 
 const DAY_MS = 86_400_000;
 const CLOCK_SKEW_LIMIT_MS = 10_000;
@@ -404,7 +405,7 @@ export function adoptedEntryHint(
   const adopted = adoptedStack(config, controlView);
   if (stack === null || adopted === null || adopted.laneOrigin !== origin) return null;
   if (isRetiredProductionApiOrigin(stack.reportOrigin)) {
-    const hint = `stack.report_origin still points to retired ${stack.reportOrigin}: run \`gray-assistant upgrade --dir <kit>\` first to update your config to ${GRAY_PRODUCTION_API_ORIGIN}, then run \`gray-assistant deliver\` to re-verify your VM and adopt the current Gray entry address`;
+    const hint = `stack.report_origin still points to retired ${stack.reportOrigin}: run \`gray-assistant upgrade --dir <kit>\` first to update your config to ${GRAY_PRODUCTION_API_ORIGIN}, then run \`${agentCli()} deliver\` to re-verify your VM and adopt the current Gray entry address`;
     return { entry: hint, tunnel: hint };
   }
   let entryHost: string | null = null;
@@ -417,11 +418,11 @@ export function adoptedEntryHint(
     reportHost = null;
   }
   if (entryHost !== null && reportHost !== null && entryHost !== reportHost) {
-    const hint = `adopted entry host (${entryHost}) differs from stack.report_origin (${reportHost}); run \`gray-assistant deliver\` to re-verify your VM and adopt the current Gray entry address`;
+    const hint = `adopted entry host (${entryHost}) differs from stack.report_origin (${reportHost}); run \`${agentCli()} deliver\` to re-verify your VM and adopt the current Gray entry address`;
     return { entry: hint, tunnel: hint };
   }
   return {
-    entry: "if Gray moved its entry address, run `gray-assistant deliver` to re-verify your VM and adopt the current Gray entry address",
+    entry: `if Gray moved its entry address, run \`${agentCli()} deliver\` to re-verify your VM and adopt the current Gray entry address`,
     tunnel: null,
   };
 }
@@ -872,7 +873,7 @@ async function checkPendingReleases(doctor: Doctor, options: DoctorOptions, rele
   const each = answer.pending.map((state) => {
     const kind = state.kind === "os_image" ? " --kind os_image" : "";
     const at = new Date(Number(state.effectiveAt) * 1000).toISOString();
-    return `${state.kind === "compose" ? "compose" : "OS image"} ${state.hash} takes effect at ${at} unless you veto it: check it with \`gray-assistant releases check ${state.hash}${kind}${config}\`, let it in now with \`gray-assistant releases approve ${state.hash}${kind}${config}\``;
+    return `${state.kind === "compose" ? "compose" : "OS image"} ${state.hash} takes effect at ${at} unless you veto it: check it with \`${agentCli()} releases check ${state.hash}${kind}${config}\`, let it in now with \`${agentCli()} releases approve ${state.hash}${kind}${config}\``;
   });
   doctor.add("releases_pending", "warn", `${answer.pending.length === 1 ? "1 release Gray proposed waits" : `${answer.pending.length} releases Gray proposed wait`} for your approval on your contract (block ${answer.block}): ${each.join("; ")}`);
 }
@@ -1202,9 +1203,9 @@ async function readMessages(options: DoctorOptions, config: LoadedRelayConfig, k
   const { readKitMessages, unreadSummary } = await import("./messages.ts");
   const read = await (options.messages ?? ((clock) => readKitMessages({ config, seed: key.seed, nowMs }, clock)))(hostNow);
   const gray = read.grayDateMs === null || read.receivedMs === null ? null : { hostAheadMs: read.receivedMs - read.grayDateMs };
-  if (!read.ok) return { line: { status: "skip", message: `Gray's messages could not be read (${read.reason}); \`gray-assistant messages\` reads them, and the Messages page in Gray's console lists them` }, gray };
+  if (!read.ok) return { line: { status: "skip", message: `Gray's messages could not be read (${read.reason}); \`${agentCli()} messages\` reads them, and the Messages page in Gray's console lists them` }, gray };
   if (read.answer.unread === 0) return { line: { status: "ok", message: "no unread message from Gray" }, gray };
-  return { line: { status: "warn", message: `${unreadSummary(read.answer)}: run \`gray-assistant messages\`, tell the operator what they say, then \`gray-assistant messages --seen\`` }, gray };
+  return { line: { status: "warn", message: `${unreadSummary(read.answer)}: run \`${agentCli()} messages\`, tell the operator what they say, then \`${agentCli()} messages --seen\`` }, gray };
 }
 
 /** The SHA-256 of the SPKI the public name presents from here, through DNS and the rendezvous; rejects when TLS fails. */
@@ -1442,26 +1443,29 @@ async function checkStack(doctor: Doctor, config: LoadedRelayConfig, key: RelayK
   const current = controlView.control.stackCurrentImage ?? stack.currentImage;
   const running = replica === undefined ? undefined : get(replica, "relay_image");
   const runningText = typeof running === "string" ? `the attested VM runs ${running}` : idle !== null ? "deliver attests what the VM runs" : "no attested stack boot in the status file";
-  if (stack.relayImages.includes(current)) {
+  if (isRelayImagePlaceholder(current)) {
+    // Kit 1.14.0 said "ok, boots get <placeholder>" here while stack_placeholders failed: no boot gets that image.
+    doctor.add("stack_image", "fail", "stack.relay_images still holds the init placeholder, so no boot gets an image: set stack.relay_images to your image pinned by digest (<registry>/<repository>@sha256:<64 hex>) and set stack.registry.host");
+  } else if (stack.relayImages.includes(current)) {
     doctor.add("stack_image", "ok", `boots get ${current}; ${runningText}`);
   } else {
     doctor.add("stack_image", "fail", `the current image ${current} is not in stack.relay_images: the token service names it to no boot; add it, or roll out a listed one (gray-assistant stack rollout)`);
   }
   // P0-16 (Step 1): report whether the configured image digest is explicitly confirmed in writable control.json.
   // Anti-bypass: the configured image is printed on its own `stack_image` line above; this line prints ONLY the
-  // placeholder `<digest-from-your-registry-or-ci>` so an autonomous agent cannot blindly copy-paste-approve it.
+  // placeholder `<registry>/<repository>@sha256:<64 hex>` so an autonomous agent cannot blindly copy-paste-approve it.
   const controlPath = controlFileBeside(config.daemon.stateFile);
   if (controlView.source === "malformed") {
     doctor.add(
       "stack_image_confirmed",
       "fail",
-      `control.json (${controlPath}) is malformed, so image confirmations cannot be read; repair or remove it, then run \`${IMAGE_CONFIRM_COMMAND}\` with the digest from your own registry or CI`,
+      `control.json (${controlPath}) is malformed, so image confirmations cannot be read; repair or remove it, then run \`${imageConfirmCommand()}\` with the digest from your own registry or CI`,
     );
   } else if (isRelayImagePlaceholder(current)) {
     doctor.add(
       "stack_image_confirmed",
       "skip",
-      `stack.relay_images still holds the init placeholder; set your image first, then confirm it with \`${IMAGE_CONFIRM_COMMAND}\` (obtain the digest from your own registry or CI)`,
+      `stack.relay_images still holds the init placeholder; set your image first, then confirm it with \`${imageConfirmCommand()}\` (obtain the digest from your own registry or CI)`,
     );
   } else if (!stack.relayImages.includes(current)) {
     doctor.add("stack_image_confirmed", "skip", "current image is not listed in stack.relay_images (see stack_image above)");
@@ -1473,7 +1477,7 @@ async function checkStack(doctor: Doctor, config: LoadedRelayConfig, key: RelayK
     doctor.add(
       "stack_image_confirmed",
       "warn",
-      `configured image (registry ${stack.registry.host}) is not confirmed in ${controlPath} yet; obtain the expected digest from your own registry or CI, compare it with the stack_image line above, and run \`${IMAGE_CONFIRM_COMMAND}\` (a future release will refuse unconfirmed deliveries)`,
+      `configured image (registry ${stack.registry.host}) is not confirmed in ${controlPath} yet; obtain the expected digest from your own registry or CI, compare it with the stack_image line above, and run \`${imageConfirmCommand()}\` (a future release will refuse unconfirmed deliveries)`,
     );
   }
   // What the running agent sealed to the stack app, by the ids the panel must list (its status file).

@@ -90,6 +90,7 @@ import {
   UiSessions,
   type UiSession,
 } from "./session.ts";
+import { agentCli } from "../agent-cli.ts";
 
 /** The page's port on 127.0.0.1 when neither `--port` nor `ui.listen.port` names one. */
 export const DEFAULT_UI_PORT = 7470;
@@ -1119,11 +1120,11 @@ export async function startRelayUi(options: RelayUiOptions): Promise<RunningRela
     port: actualPort,
     config,
     mintLink: () => {
-      if (mode !== "loopback") throw new RelayKitError("usage", "the page on ui.origin is signed in to with a passkey: `gray-assistant ui enroll` makes the link that adds one");
+      if (mode !== "loopback") throw new RelayKitError("usage", `the page on ui.origin is signed in to with a passkey: \`${agentCli()} ui enroll\` makes the link that adds one`);
       return handler.mintLink(base);
     },
     mintEnrollLink: () => {
-      if (origin === null) throw new RelayKitError("usage", "a passkey is for the page on ui.origin; this page runs on 127.0.0.1 and is signed in to with `gray-assistant ui link`");
+      if (origin === null) throw new RelayKitError("usage", `a passkey is for the page on ui.origin; this page runs on 127.0.0.1 and is signed in to with \`${agentCli()} ui link\``);
       return mintUiEnrollLink(config.daemon.stateFile, origin, options.io.now(), random);
     },
     async stop() {

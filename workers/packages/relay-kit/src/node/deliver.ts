@@ -82,6 +82,7 @@ import type { ReadAccounts, SkippedAccount } from "./deliver-accounts.ts";
 import { readControlView, setStackImageState, setStackInstanceState } from "./control.ts";
 import { signedStackRestartRequest, stackRestartRequest, STACK_RESTART_REQUEST_PATH, type StackPost } from "./stack.ts";
 import { isStackImageConfirmed, STACK_IMAGE_NOT_CONFIRMED, unconfirmedConfiguredImageGuidance } from "./stack-images.ts";
+import { agentCli } from "./agent-cli.ts";
 
 export type DeliverAction = "deliver" | "accounts" | "registry" | "rollout" | "rollback" | "restart";
 
@@ -102,7 +103,7 @@ export const DELIVER_WAIT_DEFAULT_MS = 15 * 60_000;
 const DELIVER_WAIT_POLL_MS = 10_000;
 /** What `missing_credential` asks for, beside the account it names: a secret, or the type that has none. */
 /** What `unknown_proxy` asks for, beside the account it leaves out. */
-const UNKNOWN_PROXY_HINT = "its `proxy` names an id accounts.json's `proxies` list lacks: `gray-assistant proxies` lists them, `gray-assistant accounts proxy` gives the account another";
+const UNKNOWN_PROXY_HINT = `its \`proxy\` names an id accounts.json's \`proxies\` list lacks: \`${agentCli()} proxies\` lists them, \`${agentCli()} accounts proxy\` gives the account another`;
 
 const MISSING_CREDENTIAL_HINT =
   'the source gave no secret for it: give it one there, or list an account that signs in inside the VM with "credential": {"type": "sign_in"}';
@@ -288,7 +289,7 @@ export function phase2Candidate(answer: unknown, relayId: string, chain: ChainCo
   if (!parsed.success) throw new RelayKitError("usage", "Gray's answer names no lane instance this gray-assistant reads; upgrade gray-assistant, or tell Gray");
   const named = parsed.data;
   if (named.app_id === null || named.lane_origin === null || named.kms_ca_pubkey === null || !LIVE_DEPLOYMENTS.has(named.deployment)) {
-    throw new RelayKitError("usage", `Gray names no running VM for this deployment yet (deployment ${named.deployment}): apply relay-stack.json again (the apply queues the Deploy), wait until the VM waits for your delivery, then run \`gray-assistant deliver\` again`);
+    throw new RelayKitError("usage", `Gray names no running VM for this deployment yet (deployment ${named.deployment}): apply relay-stack.json again (the apply queues the Deploy), wait until the VM waits for your delivery, then run \`${agentCli()} deliver\` again`);
   }
   if (!isLaneBinding({ appId: named.app_id, kmsCaPubkey: named.kms_ca_pubkey })) throw new RelayKitError("usage", "Gray's answer names a lane instance that is not an app id and a KMS key");
   let laneOrigin: string;
@@ -473,14 +474,14 @@ function vmRefusal(status: number, code: string | null, what: "boot box" | "acco
     case "boot_box_replay":
       return "the VM took a later delivery in this boot (boot_box_replay): this machine's clock is behind; set it right and run the command again";
     case "relay_empty_slot":
-      return "the VM waits for its boot box first (relay_empty_slot): run `gray-assistant deliver`";
+      return `the VM waits for its boot box first (relay_empty_slot): run \`${agentCli()} deliver\``;
     case "boot_box_unavailable":
     case "boot_box_write_failed":
     case "vault_unavailable":
     case "vault_write_failed":
       return `the VM could not keep the ${what} now (${code}); run the command again in a minute`;
     case "vault_not_serving":
-      return `the VM that answered is not the serving one (vault_not_serving): Gray is still finishing a Deploy or rollout (a second VM takes over, the first drains), and nothing was kept. Nothing is wrong with the ${what}: run the command again in a few minutes; \`gray-assistant doctor\` shows the VM once it serves`;
+      return `the VM that answered is not the serving one (vault_not_serving): Gray is still finishing a Deploy or rollout (a second VM takes over, the first drains), and nothing was kept. Nothing is wrong with the ${what}: run the command again in a few minutes; \`${agentCli()} doctor\` shows the VM once it serves`;
     case "boot_box_unsupported":
       return "the VM keeps no boot box (boot_box_unsupported): its Gray release is older than this delivery. Delete the VM and Deploy again (relay-stack.md section 6); if the new VM answers the same, report this line to Gray";
     default:
@@ -523,7 +524,7 @@ export async function deliverCommand(options: DeliverOptions): Promise<number> {
     const state = `the VM that answered is not the serving one (409 ${NOT_SERVING}): Gray is still finishing a Deploy or rollout (a second VM takes over and the first drains), and the VM kept nothing of the ${outcome.what}`;
     if (!options.wait) return refused(`${state}. Nothing is wrong with the ${outcome.what}: run the command again in a few minutes (without --no-wait it waits by itself)`);
     if (waitedMs >= timeoutMs) {
-      return refused(`${state}. Waited ${Math.round(waitedMs / 1000)} s (${attempt} tries) and it still does not serve: run the command again in 10 minutes; if it is refused then too, your VM page in Gray's console shows where the Deploy stands, and \`gray-assistant messages\` what Gray says about it`);
+      return refused(`${state}. Waited ${Math.round(waitedMs / 1000)} s (${attempt} tries) and it still does not serve: run the command again in 10 minutes; if it is refused then too, your VM page in Gray's console shows where the Deploy stands, and \`${agentCli()} messages\` what Gray says about it`);
     }
     if (attempt === 1) say(`${state}. This passes by itself, usually within a few minutes: trying again every ${DELIVER_WAIT_POLL_MS / 1000} s, for up to ${Math.round(timeoutMs / 1000)} s`);
     else say(`still not the serving VM after ${Math.round(waitedMs / 1000)} s; trying again`);
@@ -537,7 +538,7 @@ async function deliverOnce(options: DeliverOptions, attempt: number): Promise<De
   const name = COMMAND_NAMES[action];
   const relayId = config.daemon.relayId;
   const stack = config.daemon.stack;
-  if (stack === null) throw new RelayKitError("usage", `the config has no \`stack\` section: \`gray-assistant ${name}\` is for a deployment's VM`);
+  if (stack === null) throw new RelayKitError("usage", `the config has no \`stack\` section: \`${agentCli()} ${name}\` is for a deployment's VM`);
   if (!RELAY_ID.test(relayId)) throw new RelayKitError("usage", "relay_id is not an id a designation names");
   const refuse = (code: string, message: string, extra: JsonObject = {}): number => {
     io.stderr(`gray-assistant ${name}: ${message}\n`);
@@ -562,7 +563,7 @@ async function deliverOnce(options: DeliverOptions, attempt: number): Promise<De
   const agentAnswerOnce = (): Promise<unknown> => (agentAnswer ??= cliAgentAnswer(config, seed, nextIssuedMs(), null, postStatus));
   if (vm === null) {
     // A state, not a misuse: a refusal with a code, which `login --vendor` reads to make the first delivery itself.
-    if (action !== "deliver") return refuse(VM_NOT_ADOPTED, "no stack VM adopted yet: `gray-assistant deliver` adopts the VM Gray deployed once its quote proves it");
+    if (action !== "deliver") return refuse(VM_NOT_ADOPTED, `no stack VM adopted yet: \`${agentCli()} deliver\` adopts the VM Gray deployed once its quote proves it`);
     candidate = phase2Candidate(await (options.stackInstance ?? (async () => get((await agentAnswerOnce()) as Json, "instance")))(), relayId, options.chain);
     vm = { origin: candidate.laneOrigin, instance: { appId: candidate.appId, kmsCaPubkey: candidate.kmsCaPubkey } };
     io.stdout(`gray-assistant ${name}: Gray names app ${candidate.appId} at ${candidate.laneOrigin}; it is adopted once its quote proves it\n`);
@@ -585,7 +586,7 @@ async function deliverOnce(options: DeliverOptions, attempt: number): Promise<De
       if (error instanceof DaemonTransportError && REDISCOVERABLE_TRANSPORT_CODES.has(error.code)) {
         return { ok: false, stage: "transport", code: error.code };
       }
-      return { refused: refuse("attest_transport_io", "the stack VM could not be attested; `gray-assistant doctor` checks the path to it") };
+      return { refused: refuse("attest_transport_io", `the stack VM could not be attested; \`${agentCli()} doctor\` checks the path to it`) };
     }
   };
   const firstAttest = await tryAttest(vm);
@@ -605,7 +606,7 @@ async function deliverOnce(options: DeliverOptions, attempt: number): Promise<De
     } catch (error) {
       if (error instanceof RelayKitError && error.code === "io") {
         const upgradeHint = isRetiredProductionApiOrigin(stack.reportOrigin)
-          ? `; stack.report_origin still points to retired ${stack.reportOrigin}: run \`gray-assistant upgrade --dir <kit>\` first to update your config to ${GRAY_PRODUCTION_API_ORIGIN}, then run \`gray-assistant deliver\``
+          ? `; stack.report_origin still points to retired ${stack.reportOrigin}: run \`gray-assistant upgrade --dir <kit>\` first to update your config to ${GRAY_PRODUCTION_API_ORIGIN}, then run \`${agentCli()} deliver\``
           : "";
         io.stderr(
           `gray-assistant ${name}: ${adoptedOrigin} could not be reached (${attested.code}), and Gray could not be asked for a current entry address (${error.detail ?? error.code})${upgradeHint}\n`,
@@ -695,12 +696,12 @@ async function deliverOnce(options: DeliverOptions, attempt: number): Promise<De
       sendAccounts = true;
       break;
     case "accounts":
-      if (boot.running === null) return refuse(EMPTY_SLOT, "the VM waits for its first delivery: run `gray-assistant deliver`");
+      if (boot.running === null) return refuse(EMPTY_SLOT, `the VM waits for its first delivery: run \`${agentCli()} deliver\``);
       target = null;
       sendAccounts = true;
       break;
     case "registry":
-      if (boot.running === null) return refuse(EMPTY_SLOT, "the VM waits for its first delivery: run `gray-assistant deliver`, which seals the login too");
+      if (boot.running === null) return refuse(EMPTY_SLOT, `the VM waits for its first delivery: run \`${agentCli()} deliver\`, which seals the login too`);
       target = boot.running;
       sendAccounts = false;
       break;
@@ -728,7 +729,7 @@ async function deliverOnce(options: DeliverOptions, attempt: number): Promise<De
     const rolloutImage = stack.relayImages.includes(configured) ? configured : stack.currentImage;
     return refuse(
       "running_image_not_allowed",
-      `the VM runs ${boot.running}, which is not one of stack.relay_images: no accounts go to a revoked image; configured allowed image is ${rolloutImage}. Recover in two steps: 1) run \`gray-assistant stack rollout ${rolloutImage}\` first, then 2) run \`gray-assistant deliver\`; nothing was sent to the VM`,
+      `the VM runs ${boot.running}, which is not one of stack.relay_images: no accounts go to a revoked image; configured allowed image is ${rolloutImage}. Recover in two steps: 1) run \`${agentCli()} stack rollout ${rolloutImage}\` first, then 2) run \`${agentCli()} deliver\`; nothing was sent to the VM`,
       { running_image: boot.running, configured_image: rolloutImage },
     );
   }
@@ -847,7 +848,7 @@ async function deliverOnce(options: DeliverOptions, attempt: number): Promise<De
       // workspace); a push to a VM that serves would replace the accounts it has with none.
       return refuse(
         "no_account_sealed",
-        `none of the source's ${accounts.listed} account(s) can be sealed (each is named above), so nothing was sent to the VM${boot.running === null ? "" : " and the VM keeps the accounts it has"}: put each right in the source as its line above says (\`gray-assistant doctor\` checks the source), then run the command again`,
+        `none of the source's ${accounts.listed} account(s) can be sealed (each is named above), so nothing was sent to the VM${boot.running === null ? "" : " and the VM keeps the accounts it has"}: put each right in the source as its line above says (\`${agentCli()} doctor\` checks the source), then run the command again`,
         { accounts_listed: BigInt(accounts.listed), left_out: accounts.skipped.map((skipped) => ({ vendor: skipped.vendor, account: skipped.panelId, reason: skipped.reason })) },
       );
     }
@@ -1016,7 +1017,7 @@ async function deliverOnce(options: DeliverOptions, attempt: number): Promise<De
     }
     if (io.now() >= deadline) {
       const last = lastReportWords(again);
-      return refuse("not_attested", `timed out after ${Math.round(timeoutMs / 1000)} s: the VM does not attest ${box.designation.image} yet; \`gray-assistant doctor\` and the panel show where it stands (the boot box is on the VM: nothing needs sending again)${last.text}`, {
+      return refuse("not_attested", `timed out after ${Math.round(timeoutMs / 1000)} s: the VM does not attest ${box.designation.image} yet; \`${agentCli()} doctor\` and the panel show where it stands (the boot box is on the VM: nothing needs sending again)${last.text}`, {
         request_id: request.request_id,
         ...last.json,
       });
@@ -1109,7 +1110,7 @@ async function phase2Restart(
   io.stdout(`gray-assistant ${name}: restart request ${request.request_id} recorded by Gray; the VM restarts (${RESTART_WORDS.restart})\n`);
   if (!options.wait) return done({ restart: "requested", request_id: request.request_id, waited: false });
   if (before === null) {
-    io.stdout(`gray-assistant ${name}: the boot before the restart did not attest, so the new one cannot be told from it; \`gray-assistant doctor\` and the panel show where it stands\n`);
+    io.stdout(`gray-assistant ${name}: the boot before the restart did not attest, so the new one cannot be told from it; \`${agentCli()} doctor\` and the panel show where it stands\n`);
     return done({ restart: "requested", request_id: request.request_id, waited: false });
   }
 
@@ -1121,10 +1122,10 @@ async function phase2Restart(
     if (again !== null && again.ok && attestationMismatch(again, vm.origin, relayId) === null && bootKeys(again) !== before.keys) {
       const now = phase2Boot(again.stackBoot, relayId, relayKeyHex);
       if (now.ok && now.running === null && before.running !== null) {
-        return refuse(EMPTY_SLOT, "the VM restarted into the empty slot (it kept no boot box): run `gray-assistant deliver`", { request_id: request.request_id });
+        return refuse(EMPTY_SLOT, `the VM restarted into the empty slot (it kept no boot box): run \`${agentCli()} deliver\``, { request_id: request.request_id });
       }
       if (now.ok && now.running === null) {
-        io.stdout(`gray-assistant ${name}: the new boot attests the empty slot, as the one before; it waits for its first delivery (\`gray-assistant deliver\`)\n`);
+        io.stdout(`gray-assistant ${name}: the new boot attests the empty slot, as the one before; it waits for its first delivery (\`${agentCli()} deliver\`)\n`);
         return done({ restart: "requested", request_id: request.request_id, waited: true, image: null, seq: null });
       }
       if (now.ok && now.seq >= before.seq) {
@@ -1134,7 +1135,7 @@ async function phase2Restart(
     }
     if (io.now() >= deadline) {
       const last = lastReportWords(again);
-      return refuse("not_attested", `timed out after ${Math.round(timeoutMs / 1000)} s: no new boot of the VM attests yet; \`gray-assistant doctor\` and the panel show where it stands${last.text}`, { request_id: request.request_id, ...last.json });
+      return refuse("not_attested", `timed out after ${Math.round(timeoutMs / 1000)} s: no new boot of the VM attests yet; \`${agentCli()} doctor\` and the panel show where it stands${last.text}`, { request_id: request.request_id, ...last.json });
     }
   }
 }

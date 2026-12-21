@@ -41,6 +41,7 @@ import type { LoadedRelayConfig } from "./config-file.ts";
 import { tunnelOriginOf } from "../lane-origin.ts";
 import { attestStackBoot, debugStackVm, type DebugAttest } from "./debug.ts";
 import { createTunnelTicketProvider } from "./tunnel-ticket.ts";
+import { agentCli } from "./agent-cli.ts";
 
 /** How often the session is polled (the design's 2 s; the VM voids a session 30 s after the last poll). */
 export const LOGIN_POLL_MS = 2_000;
@@ -293,7 +294,7 @@ export async function loginVm(options: LoginVmOptions): Promise<number> {
   const { config, io, accountId } = options;
   const relayId = config.daemon.relayId;
   checkLoginAccountId(accountId);
-  const vm = debugStackVm(config, "`gray-assistant login <account>` signs an account in inside your deployment's VM");
+  const vm = debugStackVm(config, `\`${agentCli()} login <account>\` signs an account in inside your deployment's VM`);
   const pollMs = options.pollMs ?? LOGIN_POLL_MS;
   const listen = options.listen ?? nodeListen;
   const emit = (event: LoginVmEvent): void => options.onEvent?.(event);
@@ -381,7 +382,7 @@ export async function loginVm(options: LoginVmOptions): Promise<number> {
     if (cancelled) return cancelledBeforeSession();
     const signed = await loginStartValue({ relayId, accountId, signingKey: options.seed, issuedAt: Math.floor(io.now() / 1000), nonce: io.random(16) });
     const answer = await call(RELAY_LOGIN_PATH, { method: "POST", body: signed });
-    if ("transport" in answer) return fail(`transport_${answer.transport}`, `The request did not reach the VM through Gray's entry (${answer.transport}); \`gray-assistant doctor\` checks the path.`);
+    if ("transport" in answer) return fail(`transport_${answer.transport}`, `The request did not reach the VM through Gray's entry (${answer.transport}); \`${agentCli()} doctor\` checks the path.`);
     if (answer.status === 200) {
       started = answer;
       break;

@@ -31,6 +31,7 @@ import {
 import { parsePlain, toJsonString } from "@gray/json";
 import { readCappedText } from "@gray/json/read-capped";
 import type { LoadedRelayConfig } from "./config-file.ts";
+import { agentCli } from "./agent-cli.ts";
 
 /** How long a command's closing note waits for Gray: it must never hold a finished command up. */
 export const MESSAGES_NOTE_TIMEOUT_MS = 5_000;
@@ -199,7 +200,7 @@ export async function unreadMessagesNote(options: MessagesRequestOptions): Promi
   try {
     const read = await readKitMessages({ ...options, timeoutMs: options.timeoutMs ?? MESSAGES_NOTE_TIMEOUT_MS });
     if (!read.ok || read.answer.unread === 0) return null;
-    return `note: ${unreadSummary(read.answer)}: run \`gray-assistant messages\` and tell the operator`;
+    return `note: ${unreadSummary(read.answer)}: run \`${agentCli()} messages\` and tell the operator`;
   } catch {
     return null;
   }

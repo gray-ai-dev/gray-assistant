@@ -51,7 +51,7 @@
  *     gray-assistant releases accept <id> [--config <gray-assistant.jsonc>] [--no-wait] [--timeout <s>]
  *     gray-assistant releases reject|unreject <hash> [--config <gray-assistant.jsonc>]
  *     gray-assistant stack rollout <image> | rollback | restart [--config <gray-assistant.jsonc>] [--no-wait] [--timeout <s>]
- *     gray-assistant stack images [list | confirm <digest-from-your-registry-or-ci>] [--config <gray-assistant.jsonc>]
+ *     gray-assistant stack images [list | confirm <registry>/<repository>@sha256:<64 hex>] [--config <gray-assistant.jsonc>]
  *     gray-assistant stack status [--config <gray-assistant.jsonc>]
  *     gray-assistant debug get <request id> [--out <file>] [--config <gray-assistant.jsonc>]
  *     gray-assistant login <account> [--vendor <anthropic|chatgpt_codex> [--proxy <url|id>]] [--config <gray-assistant.jsonc>]
@@ -122,6 +122,7 @@ import { loadVerifiedReports } from "./reports.ts";
 import { buildKeyFromText } from "./scheduler-load.ts";
 import { startReferenceScheduler } from "./scheduler-server.ts";
 import { uploadToLane } from "./upload.ts";
+import { agentCli } from "./agent-cli.ts";
 
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
 /**
@@ -291,7 +292,7 @@ function usage(): string {
     "       gray-assistant upload <lane origin> <file> [--report <verified-report.json>] [--reports <list.json>]",
     "                                  [--accept-unpinned] [--ca <pem>] [--max-report-age <seconds>]",
     "       gray-assistant scheduler --config <scheduler.json>",
-    "       gray-assistant init --pair <code> --gray <api origin> --dir <dir> [--key <relay-key.json>] [--force]   (the code from the Integration page)",
+    "       gray-assistant init --pair <code> --gray <api origin> --dir <dir> [--key <relay-key.json>] [--force]   (the code from Settings › General › Pairing in the console)",
     "                        [--release-delay <hours>]   (how long a Gray release waits for your veto, 0 to 168, default 24)",
     "                        [--registry-user <user> [--registry-expires-at <YYYY-MM-DDTHH:MM:SSZ>]] [--image <image@sha256:...>]   (the pull token's user, and its expiry when it has one; the image compose.yaml runs)",
     "                        [--relay-image <registry/repo@sha256:...>]   (your relay image digest from your own registry or CI; only written to gray-assistant.jsonc when it matches Gray's pairing answer)",
@@ -350,7 +351,7 @@ function usage(): string {
     "       gray-assistant stack rollback|restart [--config <config>] [--no-wait] [--timeout <seconds>]",
     "                                    (rollout and rollback seal a new designation, then restart the VM;",
     "                                     restart waits for the new boot's own attestation)",
-    "       gray-assistant stack images [list | confirm <digest-from-your-registry-or-ci>] [--config <config>]",
+    "       gray-assistant stack images [list | confirm <registry>/<repository>@sha256:<64 hex>] [--config <config>]",
     "                                    (list configured stack images and confirmation state, or confirm a digest obtained from your own registry or CI in writable control.json)",
     "       gray-assistant stack status [--config <config>]",
     "       gray-assistant debug get <request id> [--out <file>] [--config <config>]   (a request's record the customer authorized; the VM holds it 24 h)",
@@ -1171,7 +1172,7 @@ async function scheduler(args: ParsedArgs, io: CliIo): Promise<number> {
 // ---------------------------------------------------------------------------------------------
 
 async function initCommand(args: ParsedArgs, io: CliIo): Promise<number> {
-  if (!args.flags.has("pair")) throw new RelayKitError("usage", "init needs --pair <code> --gray <api origin> --dir <dir> (the code from the Integration page)");
+  if (!args.flags.has("pair")) throw new RelayKitError("usage", "init needs --pair <code> --gray <api origin> --dir <dir> (the code from Settings › General › Pairing in the console)");
   return initPairCommand(args, io);
 }
 
@@ -1220,7 +1221,7 @@ async function initPairCommand(args: ParsedArgs, io: CliIo): Promise<number> {
   const shown = (path: string): string => (hostDir === null ? path : path === result.directory ? hostDir : path.startsWith(`${result.directory}/`) ? join(hostDir, path.slice(result.directory.length + 1)) : path);
   io.stdout(`gray-assistant init: paired deployment ${result.relayId} with Gray; wrote the kit in ${shown(result.directory)}\n`);
   io.stdout(`relay_id ${result.relayId}\n`);
-  io.stdout(`fingerprint ${result.fingerprint} (compare it with the one on the Integration page)\n`);
+  io.stdout(`fingerprint ${result.fingerprint} (compare it with the one under Settings › General › Pairing in the console)\n`);
   for (const file of result.files) io.stdout(`wrote ${shown(file)} (mode ${file === result.composePath ? "0644" : "0600"})\n`);
   io.stdout(
     `guardian ${result.guardian.address} (${result.guardian.generated ? "new key" : "the kit's key"} in ${shown(result.guardian.keyPath)}: back it up with relay-key.json; it approves, vetoes and pauses your contract)\n`,
@@ -1260,10 +1261,10 @@ async function initPairCommand(args: ParsedArgs, io: CliIo): Promise<number> {
   if (result.placeholders.includes("stack.registry.host")) left.push("set stack.registry.host to your image registry host");
   if (!result.image) {
     left.push(
-      "set stack.relay_images to your image, pinned by digest (<registry>/<repository>@sha256:<64 hex>), then confirm it with `gray-assistant stack images confirm <digest-from-your-registry-or-ci>` (obtain the digest from your own registry or CI)",
+      `set stack.relay_images to your image, pinned by digest (<registry>/<repository>@sha256:<64 hex>), then confirm it with \`docker compose run --rm --no-deps agent stack images confirm <registry>/<repository>@sha256:<64 hex>\` (obtain the digest from your own registry or CI)`,
     );
   } else {
-    left.push("confirm your image digest in writable control.json: docker compose run --rm --no-deps agent stack images confirm <digest-from-your-registry-or-ci> (obtain the digest from your own registry or CI)");
+    left.push(`confirm your image digest in writable control.json: docker compose run --rm --no-deps agent stack images confirm <registry>/<repository>@sha256:<64 hex> (obtain the digest from your own registry or CI)`);
   }
   left.forEach((line, index) => io.stdout(`${index === 0 ? "next: " : "      "}${line}\n`));
   // What the kit took from Gray with no value of its own to hold it to (a test chain, RPC endpoints it does not know).
@@ -1354,10 +1355,10 @@ function nthOf(detail: string | null, what: string): string {
 function accountsFileRefusal(code: string, field: string | null, detail: string | null): string {
   if (code === "source_not_file") return "your accounts come from your own software (source.kind \"http\"): the proxy list and these commands are for accounts.json (source.kind \"file\"); there, each account's proxy is the one your software lists for it";
   if (code === "source_read_only") return "accounts.json cannot be written where the source reads it (its folder is not writable by gray-assistant)";
-  if (code === "source_unreadable") return "accounts.json does not read as the source reads it; put it right first (`gray-assistant doctor` names the member)";
-  if (code === "proxy_not_found") return "accounts.json's list has no proxy of that id (`gray-assistant proxies` lists them)";
+  if (code === "source_unreadable") return `accounts.json does not read as the source reads it; put it right first (\`${agentCli()} doctor\` names the member)`;
+  if (code === "proxy_not_found") return `accounts.json's list has no proxy of that id (\`${agentCli()} proxies\` lists them)`;
   if (code === "proxy_in_use") return `accounts still name that proxy (${detail ?? "some"}): give them another first (gray-assistant accounts proxy <account>... --proxy <id> | --none)`;
-  if (code === "account_not_found") return `accounts.json lists no account of the id given as ${nthOf(detail, "account")} (\`gray-assistant accounts\` lists them)`;
+  if (code === "account_not_found") return `accounts.json lists no account of the id given as ${nthOf(detail, "account")} (\`${agentCli()} accounts\` lists them)`;
   if (field === "account_ids") return "name at least one account";
   if (field === "proxy" && code === "empty") return "no proxy was given: a URL as the argument, or several on standard input, one a line";
   if (field === "proxy") return `${nthOf(detail, "proxy")} is not a proxy URL: scheme://[user:password@]host:port with socks5, socks5h, http or https (a SOCKS URL names its port, and a password comes with a user name)`;
@@ -1721,7 +1722,7 @@ async function messagesCliCommand(args: ParsedArgs, io: CliIo): Promise<number> 
   const { loadRelayConfigFile } = await import("./config-file.ts");
   const { messagesCommand } = await import("./messages.ts");
   const config = loadRelayConfigFile(configPathOf(args));
-  if (config.daemon.stack === null) throw new RelayKitError("usage", "the config has no `stack` section: `gray-assistant messages` reads Gray's messages for a deployment (stack.report_origin)");
+  if (config.daemon.stack === null) throw new RelayKitError("usage", `the config has no \`stack\` section: \`${agentCli()} messages\` reads Gray's messages for a deployment (stack.report_origin)`);
   const key = await buildKeyFromText(readPrivateFile(config.daemon.keyPath, "deployment key", MAX_KEY_BYTES));
   return messagesCommand({ config, seed: key.seed, nowMs: io.now(), io, seen: args.flags.has("seen"), ...(io.messagesPost === undefined ? {} : { post: io.messagesPost }) });
 }
@@ -1831,12 +1832,12 @@ async function loginCommand(args: ParsedArgs, io: CliIo): Promise<number> {
 /** Why `login --vendor` did not write the account, in words; a refusal names a field and a closed code, never a value. */
 function signInAccountRefusal(code: string, field: string | null, detail: string | null, accountId: string): string {
   if (field === "vendor") return "--vendor is anthropic or chatgpt_codex: the vendors an account signs in for";
-  if (field === "proxy" && code === "unknown") return "--proxy is a URL: socks5://<user>:<password>@<host>:<port>, or the id of a proxy in accounts.json's list; the text given is not a URL, and the list has no proxy of that id (`gray-assistant proxies` lists them)";
+  if (field === "proxy" && code === "unknown") return `--proxy is a URL: socks5://<user>:<password>@<host>:<port>, or the id of a proxy in accounts.json's list; the text given is not a URL, and the list has no proxy of that id (\`${agentCli()} proxies\` lists them)`;
   if (field === "proxy") return "--proxy is a URL: socks5://<user>:<password>@<host>:<port> (socks5, socks5h, http or https; a SOCKS URL names its port, and a password comes with a user name), or the id of a proxy in accounts.json's list";
   if (field === "account_id" && code === "taken") return `accounts.json already lists ${accountId} as another account (another vendor, or one with a key or a token): pick another id for this account`;
   if (field === "account_id") return "the account id is 1 to 128 letters, digits, `.`, `_`, `:` or `-`";
   if (code === "source_read_only") return "accounts.json cannot be written where the source reads it (its folder is not writable by gray-assistant)";
-  if (code === "source_unreadable") return "accounts.json does not read as the source reads it; put it right first (`gray-assistant doctor` names the member)";
+  if (code === "source_unreadable") return `accounts.json does not read as the source reads it; put it right first (\`${agentCli()} doctor\` names the member)`;
   return `accounts.json was not changed (${code}${detail === null ? "" : `: ${detail}`})`;
 }
 
@@ -1953,7 +1954,7 @@ async function uiCommand(args: ParsedArgs, io: CliIo): Promise<number> {
     const { mintUiLink, uiLinksDirectory } = await import("./ui/session.ts");
     const config = loadRelayConfigFile(configPathOf(args));
     if ((config.daemon.ui?.origin ?? null) !== null) {
-      throw new RelayKitError("usage", "this deployment's page is the operators' page on ui.origin, signed in to with a passkey: `gray-assistant ui enroll` makes the link that adds one");
+      throw new RelayKitError("usage", `this deployment's page is the operators' page on ui.origin, signed in to with a passkey: \`${agentCli()} ui enroll\` makes the link that adds one`);
     }
     const port = uiPortFlag(args) ?? config.daemon.ui?.port ?? DEFAULT_UI_PORT;
     const link = mintUiLink(uiLinksDirectory(config.daemon.stateFile), io.now(), io.random);
@@ -2127,7 +2128,7 @@ async function uiPasskeysCommand(args: ParsedArgs, io: CliIo): Promise<number> {
     return 0;
   }
   const passkeys = readPasskeys(path, io.random).passkeys;
-  if (passkeys.length === 0) io.stdout("gray-assistant ui passkeys: no one has a passkey yet; `gray-assistant ui enroll` makes the link that adds one\n");
+  if (passkeys.length === 0) io.stdout(`gray-assistant ui passkeys: no one has a passkey yet; \`${agentCli()} ui enroll\` makes the link that adds one\n`);
   for (const passkey of passkeys) {
     const used = passkey.last_used_at_ms === null ? "never used" : `last used ${new Date(passkey.last_used_at_ms).toISOString()}`;
     io.stdout(`${passkey.id.slice(0, 12)}  ${passkey.label}  (${passkey.rp_id}; added ${new Date(passkey.created_at_ms).toISOString()}; ${used})\n`);
@@ -2176,7 +2177,7 @@ async function stackImagesCommand(args: ParsedArgs, io: CliIo): Promise<number> 
   assertFlags(args, ["config"]);
   const action = args.positionals[2];
   const { loadRelayConfigFile } = await import("./config-file.ts");
-  const { IMAGE_CONFIRM_COMMAND, stackImagesConfirm, stackImagesList } = await import("./stack-images.ts");
+  const { imageConfirmCommand, stackImagesConfirm, stackImagesList } = await import("./stack-images.ts");
   if (action === undefined || action === "list") {
     assertPositionals(args, action === undefined ? 2 : 3);
     return stackImagesList({ config: loadRelayConfigFile(configPathOf(args)), io });
@@ -2185,12 +2186,12 @@ async function stackImagesCommand(args: ParsedArgs, io: CliIo): Promise<number> 
     if (args.positionals.length !== 4) {
       throw new RelayKitError(
         "usage",
-        `stack images confirm takes one pinned image digest obtained from your own registry or CI: ${IMAGE_CONFIRM_COMMAND}`,
+        `stack images confirm takes one pinned image digest obtained from your own registry or CI: ${imageConfirmCommand()}`,
       );
     }
     return stackImagesConfirm({ config: loadRelayConfigFile(configPathOf(args)), image: args.positionals[3] as string, io });
   }
-  throw new RelayKitError("usage", `stack images takes \`list\` or \`confirm <digest-from-your-registry-or-ci>\`: ${IMAGE_CONFIRM_COMMAND}`);
+  throw new RelayKitError("usage", `stack images takes \`list\` or \`confirm <registry>/<repository>@sha256:<64 hex>\`: ${imageConfirmCommand()}`);
 }
 
 /**
@@ -2666,7 +2667,7 @@ async function chainReleasesCommand(args: ParsedArgs, io: CliIo, verb: "list" | 
       // Not a failure: on a chain whose DstackKms publishes no KMS key (a test chain), before the first Deploy and deliver
       // there is no KMS the compose's rules could name. On Base the kit knows it, so this is not said there.
       io.stdout(
-        "gray-assistant releases check: there is no stack VM yet and your chain's DstackKms names no KMS key, so only the release's state on the contract (above) can be compared; its content is checked once `gray-assistant deliver` has adopted the VM Gray deploys\n",
+        `gray-assistant releases check: there is no stack VM yet and your chain's DstackKms names no KMS key, so only the release's state on the contract (above) can be compared; its content is checked once \`${agentCli()} deliver\` has adopted the VM Gray deploys\n`,
       );
       printPlainJson(io, { command: "releases check", contract: context.chain.contract, block: checked.block.toString(), release: chain.releaseStateJson(checked.state), verdict: checked.verdict, content: null, content_unchecked: NO_STACK_VM });
       return 0;
@@ -2676,7 +2677,7 @@ async function chainReleasesCommand(args: ParsedArgs, io: CliIo, verb: "list" | 
     } else {
       for (const line of content.checks) io.stdout(`  ${line.ok ? "ok  " : "FAIL"} ${line.name}: ${line.detail}\n`);
       if (content.ok) io.stdout(`gray-assistant releases check: the ${checked.state.kind === "compose" ? "compose" : "OS image"} passes your checks (Gray's signed list, hashed and checked on this machine)\n`);
-      else io.stderr(`gray-assistant releases check: the ${checked.state.kind === "compose" ? "compose" : "OS image"} does not pass (${content.code}); veto it with \`gray-assistant releases reject ${checked.state.hash}\` before it becomes effective\n`);
+      else io.stderr(`gray-assistant releases check: the ${checked.state.kind === "compose" ? "compose" : "OS image"} does not pass (${content.code}); veto it with \`${agentCli()} releases reject ${checked.state.hash}\` before it becomes effective\n`);
     }
     printPlainJson(io, {
       command: "releases check",

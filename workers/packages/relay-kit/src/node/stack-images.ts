@@ -7,7 +7,7 @@
  * - No interactive y/N prompt, no `--yes` flag, and no `deliver --confirm-image` shortcut.
  * - Whenever guidance mentions an unconfirmed configured image, the configured image is printed on its own line for
  *   human visual comparison, while the copyable confirmation command prints ONLY the placeholder
- *   `<digest-from-your-registry-or-ci>` with a note to obtain the digest from the operator's own registry or CI.
+ *   `IMAGE_CONFIRM_PLACEHOLDER` with a note to obtain the digest from the operator's own registry or CI.
  *   Never pre-fill an unconfirmed config digest into a runnable `stack images confirm` command.
  */
 import { toJsonString } from "@gray/json";
@@ -18,15 +18,22 @@ import { isRelayImagePlaceholder } from "../init.ts";
 import type { LoadedRelayConfig } from "./config-file.ts";
 import { confirmStackImageState, readControlView } from "./control.ts";
 import { controlFileBeside } from "./daemon/control-file.ts";
+import { agentCli } from "./agent-cli.ts";
 
 /** Refusal code when a configured image digest has not been confirmed in writable `control.json`. */
 export const STACK_IMAGE_NOT_CONFIRMED = "stack_image_not_confirmed";
 /** Refusal code when `stack images confirm <digest>` names an image not listed in `stack.relay_images`. */
 export const STACK_IMAGE_NOT_CONFIGURED = "stack_image_not_configured";
 /** Placeholder shown in every runnable `stack images confirm` hint (never pre-filled with an unconfirmed digest). */
-export const IMAGE_CONFIRM_PLACEHOLDER = "<digest-from-your-registry-or-ci>";
-/** Runnable confirmation command template with placeholder only. */
-export const IMAGE_CONFIRM_COMMAND = `gray-assistant stack images confirm ${IMAGE_CONFIRM_PLACEHOLDER}`;
+export const IMAGE_CONFIRM_PLACEHOLDER = "<registry>/<repository>@sha256:<64 hex>";
+/**
+ * Runnable confirmation command template with placeholder only, in the form the operator runs it (`agentCli`). The
+ * placeholder is the image's shape (kit 1.14.0 printed `IMAGE_CONFIRM_PLACEHOLDER`, and people passed a bare
+ * `sha256:` digest, which `confirm` refuses).
+ */
+export function imageConfirmCommand(): string {
+  return `${agentCli()} stack images confirm ${IMAGE_CONFIRM_PLACEHOLDER}`;
+}
 
 export interface StackImagesIo {
   readonly stdout: (line: string) => void;
@@ -42,7 +49,7 @@ export function isStackImageConfirmed(control: DaemonControl, image: string): bo
 /**
  * Anti-bypass guidance for an unconfirmed configured image:
  * - `configuredLine` carries the configured image + registry on its own separate line for human visual comparison.
- * - `confirmLine` carries ONLY the placeholder `<digest-from-your-registry-or-ci>` and instructs the operator to
+ * - `confirmLine` carries ONLY the placeholder `IMAGE_CONFIRM_PLACEHOLDER` and instructs the operator to
  *   obtain the digest from their own registry or CI (never pre-filling the unconfirmed config digest).
  */
 export function unconfirmedConfiguredImageGuidance(
@@ -55,14 +62,14 @@ export function unconfirmedConfiguredImageGuidance(
 } {
   return {
     configuredLine: `configured image: ${configuredImage} (registry ${registryHost})`,
-    confirmLine: `obtain the expected digest from your own registry or CI, compare it with the configured image line above, and run \`${IMAGE_CONFIRM_COMMAND}\``,
-    placeholderCommand: IMAGE_CONFIRM_COMMAND,
+    confirmLine: `obtain the expected digest from your own registry or CI, compare it with the configured image line above, and run \`${imageConfirmCommand()}\``,
+    placeholderCommand: imageConfirmCommand(),
   };
 }
 
 function stackOf(config: LoadedRelayConfig): NonNullable<LoadedRelayConfig["daemon"]["stack"]> {
   const stack = config.daemon.stack;
-  if (stack === null) throw new RelayKitError("usage", "the config has no `stack` section: `gray-assistant stack images` is for a deployment's lane");
+  if (stack === null) throw new RelayKitError("usage", `the config has no \`stack\` section: \`${agentCli()} stack images\` is for a deployment's lane`);
   return stack;
 }
 
@@ -89,7 +96,7 @@ export async function stackImagesList(options: { readonly config: LoadedRelayCon
   }
   if (unconfirmed.length > 0 || !currentConfirmed) {
     io.stderr(
-      `gray-assistant stack images: unconfirmed image(s) present; obtain the expected digest from your own registry or CI, compare it with the configured image line(s) above, and run \`${IMAGE_CONFIRM_COMMAND}\`\n`,
+      `gray-assistant stack images: unconfirmed image(s) present; obtain the expected digest from your own registry or CI, compare it with the configured image line(s) above, and run \`${imageConfirmCommand()}\`\n`,
     );
   }
   io.stdout(
@@ -120,7 +127,7 @@ export async function stackImagesConfirm(options: { readonly config: LoadedRelay
   if (!isStackRelayImage(image) || isRelayImagePlaceholder(image)) {
     throw new RelayKitError(
       "usage",
-      `stack images confirm takes a pinned image reference (<registry>/<repository>@sha256:<64 lower-case hex>) obtained from your own registry or CI: ${IMAGE_CONFIRM_COMMAND}`,
+      `stack images confirm takes a pinned image reference (<registry>/<repository>@sha256:<64 lower-case hex>) obtained from your own registry or CI: ${imageConfirmCommand()}`,
     );
   }
   const controlFile = controlFileBeside(config.daemon.stateFile);

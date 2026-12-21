@@ -18,6 +18,7 @@ import type { ChainContext } from "./chain.ts";
 import { loadRelayConfigFile, parseJsoncText, type LoadedRelayConfig } from "./config-file.ts";
 import { configTrust } from "./release-control.ts";
 import { readFileText } from "./files.ts";
+import { agentCli } from "./agent-cli.ts";
 
 const MAX_CONFIG_BYTES = 1024 * 1024;
 
@@ -100,7 +101,7 @@ export function releasePrerequisiteChecks(
       ok,
       detail: ok
         ? `stack.image_standard ${have.imageStandard} meets required >= ${entry.min_standard}`
-        : `this release requires relay image standard >= ${entry.min_standard} (config stack.image_standard is ${have.imageStandard ?? "not set"}); update your container, pass conformance, set stack.image_standard, and run \`gray-assistant stack rollout <image> --standard ${entry.min_standard}\` first`,
+        : `this release requires relay image standard >= ${entry.min_standard} (config stack.image_standard is ${have.imageStandard ?? "not set"}); update your container, pass conformance, set stack.image_standard, and run \`${agentCli()} stack rollout <image> --standard ${entry.min_standard}\` first`,
     });
   }
   return checks;

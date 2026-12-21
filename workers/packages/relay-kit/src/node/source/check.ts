@@ -30,6 +30,7 @@ import type { SourceFileConfig, SourceHttpConfig } from "./config-types.ts";
 import { parseAccountsSourceText } from "./file.ts";
 import { fetchJson, fetchText } from "./http-client.ts";
 import { httpSourceRoutes, parseHttpAccounts, parseHttpCredential, readHttpSourceToken, type HttpAdapterDeps, type ParsedHttpAccounts } from "./http.ts";
+import { agentCli } from "../agent-cli.ts";
 
 export type SourceCheckStatus = "ok" | "warn" | "fail" | "skip";
 
@@ -227,7 +228,7 @@ export function checkFileSource(config: SourceFileConfig, deps: { readonly readA
       lines.push({
         id: `proxy:${account.sourceId}`,
         status: "fail",
-        message: `${account.sourceId} names a proxy the file's \`proxies\` list lacks (unknown_proxy), so it is left out of every push: \`gray-assistant proxies\` lists the ids, \`gray-assistant accounts proxy ${account.sourceId} --proxy <id>\` (or --none) gives it one`,
+        message: `${account.sourceId} names a proxy the file's \`proxies\` list lacks (unknown_proxy), so it is left out of every push: \`${agentCli()} proxies\` lists the ids, \`${agentCli()} accounts proxy ${account.sourceId} --proxy <id>\` (or --none) gives it one`,
       });
       continue;
     }

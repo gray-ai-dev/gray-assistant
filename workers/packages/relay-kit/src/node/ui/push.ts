@@ -7,6 +7,7 @@
  * whole account file, so the one that starts after the last change carries every change before it.
  */
 import { isObject, parseStrict, type Json } from "@gray/json";
+import { agentCli } from "../agent-cli.ts";
 
 export type UiPushState = "idle" | "running" | "ok" | "refused" | "failed";
 
@@ -69,7 +70,7 @@ export function pushViewOf(result: UiPushResult, atMs: number): UiPushView {
   if (value !== null && value["ok"] === false && typeof value["code"] === "string") {
     return { state: "refused", at_ms: atMs, code: value["code"], ...(message === undefined ? {} : { message }) };
   }
-  return { state: "failed", at_ms: atMs, message: message ?? "The push did not finish. `gray-assistant doctor` checks the path to the VM." };
+  return { state: "failed", at_ms: atMs, message: message ?? `The push did not finish. \`${agentCli()} doctor\` checks the path to the VM.` };
 }
 
 export class UiPush {

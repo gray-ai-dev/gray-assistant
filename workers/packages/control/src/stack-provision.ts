@@ -670,7 +670,7 @@ const phase1ReleaseWords = (title: string, approve: string, waits: boolean): Tok
   title,
   fix:
     "Your deployment was paired before release contracts (phase 1), and the current gray-assistant keeps no list of accepted releases: a deployment decides Gray's releases on its contract now. " +
-    `Pair gray-assistant again with the current kit and a new code from the Integration page; the pairing makes the contract and approves the release and OS image it pairs on. Then Deploy. Later ones take effect when your guardian approves them (${approve}, in gray-assistant's kit directory) or when your release delay passes.`,
+    `Pair gray-assistant again with the current kit and a new code in Settings, under Pairing; the pairing makes the contract and approves the release and OS image it pairs on. Then Deploy. Later ones take effect when your guardian approves them (${approve}, in gray-assistant's kit directory) or when your release delay passes.`,
   side: "relay",
   command: null,
   waits,
@@ -850,7 +850,7 @@ export function kitOutdatedWords(needed: string | null, published: PublishedKitR
     title,
     fix:
       `This release's VM has no public address; only gray-assistant ${needed} or later reaches it, through Gray's entry. Upgrade to the kit Gray publishes, ${published.version}: ` +
-      `on your gray-assistant host, in its kit directory, run ${kitUpgradeCommand(published.image)}, then pair again with a new pairing code from the Integration page ` +
+      `on your gray-assistant host, in its kit directory, run ${kitUpgradeCommand(published.image)}, then pair again with a new pairing code in Settings, under Pairing ` +
       `(the signed kit: ${published.url}; the operator guide, section 10 "Limits and updates"). The pairing records the new kit; then Deploy.`,
     side: "relay",
   };
@@ -911,6 +911,12 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
     fix: "Add credits to the workspace and deploy again.",
     side: "relay",
   },
+  // No paid period runs: one charged and waiting for a VM that serves, or one a Delete or a refund ended. Deploy starts it.
+  billing_inactive: {
+    title: "Your prepaid VM has no paid period running.",
+    fix: "Deploy again to start a paid period. If this period was already paid, Deploy does not charge it again.",
+    side: "relay",
+  },
   // A relay has one VM: Deploy makes it, Restart and Delete act on it.
   vm_exists: { title: "Your VM is already running.", fix: "Restart it, or Delete it first to deploy anew.", side: "relay" },
   no_profile: { title: "Gray has no release published for confidential VMs yet.", fix: "Gray's operators publish one; nothing to do on your side.", side: "gray" },
@@ -920,13 +926,13 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
   // relay-kit run.ts, has not run since kit 1.4.6, and `releases accept` left the CLI in 1.6.10). So the fix is the pairing.
   release_not_accepted: {
     title: "You have not accepted the Gray release the VM would run.",
-    fix: "Your deployment accepts Gray's releases on its release contract, and it has none: it was paired before contracts (phase 1). Pair gray-assistant again with the current kit and a new code from the Integration page; the pairing makes the contract and approves the release it pairs on. Then Deploy.",
+    fix: "Your deployment accepts Gray's releases on its release contract, and it has none: it was paired before contracts (phase 1). Pair gray-assistant again with the current kit and a new code in Settings, under Pairing; the pairing makes the contract and approves the release it pairs on. Then Deploy.",
     side: "relay",
   },
   // The same relay before any agent status listed its acceptances: no kit sends that list now, so it never comes.
   release_unreported: {
     title: "Gray has no list of the Gray releases your deployment accepts.",
-    fix: "It was paired before release contracts (phase 1), and the current gray-assistant sends no such list: a deployment accepts Gray's releases on its contract now. Pair gray-assistant again with the current kit and a new code from the Integration page; the pairing makes the contract and approves the release it pairs on. Then Deploy.",
+    fix: "It was paired before release contracts (phase 1), and the current gray-assistant sends no such list: a deployment accepts Gray's releases on its contract now. Pair gray-assistant again with the current kit and a new code in Settings, under Pairing; the pairing makes the contract and approves the release it pairs on. Then Deploy.",
     side: "relay",
   },
   relay_incomplete: { title: "Your deployment record is missing what the VM needs.", fix: "Pair gray-assistant with this deployment and fill in its image and registry under Settings.", side: "relay" },
@@ -941,7 +947,14 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
   // LANE_STACK_PHASE2_MIN_KIT: the kit the relay paired with (or reports) cannot finish a phase-2 delivery.
   phase2_kit_outdated: {
     title: "Your gray-assistant is too old for phase 2.",
-    fix: "It cannot finish delivering your accounts to a phase-2 VM. Update gray-assistant to the kit Gray publishes, pair it again with a new code from the Integration page, then Deploy.",
+    fix: "It cannot finish delivering your accounts to a phase-2 VM. Update gray-assistant to the kit Gray publishes, pair it again with a new code in Settings, under Pairing, then Deploy.",
+    side: "relay",
+  },
+  // Stored phase-2 pairing whose contract address does not match the current GrayRelayAppAuth implementation
+  // (e.g. paired before PR #2584) or lacks a recovery address: the provisioner cannot deploy it, so pair again.
+  phase2_pairing_outdated: {
+    title: "This relay’s pairing is out of date, so it cannot deploy.",
+    fix: "Update gray-assistant to kit 1.14.0 or later. Make a new pairing code in Settings, under Pairing. Run init --pair again with that code, then Deploy.",
     side: "relay",
   },
   // Phase 2 (docs/design/relay-no-always-on-host.md 13.11 P5a-2): Deploy's `contract` step on Base.

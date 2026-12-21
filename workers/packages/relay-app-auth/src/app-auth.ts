@@ -92,7 +92,22 @@ export interface AppAuthDeployment {
   readonly osImageHashes: readonly Hex[];
 }
 
+/** A stored phase-2 pairing's chain fields (console `lane_stack_relay_guardians` or provisioner `ProvisionChain`). */
+export interface AppAuthChainFields {
+  readonly proposer: string;
+  readonly proposerRecovery: string | null;
+  readonly guardian: string;
+  readonly recovery: string | null;
+  /** The relay's release delay in seconds, decimal/integer/bigint; null or absent means the 7-day default. */
+  readonly delaySeconds?: string | number | bigint | null;
+  /** The approved release hashes, 64 lower-case hex digits without `0x`. */
+  readonly composeHash: string;
+  readonly osImageHash: string;
+}
+
 const HASH = /^0x[0-9a-f]{64}$/;
+const RAW_HASH = /^[0-9a-f]{64}$/;
+const DECIMAL_DELAY = /^(0|[1-9][0-9]{0,6})$/;
 
 /** A release hash as the contract takes it: 32 bytes, lower-case hex with 0x; refuses zero (the contract does). */
 export function releaseHash(value: string, what = "the hash"): Hex {
@@ -108,6 +123,58 @@ export function checkedAddress(value: string, what: string, options: { readonly 
   const address = getAddress(value);
   if (!options.allowZero && /^0x0{40}$/.test(address)) throw new AppAuthError("usage", `${what} is the zero address`);
   return address;
+}
+
+/**
+ * Builds the canonical `AppAuthDeployment` for `appAuthAddress` / `appAuthDeployCalldata` from stored pairing chain
+ * fields (console `phase2DeployOf` and provisioner `contract()`). Refuses empty `relayId`, missing `recovery` or
+ * `proposerRecovery`, non-64-lower-hex or zero release hashes (without `0x`), malformed or out-of-range
+ * `delaySeconds`, or invalid/non-distinct addresses with `AppAuthError("usage", ...)`.
+ */
+export function appAuthDeploymentOf(relayId: string, chain: AppAuthChainFields): AppAuthDeployment {
+  if (relayId.length === 0) throw new AppAuthError("usage", "the relay id is empty");
+  if (chain.recovery === null) throw new AppAuthError("usage", "the recovery address is missing");
+  if (chain.proposerRecovery === null) throw new AppAuthError("usage", "Gray's proposer recovery key is missing");
+  if (!RAW_HASH.test(chain.composeHash)) throw new AppAuthError("usage", "the compose hash is 64 lower-case hex digits (without 0x)");
+  if (!RAW_HASH.test(chain.osImageHash)) throw new AppAuthError("usage", "the OS image hash is 64 lower-case hex digits (without 0x)");
+  const proposer = checkedAddress(chain.proposer, "Gray's proposer");
+  const proposerRecovery = checkedAddress(chain.proposerRecovery, "Gray's proposer recovery key");
+  const guardian = checkedAddress(chain.guardian, "the guardian");
+  const recovery = checkedAddress(chain.recovery, "the recovery address");
+  if (new Set([proposer, proposerRecovery, guardian, recovery]).size !== 4) {
+    throw new AppAuthError("usage", "Gray's two keys, the guardian and the recovery address are four different keys");
+  }
+  let delaySeconds: bigint | undefined;
+  if (chain.delaySeconds !== null && chain.delaySeconds !== undefined) {
+    if (typeof chain.delaySeconds === "bigint") {
+      delaySeconds = chain.delaySeconds;
+    } else if (typeof chain.delaySeconds === "number") {
+      if (!Number.isSafeInteger(chain.delaySeconds) || chain.delaySeconds < 0) {
+        throw new AppAuthError("usage", "the relay's delay is from 0 to 7 days");
+      }
+      delaySeconds = BigInt(chain.delaySeconds);
+    } else {
+      if (!DECIMAL_DELAY.test(chain.delaySeconds)) {
+        throw new AppAuthError("usage", "the relay's delay is from 0 to 7 days");
+      }
+      delaySeconds = BigInt(chain.delaySeconds);
+    }
+    if (delaySeconds < 0n || delaySeconds > APP_AUTH_DELAY_SECONDS) {
+      throw new AppAuthError("usage", "the relay's delay is from 0 to 7 days");
+    }
+  }
+  const composeHash = releaseHash(chain.composeHash, "the compose hash");
+  const osImageHash = releaseHash(chain.osImageHash, "the OS image hash");
+  return {
+    relayId,
+    proposer,
+    proposerRecovery,
+    guardian,
+    recovery,
+    ...(delaySeconds === undefined ? {} : { delaySeconds }),
+    composeHashes: [composeHash],
+    osImageHashes: [osImageHash],
+  };
 }
 
 /** The production salt: `keccak256("gray-relay-app-auth/v1\n" ‖ relay_id)`. */

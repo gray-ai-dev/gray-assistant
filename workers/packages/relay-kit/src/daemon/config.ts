@@ -872,8 +872,11 @@ function stackConfigOf(stack: z.infer<typeof stackSchema>, instances: ReadonlyMa
     if (tunnelOriginOf(stack.lane_origin) === null) throw new RelayKitError("usage", STACK_LANE_ORIGIN_TUNNEL_RULE);
   }
   // The compose policy requires the relay's image under `x-gray-relay.registry`, and pre-launch logs
-  // in to exactly that host, so every pinned digest must live there.
-  if (stack.relay_images.some((image) => !image.startsWith(`${stack.registry.host}/`))) {
+  // in to exactly that host, so every pinned digest must live there. While either side is still init's placeholder the
+  // pair is checked once both are real: `config set` changes one member at a time, and on kit 1.14.0 this rule refused
+  // each of the two steps out of the placeholders (`stackPlaceholderProblem` keeps `run` and `doctor` refusing them).
+  const hostPlaceholder = stack.registry.host === REGISTRY_HOST_PLACEHOLDER;
+  if (!hostPlaceholder && stack.relay_images.some((image) => !isRelayImagePlaceholder(image) && !image.startsWith(`${stack.registry.host}/`))) {
     throw new RelayKitError("usage", "invalid daemon config: stack.relay_images must all be under stack.registry.host");
   }
   if (new Set(stack.relay_images).size !== stack.relay_images.length) throw new RelayKitError("usage", "invalid daemon config: stack.relay_images has a duplicate");

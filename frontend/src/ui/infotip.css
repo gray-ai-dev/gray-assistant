@@ -3,6 +3,7 @@
    definition is a small card that grows from it. */
 @layer ui {
 .ui-infotip { display: inline; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; text-decoration: underline dotted var(--control-border); text-underline-offset: 3px; cursor: help; }
+.ui-infotip:has(> .ui-badge) { display: inline-flex; align-items: center; text-decoration: none; border-radius: 9999px; }
 .ui-infotip[data-popup-open] { text-decoration-color: currentColor; }
 .ui-infotip:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; border-radius: 2px; }
 .ui-infotip-positioner { z-index: 250; }

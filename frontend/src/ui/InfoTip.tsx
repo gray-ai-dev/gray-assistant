@@ -9,7 +9,7 @@ import './infotip.css';
  * hovering opens it for a mouse, a tap or Enter opens it on a phone or with a keyboard, so the definition reaches
  * everyone. A Tooltip suits only a visual extra (Base UI's guidance for infotips: a Popover, not a Tooltip).
  */
-export function InfoTip({ term, children, align = 'center', className }: {
+export function InfoTip({ term, children, align = 'center', className, describes }: {
   /** What the reader sees, e.g. the column name. */
   term: ReactNode;
   /** The definition. */
@@ -21,10 +21,12 @@ export function InfoTip({ term, children, align = 'center', className }: {
   align?: 'start' | 'center' | 'end';
   /** A look of the trigger besides the dotted term, e.g. an icon button beside a row's label (Disclosure). */
   className?: string;
+  /** Also expose string content as `aria-description` on the trigger button so assistive technology hears it on focus. */
+  describes?: boolean;
 }) {
   const positionMethod = usePopupPositionMethod();
   return <Popover.Root>
-    <Popover.Trigger openOnHover delay={300} closeDelay={100} className={cx('ui-infotip', className)}>{term}</Popover.Trigger>
+    <Popover.Trigger openOnHover delay={300} closeDelay={100} className={cx('ui-infotip', className)} aria-description={describes && typeof children === 'string' ? children : undefined}>{term}</Popover.Trigger>
     <Popover.Portal>
       <Popover.Positioner className="ui-infotip-positioner" positionMethod={positionMethod} align={align} sideOffset={6} collisionPadding={8}>
         <Popover.Popup className="ui-infotip__popup">{children}</Popover.Popup>

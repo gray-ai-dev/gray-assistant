@@ -481,7 +481,7 @@ function pairRelayImage(value: string | undefined): string | null {
  */
 export async function pairWorkspace(options: PairWorkspaceOptions): Promise<PairWorkspaceResult> {
   const code = normalizePairingCode(options.code);
-  if (code === null) throw new RelayKitError("usage", "--pair is not a pairing code (GRAY- and six groups of four characters, as the Integration page shows it)");
+  if (code === null) throw new RelayKitError("usage", "--pair is not a pairing code (GRAY- and six groups of four characters, as the console shows it under Settings › General › Pairing)");
   const gray = grayOrigin(options.gray);
   const directory = options.directory;
   const force = options.force === true;
@@ -568,7 +568,7 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
       reason: "unreachable",
       status: null,
       code: null,
-      text: `Gray did not answer at ${gray}${PAIR_PATH}; check --gray and this machine's network, then run the command again (make a new code if the Integration page says this one was used)`,
+      text: `Gray did not answer at ${gray}${PAIR_PATH}; check --gray and this machine's network, then run the command again (make a new code if Settings › General › Pairing in the console says this one was used)`,
     };
   }
   if (status < 200 || status > 299) {
@@ -593,8 +593,15 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
   const answerRegistry = answer.registry !== null && REGISTRY_HOST.test(answer.registry) ? answer.registry : null;
   const expectedRegistry = expectedRelayImage === null ? null : relayImageRegistry(expectedRelayImage);
   const imageMatches = expectedRelayImage !== null && answerImage === expectedRelayImage && expectedRegistry !== null && (answerRegistry === null || answerRegistry === expectedRegistry);
-  const image = imageMatches ? expectedRelayImage : null;
-  const registryHost = imageMatches ? expectedRegistry : null;
+  // Gray's answer names no image (a deployment made in the console has none until it is pinned there): the relay's own
+  // --relay-image is the only image there is, so init writes it. The P0-16 guard is against trusting Gray's answer, not
+  // the relay's own flag; an answer that names another image or registry host is still refused below (ruled 2026-12-21).
+  // An image or registry host the answer names but this kit cannot read is no answer of "none": it is Gray's answer
+  // disagreeing with the flag, so it gets placeholders and its own warning (first pass of the own-image change, 2026-12-21).
+  const answerUnreadable = (answer.image !== null && answerImage === null) || (answer.registry !== null && answerRegistry === null);
+  const ownImage = expectedRelayImage !== null && !answerUnreadable && answerImage === null && expectedRegistry !== null && (answerRegistry === null || answerRegistry === expectedRegistry);
+  const image = imageMatches || ownImage ? expectedRelayImage : null;
+  const registryHost = imageMatches || ownImage ? expectedRegistry : null;
   if (registryHost === null) placeholders.push("stack.registry.host");
   if (image === null) placeholders.push("stack.relay_images");
   if (registryLogin === null) placeholders.push("stack.registry.username");
@@ -612,10 +619,10 @@ export async function pairWorkspace(options: PairWorkspaceOptions): Promise<Pair
   // The list and keys the guardian checked the release with, not what the answer names again: they must agree.
   const release = phase2.release;
   const warnings = [...phase2.warnings];
-  if (expectedRelayImage !== null && !imageMatches) {
+  if (expectedRelayImage !== null && image === null) {
     warnings.push(
-      answerImage === null
-        ? "Gray's pairing answer named no image matching --relay-image; wrote placeholders for stack.relay_images and stack.registry.host so you can set and confirm them explicitly"
+      answerUnreadable
+        ? "Gray's pairing answer named an image or registry host this kit cannot read; wrote placeholders for stack.relay_images and stack.registry.host instead of trusting the pairing answer"
         : "Gray's pairing answer named a different image or registry than --relay-image; wrote placeholders for stack.relay_images and stack.registry.host instead of trusting the pairing answer",
     );
   }

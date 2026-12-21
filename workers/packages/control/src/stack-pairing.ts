@@ -266,9 +266,9 @@ export type PairAnswer = z.infer<typeof pairAnswerSchema>;
  * envelope) with its HTTP status, and the sentence gray-assistant prints. None names a value from the request.
  */
 export const PAIR_REFUSALS = {
-  lane_stack_pairing_code_unknown: { status: 404, text: "Gray knows no such pairing code. Check it was copied whole, or make a new one on the Integration page." },
-  lane_stack_pairing_code_expired: { status: 410, text: "The pairing code expired (codes last 15 minutes). Make a new one on the Integration page." },
-  lane_stack_pairing_code_used: { status: 409, text: "The pairing code was already used. Make a new one on the Integration page to pair again." },
+  lane_stack_pairing_code_unknown: { status: 404, text: "Gray knows no such pairing code. Check it was copied whole, or make a new one in Settings, under Pairing." },
+  lane_stack_pairing_code_expired: { status: 410, text: "The pairing code expired (codes last 15 minutes). Make a new one in Settings, under Pairing." },
+  lane_stack_pairing_code_used: { status: 409, text: "The pairing code was already used. To pair again, make a new one in Settings, under Pairing." },
   lane_stack_pairing_signature_invalid: { status: 401, text: "The key's signature over the code did not verify." },
   lane_stack_pairing_key_taken: { status: 409, text: "This key is already paired with another deployment. Pair this deployment with a key of its own." },
   lane_stack_pairing_key_mismatch: {

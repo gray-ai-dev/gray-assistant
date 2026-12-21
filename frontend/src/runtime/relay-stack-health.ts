@@ -1493,8 +1493,8 @@ const CONTACT_TODO = 'Your agent asks you for an e-mail address, for Gray to rea
 /** The toast once a confirmation code went to a saved address: where to enter it, from Overview or on the Messages tab itself. */
 export const codeSentText = (address: string, onNotificationsTab: boolean, lang: Locale = 'en'): string =>
   lang === 'zh'
-    ? `验证码已发送至 ${address}。请${onNotificationsTab ? '在下方输入验证码' : '前往“设置 → 通知设置”输入验证码'}以确认该邮箱地址。`
-    : `Code sent to ${address}. ${onNotificationsTab ? 'Enter it below' : 'Enter it under Settings → Notifications'} to confirm the address.`;
+    ? `验证码已发送至 ${address}。请${onNotificationsTab ? '在下方输入验证码' : '前往“设置 › 通知设置”输入验证码'}以确认该邮箱地址。`
+    : `Code sent to ${address}. ${onNotificationsTab ? 'Enter it below' : 'Enter it under Settings › Notifications'} to confirm the address.`;
 /** Why the relay can't be reached: no address at all, one waiting for its code, or one saved without a code. */
 export type ContactGap = 'none' | 'pending' | 'saved';
 /**
@@ -1507,29 +1507,29 @@ export function contactNotice(contact: StackRelay['contact'], canManage: boolean
   if (!contact || contact.reachable) return null;
   const zh = lang === 'zh';
   if (contact.pending) {
-    if (zh) return { kind: 'pending', address: contact.pending, title: '确认您的邮箱地址', body: `我们已向 ${contact.pending} 发送验证码。${canManage ? '请在“设置 → 通知设置”中输入验证码以确认该地址。' : '需要由管理此工作区服务的成员在“设置 → 通知设置”中输入验证码。'}在此之前，Gray 的通知仅显示于控制台消息中，不会向外发送。`, action: canManage ? '输入验证码' : '打开通知设置' };
-    return { kind: 'pending', address: contact.pending, title: 'Confirm your address', body: `We sent a code to ${contact.pending}. ${canManage ? 'Enter it under Settings → Notifications to confirm the address.' : 'A member who manages this workspace’s services enters it under Settings → Notifications.'} Until then Gray’s notices stay in the console only, and nothing is sent to you.`, action: canManage ? 'Enter the code' : 'Open notification settings' };
+    if (zh) return { kind: 'pending', address: contact.pending, title: '确认您的邮箱地址', body: `我们已向 ${contact.pending} 发送验证码。${canManage ? '请在“设置 › 通知设置”中输入验证码以确认该地址。' : '需要由管理此工作区服务的成员在“设置 › 通知设置”中输入验证码。'}在此之前，Gray 的通知仅显示于控制台消息中，不会向外发送。`, action: canManage ? '输入验证码' : '打开通知设置' };
+    return { kind: 'pending', address: contact.pending, title: 'Confirm your address', body: `We sent a code to ${contact.pending}. ${canManage ? 'Enter it under Settings › Notifications to confirm the address.' : 'A member who manages this workspace’s services enters it under Settings › Notifications.'} Until then Gray’s notices stay in the console only, and nothing is sent to you.`, action: canManage ? 'Enter the code' : 'Open notification settings' };
   }
   if (contact.saved) {
     if (zh) {
       const why = `${contact.saved} 已保存但尚未验证，因此告警仍只停留在控制台消息中。`;
       const what = emailAvailable === false
-        ? (canManage ? 'Gray 暂无法发送电子邮件；请添加 Webhook 以便立即接收告警。' : 'Gray 暂无法发送电子邮件。需要由管理此工作区服务的成员在“设置 → 通知设置”中添加 Webhook。')
-        : (canManage ? '请发送确认验证码，或添加 Webhook。' : '需要由管理此工作区服务的成员在“设置 → 通知设置”中发送验证码或添加 Webhook。');
+        ? (canManage ? 'Gray 暂无法发送电子邮件；请添加 Webhook 以便立即接收告警。' : 'Gray 暂无法发送电子邮件。需要由管理此工作区服务的成员在“设置 › 通知设置”中添加 Webhook。')
+        : (canManage ? '请发送确认验证码，或添加 Webhook。' : '需要由管理此工作区服务的成员在“设置 › 通知设置”中发送验证码或添加 Webhook。');
       return { kind: 'saved', address: contact.saved, title: '确认您的告警邮箱地址', body: `${why}${what}`, action: canManage && emailAvailable !== false ? '发送确认验证码' : '打开通知设置' };
     }
     const why = `${contact.saved} is saved but not verified, so alerts stay in the console.`;
     const what = emailAvailable === false
-      ? (canManage ? 'Gray can’t send e-mail yet; add a webhook to get alerts now.' : 'Gray can’t send e-mail yet. A member who manages this workspace’s services can add a webhook under Settings → Notifications.')
-      : (canManage ? 'Send a confirmation code, or add a webhook.' : 'A member who manages this workspace’s services can send a confirmation code or add a webhook under Settings → Notifications.');
+      ? (canManage ? 'Gray can’t send e-mail yet; add a webhook to get alerts now.' : 'Gray can’t send e-mail yet. A member who manages this workspace’s services can add a webhook under Settings › Notifications.')
+      : (canManage ? 'Send a confirmation code, or add a webhook.' : 'A member who manages this workspace’s services can send a confirmation code or add a webhook under Settings › Notifications.');
     return { kind: 'saved', address: contact.saved, title: 'Confirm your alert address', body: `${why} ${what}`, action: canManage && emailAvailable !== false ? 'Send confirmation code' : 'Open notification settings' };
   }
   if (zh) {
     const why = 'Gray 需要一个用于此部署的电子邮箱地址：当涉及版本发布、流量窗口、VM 或账户异常时，团队会发信联系您。';
-    return { kind: 'none', address: null, title: '留下您的联系地址', body: `${why}${canManage ? '请在“设置 → 通知设置”中添加。' : '需要由管理此工作区服务的成员在“设置 → 通知设置”中添加。'}`, action: canManage ? '添加地址' : '打开通知设置' };
+    return { kind: 'none', address: null, title: '留下您的联系地址', body: `${why}${canManage ? '请在“设置 › 通知设置”中添加。' : '需要由管理此工作区服务的成员在“设置 › 通知设置”中添加。'}`, action: canManage ? '添加地址' : '打开通知设置' };
   }
   const why = 'Gray needs an e-mail address for this deployment: its people write to it when a release, your traffic window, your VM or an account needs you.';
-  return { kind: 'none', address: null, title: 'Leave an address for Gray', body: `${why} ${canManage ? 'Add one under Settings → Notifications.' : 'A member who manages this workspace’s services can add one under Settings → Notifications.'}`, action: canManage ? 'Add an address' : 'Open notification settings' };
+  return { kind: 'none', address: null, title: 'Leave an address for Gray', body: `${why} ${canManage ? 'Add one under Settings › Notifications.' : 'A member who manages this workspace’s services can add one under Settings › Notifications.'}`, action: canManage ? 'Add an address' : 'Open notification settings' };
 }
 /** Overview's notice while Gray has messages this member has not read (the Messages tab lists them); null when there are none. */
 export function messagesNotice(unread: number | undefined, lang: Locale = 'en'): { title: string; body: string; action: string } | null {
@@ -1557,8 +1557,8 @@ export const DEPLOY_NOW_ZH = '请立即在“VM”标签页点击“部署”。
  * The wait for Gray's operators to decide the VM, on the Deploy step and the VM tab: who decides, about how long, and
  * that the relay is told (the console's `vm_decided` message), so nobody has to keep the page open.
  */
-export const VM_DECISION_WAIT = 'Gray’s operators are deciding your VM, usually within a day; there is nothing to do until then. Gray leaves you a message when they decide (the Messages tab).';
-export const VM_DECISION_WAIT_ZH = 'Gray 运维团队正在审批您的 VM，通常在一天内完成；在此之前无需执行任何操作。审批决定后，Gray 会在“消息”标签页给您留言通知。';
+export const VM_DECISION_WAIT = 'Gray’s operators are deciding your VM, usually within a day; there is nothing to do until then. Gray leaves you a message when they decide (open Alerts in the header).';
+export const VM_DECISION_WAIT_ZH = 'Gray 运维团队正在审批您的 VM，通常在一天内完成；在此之前无需执行任何操作。审批决定后，Gray 会在页面顶部的“消息”中给您留言通知。';
 /**
  * Whether the Deploy step is the one to do now and nothing holds it: Gray approved the VM, or the release a first
  * Deploy waited for is in effect. "Your part" then says so instead of "Done" (the page's header and the step do).
@@ -1759,8 +1759,8 @@ export function onboarding({ relay, accounts, health, agent, served, priced, now
       todoText: '您的 Agent 会按 Gray 标准适配您的软件、构建镜像并上传至您的镜像仓库。' },
     { key: 'register', title: SETUP_STEP_TITLES_ZH.register!, owner: 'agent', done: true, doneText: [relay.relay_id, relay.created_ms ? fmtClock(relay.created_ms) : '已注册'].filter(Boolean).join(' · '), todoText: '您的 Agent 会以您选择的名称向 Gray 注册此部署。' },
     { key: 'contact', title: SETUP_STEP_TITLES_ZH.contact!, owner: 'agent', done: relay.contact ? relay.contact.reachable || !!relay.contact.saved : null,
-      doneText: relay.contact?.reachable ? 'Gray 通知可送达给您' : `${relay.contact?.saved ?? '您的联系地址'} 已保存但尚未验证；完成验证前，通知将显示在“消息”标签页中。`,
-      todoText: relay.contact?.pending ? `请输入我们发送至 ${relay.contact.pending} 的验证码：可在“消息”标签页填写，或提供给您的 Agent。` : '您的 Agent 会向您询问电子邮箱地址，以便 Gray 就新版本、流量窗口及 VM 或账户异常与您联系。' },
+      doneText: relay.contact?.reachable ? 'Gray 通知可送达给您' : `${relay.contact?.saved ?? '您的联系地址'} 已保存但尚未验证；完成验证前，通知将显示在页面顶部的“消息”中。`,
+      todoText: relay.contact?.pending ? `请输入我们发送至 ${relay.contact.pending} 的验证码：可在“设置 › 通知设置”中填写，或提供给您的 Agent。` : '您的 Agent 会向您询问电子邮箱地址，以便 Gray 就新版本、流量窗口及 VM 或账户异常与您联系。' },
     grayRelay,
     { key: 'image', title: SETUP_STEP_TITLES_ZH.image!, owner: 'agent', done: relay.image !== null && relay.registry !== null && relay.token_url !== null,
       doneText: digest ? `${repository} · sha256:${digest}` : `${repository ?? '您的镜像'} · ${relay.registry ?? '您的镜像仓库'}`, todoText: '您的 Agent 会向 Gray 提交要运行的精确镜像及其所属镜像仓库。' },
@@ -1802,8 +1802,8 @@ export function onboarding({ relay, accounts, health, agent, served, priced, now
     // must hold none of the others back (the pairing's card stays usable).
     { key: 'contact', title: CONTACT_TITLE, owner: 'agent', done: relay.contact ? relay.contact.reachable || !!relay.contact.saved : null,
       // Saved without a code: an address Gray's people use, not one notices are sent to until it is verified.
-      doneText: relay.contact?.reachable ? 'Gray’s notices reach you' : `${relay.contact?.saved ?? 'Your address'} is saved but not verified, so your notices are on the Messages tab until it is.`,
-      todoText: relay.contact?.pending ? `Enter the code we sent to ${relay.contact.pending}: on the Messages tab, or give it to your agent.` : CONTACT_TODO },
+      doneText: relay.contact?.reachable ? 'Gray’s notices reach you' : `${relay.contact?.saved ?? 'Your address'} is saved but not verified, so your notices stay under Alerts in the header until it is.`,
+      todoText: relay.contact?.pending ? `Enter the code we sent to ${relay.contact.pending} under Settings › Notifications, or give it to your agent.` : CONTACT_TODO },
     grayRelay,
     { key: 'image', title: 'Pin your image', owner: 'agent', done: relay.image !== null && relay.registry !== null && relay.token_url !== null,
       doneText: digest ? `${repository} · sha256:${digest}` : `${repository ?? 'Your image'} · ${relay.registry ?? 'your registry'}`, todoText: 'Your agent tells Gray the exact image to run and the registry it comes from.' },

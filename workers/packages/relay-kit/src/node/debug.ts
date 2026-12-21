@@ -41,6 +41,7 @@ import { controlFileBeside, inspectControlFile } from "./daemon/control-file.ts"
 import { writePrivateFile } from "./files.ts";
 import type { TunnelTicketProvider } from "./peer-tunnel.ts";
 import { createTunnelTicketProvider } from "./tunnel-ticket.ts";
+import { agentCli } from "./agent-cli.ts";
 
 /** The answer is the record in hex, twice its size, plus its metadata and the HPKE framing. */
 const DEBUG_ANSWER_MAX_BYTES = 2 * RELAY_DEBUG_RECORD_MAX_BYTES + 64 * 1024;
@@ -82,7 +83,7 @@ export function checkDebugRequestId(id: string): void {
 }
 
 /** The stack VM's origin and, for an adopted instance, the binding its quote must prove (P12). */
-export function debugStackVm(config: LoadedRelayConfig, command = "`gray-assistant debug get` is for a deployment's lane, whose VM holds the records"): { readonly origin: string; readonly instance?: LaneBinding } {
+export function debugStackVm(config: LoadedRelayConfig, command = `\`${agentCli()} debug get\` is for a deployment's lane, whose VM holds the records`): { readonly origin: string; readonly instance?: LaneBinding } {
   const stack = config.daemon.stack;
   if (stack === null) throw new RelayKitError("usage", `the config has no \`stack\` section: ${command}`);
   // The config's stack app is attested against its `lane.instances` entry, as the agent does.
@@ -233,7 +234,7 @@ export async function attestStackBoot(input: {
     attested = await (input.attest ?? cliAttest(config, input.tunnelTicket))({ origin: vm.origin, nowSecs, ...(vm.instance === undefined ? {} : { instance: vm.instance }), ...(keyset === undefined ? {} : { keyset }) });
   } catch (error) {
     if (error instanceof RelayKitError) throw error;
-    return { code: "attest_transport_io", message: "the stack VM could not be attested (attest_transport_io); `gray-assistant doctor` checks the path to it" };
+    return { code: "attest_transport_io", message: `the stack VM could not be attested (attest_transport_io); \`${agentCli()} doctor\` checks the path to it` };
   }
   if (!attested.ok) {
     const code = `attest_${attested.stage}_${attested.code}`;
@@ -241,14 +242,14 @@ export async function attestStackBoot(input: {
     // With the failed checks named, doctor's line for the VM says the same ones; without, it is where they are.
     return {
       code,
-      message: `the stack VM did not attest (${code})${clause}; \`gray-assistant doctor\` ${clause === "" ? "says more" : "shows the same checks"}`,
+      message: `the stack VM did not attest (${code})${clause}; \`${agentCli()} doctor\` ${clause === "" ? "says more" : "shows the same checks"}`,
       ...(attested.failedChecks === undefined ? {} : { failedChecks: attested.failedChecks }),
     };
   }
   const mismatch = attestationMismatch(attested, vm.origin, relayId);
   if (mismatch !== null) return { code: mismatch, message: `the stack VM's attestation is not this deployment's VM at ${vm.origin} (${mismatch})` };
   const boot = await stackBootDecision({ facts: attested.stackBoot ?? null, composeHash: attested.composeHash, relayId, relayPublicKeyHex: input.relayPublicKeyHex, stack: config.daemon.stack, stackIssue: input.stackIssue });
-  if (!boot.ok) return { code: `attest_${boot.code}`, message: `the stack VM's boot is not one this agent sealed credentials to (attest_${boot.code}); \`gray-assistant doctor\` says more` };
+  if (!boot.ok) return { code: `attest_${boot.code}`, message: `the stack VM's boot is not one this agent sealed credentials to (attest_${boot.code}); \`${agentCli()} doctor\` says more` };
   return { ...attested, bootImage: boot.image };
 }
 
@@ -298,7 +299,7 @@ export async function debugGet(options: DebugGetOptions): Promise<number> {
     } catch (error) {
       const code = error instanceof DaemonTransportError || error instanceof RelayKitError ? error.code : "io";
       if (code === "tls_spki_mismatch") return { code: `transport_${code}`, message: "the VM's TLS key is not the one it attested a moment ago (tls_spki_mismatch): it restarted in between; try again" };
-      return { code: `transport_${code}`, message: `the request did not reach the stack VM through Gray's entry (${code}); \`gray-assistant doctor\` checks the path` };
+      return { code: `transport_${code}`, message: `the request did not reach the stack VM through Gray's entry (${code}); \`${agentCli()} doctor\` checks the path` };
     }
     if (response.status !== 200) return refusalMessage(response.status, errorCodeOf(response.body), relayId);
     return { response, privateKey: reply.privateKey };

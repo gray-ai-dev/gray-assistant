@@ -12,6 +12,7 @@
 import { toJsonString, type JsonObject } from "@gray/json";
 import type { AlertsConfig } from "../daemon/config.ts";
 import type { CtFinding } from "./tunnel/ct.ts";
+import { agentCli } from "./agent-cli.ts";
 
 export const ALERT_TIMEOUT_MS = 10_000;
 
@@ -45,7 +46,7 @@ export function foreignCertificateAlert(relayId: string, name: string, finding: 
       `gray-assistant ${relayId}: a certificate for ${name} exists whose key this deployment never served (${finding.issuer}, ` +
       `key SHA-256 ${finding.pubkeySha256}, valid until ${notAfter}, seen in CT by ${finding.source}). Someone who can ` +
       `route ${name} (Gray's rendezvous, or whoever holds its DNS) may be intercepting the gray-assistant page. Stop using ` +
-      `the page through the tunnel, check the certificate, and run \`gray-assistant tunnel ack ${finding.certSha256 ?? finding.pubkeySha256}\` once it is explained.`,
+      `the page through the tunnel, check the certificate, and run \`${agentCli()} tunnel ack ${finding.certSha256 ?? finding.pubkeySha256}\` once it is explained.`,
   };
 }
 

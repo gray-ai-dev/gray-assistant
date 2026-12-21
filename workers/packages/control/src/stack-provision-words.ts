@@ -235,11 +235,12 @@ export type BootFailureClass = (typeof BOOT_FAILURE_CLASSES)[number];
 /**
  * How a boot the provisioner's watch ended without a failure line of its own (no `gray-prelaunch: FAILED`): Phala
  * reported the VM stopped with nothing in progress (`vm_stopped`), nothing in progress and no serial line of the boot
- * (`vm_silent`), or the watch ran out (`timeout`). The provisioner sends it as the failure's detail, the console keeps it
- * as `failure_detail` (0037), so a failed Deploy says which (staging 2026-12-16: three Deploys ended `gray_platform`
- * with an empty detail and only the boot events said `vm_silent`).
+ * (`vm_silent`), Phala held the VM `awaiting_finality` past the watch's ceiling for it (`awaiting_finality`), or the
+ * watch ran out (`timeout`). The provisioner sends it as the failure's detail, the console keeps it as `failure_detail`
+ * (0037), so a failed Deploy says which (staging 2026-12-16: three Deploys ended `gray_platform` with an empty detail
+ * and only the boot events said `vm_silent`). The console reads a new word before a provisioner sends it: it deploys first.
  */
-export const WATCH_END_DETAILS = ["vm_silent", "vm_stopped", "timeout"] as const;
+export const WATCH_END_DETAILS = ["vm_silent", "vm_stopped", "awaiting_finality", "timeout"] as const;
 export type WatchEndDetail = (typeof WATCH_END_DETAILS)[number];
 
 export const TOKEN_SERVICE_CODES = [

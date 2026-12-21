@@ -28,6 +28,7 @@ import type { LoadedRelayConfig } from "./config-file.ts";
 import { controlFileBeside, inspectControlFile } from "./daemon/control-file.ts";
 import { readDaemonStatusFile } from "./daemon/status-file.ts";
 import { readControlView, setStackImageState } from "./control.ts";
+import { agentCli } from "./agent-cli.ts";
 
 export const STACK_RESTART_REQUEST_PATH = "/v1/lane-stack/restart-requests";
 /**
@@ -229,7 +230,7 @@ function lastIssue(config: LoadedRelayConfig): ReturnType<typeof lastPullTokenIs
 
 function stackOf(config: LoadedRelayConfig): NonNullable<LoadedRelayConfig["daemon"]["stack"]> {
   const stack = config.daemon.stack;
-  if (stack === null) throw new RelayKitError("usage", "the config has no `stack` section: `gray-assistant stack` is for a deployment's lane");
+  if (stack === null) throw new RelayKitError("usage", `the config has no \`stack\` section: \`${agentCli()} stack\` is for a deployment's lane`);
   return stack;
 }
 
@@ -345,7 +346,7 @@ export async function stackRoll(options: StackCommandOptions, action: "rollout" 
     }
     if (io.now() >= deadline) {
       const stage = issued ? "the boot got its token but the lane does not attest the image yet" : "no boot asked for a token since the request";
-      io.stderr(`gray-assistant stack ${action}: timed out after ${Math.round(timeoutMs / 1000)} s: ${stage}; \`gray-assistant stack status\` shows where it stands\n`);
+      io.stderr(`gray-assistant stack ${action}: timed out after ${Math.round(timeoutMs / 1000)} s: ${stage}; \`${agentCli()} stack status\` shows where it stands\n`);
       io.stdout(`${toJsonString({ command: `stack.${action}`, ok: false, relay_id: config.daemon.relayId, image, request_id: request.request_id, code: issued ? "not_attested" : "not_issued" })}\n`);
       return 1;
     }
