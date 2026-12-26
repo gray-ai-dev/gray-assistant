@@ -48,7 +48,7 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import { checkedStackGroup, STACK_ACCOUNTS_PATCH_MAX } from "@gray/control";
+import { checkedStackGroup, STACK_ACCOUNTS_PATCH_MAX, stackAccountEarningsRangeSchema, type StackAccountEarningsRange } from "@gray/control";
 import { z } from "zod";
 import { RelayKitError } from "../../errors.ts";
 import { defaultConfigPath, loadRelayConfigFile, type LoadedRelayConfig } from "../config-file.ts";
@@ -104,6 +104,8 @@ export const DEFAULT_UI_BUNDLE_DIR = fileURLToPath(new URL("../../../assets/ui/"
 export const UI_CEREMONY_MS = 5 * 60_000;
 /** How long Gray's view of the accounts is kept before the page asks Gray again. */
 export const PANEL_VIEW_KEEP_MS = 30_000;
+/** How long Gray's per-account earnings and official spend report is kept per range before asking Gray again. */
+export const ACCOUNT_EARNINGS_KEEP_MS = 60_000;
 /** How long an account added here with a group waits for Gray to have it before the page stops asking. */
 export const PENDING_GROUP_KEEP_MS = 15 * 60_000;
 
@@ -137,6 +139,8 @@ interface UiCommonOptions {
   readonly signIn?: UiSignInRunner;
   readonly push?: UiPushRunner;
   readonly panelView?: () => Promise<SerdeValue | null>;
+  /** Per-account net earnings and official list-price spend on Gray for `range`, null while Gray does not answer. */
+  readonly accountEarnings?: (range: StackAccountEarningsRange) => Promise<SerdeValue | null>;
   /**
    * Puts accounts in a group on Gray (the relay-key-signed change, `../account-group.ts`): the accounts Gray has and
    * the ones it does not have yet, or null when Gray did not take it. For an account added here with a group.
@@ -500,6 +504,38 @@ export async function createRelayUiHandler(options: UiHandlerOptions): Promise<U
     }
     return panel.value;
   };
+  /**
+   * Per-account earnings and official list-price spend, cached per range for `ACCOUNT_EARNINGS_KEEP_MS`.
+   * If a refresh fails (e.g. Console 429 rate limit or network blip) after figures were already loaded for `range`,
+   * returns the last good report marked `stale: true` with its original `generated_at_ms` instead of wiping it out.
+   */
+  const earningsCache = new Map<StackAccountEarningsRange, { readonly atMs: number; readonly value: Promise<SerdeValue | null> }>();
+  const earningsLastGood = new Map<StackAccountEarningsRange, Record<string, SerdeValue>>();
+  const earningsValue = (range: StackAccountEarningsRange, nowMs: number): Promise<SerdeValue | null> => {
+    if (options.accountEarnings === undefined) return Promise.resolve(null);
+    const cached = earningsCache.get(range);
+    if (cached === undefined || nowMs - cached.atMs >= ACCOUNT_EARNINGS_KEEP_MS) {
+      const read = options.accountEarnings;
+      const entry = {
+        atMs: nowMs,
+        value: Promise.resolve()
+          .then(() => read(range))
+          .catch(() => null)
+          .then((fresh): SerdeValue | null => {
+            if (fresh !== null && typeof fresh === "object" && !Array.isArray(fresh)) {
+              const record = fresh as Record<string, SerdeValue>;
+              earningsLastGood.set(range, record);
+              return record;
+            }
+            const previous = earningsLastGood.get(range);
+            return previous === undefined ? null : { ...previous, stale: true };
+          }),
+      };
+      earningsCache.set(range, entry);
+      return entry.value;
+    }
+    return cached.value;
+  };
   // Two pages for two relays on one machine keep their own cookie; on the public origin the `__Host-` prefix binds it.
   const cookieName = mode === "public" ? "__Host-gray_assistant_ui" : `gray_assistant_ui_${createHash("sha256").update(`${config.daemon.relayId}\n${config.path}`).digest("hex").slice(0, 12)}`;
   const cookieAttributes = mode === "public" ? "HttpOnly; Secure; SameSite=Strict; Path=/" : `HttpOnly; SameSite=Strict; Path=${UI_BASE}`;
@@ -526,7 +562,7 @@ export async function createRelayUiHandler(options: UiHandlerOptions): Promise<U
       tunnel: agent.tunnel === null ? null : { state: agent.tunnel.state, name: agent.tunnel.name, ct: agent.tunnel.ct === null ? null : { state: agent.tunnel.ct.state, findings: agent.tunnel.ct.findings, checked_ms: agent.tunnel.ct.checkedMs } },
       // What this page can do beyond editing the account file (`UiCommonOptions`), so a screen offers only what is
       // there. The image page arrives with `gray-assistant stack` (S53); until then the page shows no Image tab.
-      features: { image: false, sign_in: signIns !== null, push: push !== null, panel: options.panelView !== undefined },
+      features: { image: false, sign_in: signIns !== null, push: push !== null, panel: options.panelView !== undefined, earnings: options.accountEarnings !== undefined },
     };
   }
 
@@ -769,7 +805,7 @@ export async function createRelayUiHandler(options: UiHandlerOptions): Promise<U
     return false;
   }
 
-  async function api(request: IncomingMessage, response: ServerResponse, path: string, nowMs: number, origin: string | null): Promise<void> {
+  async function api(request: IncomingMessage, response: ServerResponse, path: string, searchParams: URLSearchParams, nowMs: number, origin: string | null): Promise<void> {
     const method = request.method ?? "GET";
     const segments = path.split("/").slice(1).map((segment) => {
       try {
@@ -954,6 +990,14 @@ export async function createRelayUiHandler(options: UiHandlerOptions): Promise<U
         // The view itself, or JSON null while Gray does not answer (docs/design/relay-operator-page.md section 7).
         sendJson(response, 200, await panelValue(nowMs));
         return;
+      case "GET earnings": {
+        const rawRange = searchParams.get("range") ?? "7d";
+        const parsedRange = stackAccountEarningsRangeSchema.safeParse(rawRange);
+        if (!parsedRange.success) throw new UiRefusal(400, "invalid", "range");
+        // Per-account earnings and official spend for the range, or JSON null while Gray does not answer.
+        sendJson(response, 200, await earningsValue(parsedRange.data, nowMs));
+        return;
+      }
       case "GET health":
         sendJson(response, 200, healthValue(nowMs));
         return;
@@ -1016,7 +1060,7 @@ export async function createRelayUiHandler(options: UiHandlerOptions): Promise<U
       }
       const sub = path.slice(UI_BASE.length);
       if (sub.startsWith("/api/")) {
-        await api(request, response, sub.slice("/api".length), nowMs, origin);
+        await api(request, response, sub.slice("/api".length), url.searchParams, nowMs, origin);
         return true;
       }
       if (method === "GET" && sub.startsWith("/session/") && mode === "loopback") {

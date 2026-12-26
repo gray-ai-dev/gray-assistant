@@ -36,11 +36,13 @@ type ToastOptions = {
   description?: ReactNode;
   /** One follow-up the result invites, e.g. Undo. */
   action?: { label: string; onClick(): void };
+  /** How long it stays, when an action needs longer than usual. */
+  duration?: number;
 };
 // The same result again (same kind and title) updates the toast still on screen instead of stacking a copy of it:
 // Sonner updates a toast by its id. A toast with an action stays its own, because its action belongs to that one result.
-const show = (kind: 'success' | 'info' | 'warning' | 'error') => (title: string, { description, action }: ToastOptions = {}) => {
-  sonner[kind](title, { id: action ? undefined : `${kind}:${title}`, description, action });
+const show = (kind: 'success' | 'info' | 'warning' | 'error') => (title: string, { description, action, duration }: ToastOptions = {}) => {
+  sonner[kind](title, { id: action ? undefined : `${kind}:${title}`, description, action, duration });
 };
 
 /**

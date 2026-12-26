@@ -23,10 +23,12 @@ type Look = {
   /** Lets a long label wrap: the height grows from the control height and the
    *  content starts at the leading edge, e.g. full-width choices in a menu. */
   wrap?: boolean;
+  /** Keeps a long label on one line, cut with an ellipsis where the room ends, e.g. a row's title. */
+  truncate?: boolean;
 };
 
-export function buttonClass({ variant = 'secondary', size = 'md', tone, block, inline, wrap, iconOnly }: Look & { iconOnly?: boolean }, className?: string) {
-  return cx('ui-button', `ui-button--${variant}`, size !== 'md' && `ui-button--${size}`, tone === 'muted' && 'ui-button--muted', block && 'ui-button--block', inline && 'ui-button--inline', wrap && 'ui-button--wrap', iconOnly && 'ui-button--icon', className);
+export function buttonClass({ variant = 'secondary', size = 'md', tone, block, inline, wrap, truncate, iconOnly }: Look & { iconOnly?: boolean }, className?: string) {
+  return cx('ui-button', `ui-button--${variant}`, size !== 'md' && `ui-button--${size}`, tone === 'muted' && 'ui-button--muted', block && 'ui-button--block', inline && 'ui-button--inline', wrap && 'ui-button--wrap', truncate && 'ui-button--truncate', iconOnly && 'ui-button--icon', className);
 }
 
 export type ButtonProps = Look & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color'> & {
@@ -37,10 +39,10 @@ export type ButtonProps = Look & Omit<ButtonHTMLAttributes<HTMLButtonElement>, '
 };
 
 /** The one button. `type` defaults to "button"; pass `type="submit"` in forms. */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant, size, tone, icon, iconEnd, block, inline, wrap, loading, className, children, disabled, title, type = 'button', ...rest }, ref) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant, size, tone, icon, iconEnd, block, inline, wrap, truncate, loading, className, children, disabled, title, type = 'button', ...rest }, ref) {
   return <Tooltip content={title} describes>
-    <BaseButton ref={ref} type={type} className={buttonClass({ variant, size, tone, block, inline, wrap }, className)} {...rest} {...busyProps(loading, disabled)}>
-      {loading ? <span className="ui-spinner" aria-hidden="true" /> : icon}{children}{iconEnd}
+    <BaseButton ref={ref} type={type} className={buttonClass({ variant, size, tone, block, inline, wrap, truncate }, className)} {...rest} {...busyProps(loading, disabled)}>
+      {loading ? <span className="ui-spinner" aria-hidden="true" /> : icon}{truncate ? <span className="ui-button__label">{children}</span> : children}{iconEnd}
     </BaseButton>
   </Tooltip>;
 });

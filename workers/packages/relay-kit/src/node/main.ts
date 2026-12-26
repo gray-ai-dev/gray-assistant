@@ -2039,7 +2039,7 @@ async function uiCommand(args: ParsedArgs, io: CliIo): Promise<number> {
  * `accounts push`'s, and Gray's view of the accounts is the signed panel-view read. The config and the key are read
  * at each use, so a `config set` between two of them holds.
  */
-function uiOperations(args: ParsedArgs, io: CliIo): Pick<import("./ui/server.ts").RelayUiOptions, "signIn" | "push" | "panelView" | "setGroup"> {
+function uiOperations(args: ParsedArgs, io: CliIo): Pick<import("./ui/server.ts").RelayUiOptions, "signIn" | "push" | "panelView" | "accountEarnings" | "setGroup"> {
   const loaded = async () => {
     const { loadRelayConfigFile } = await import("./config-file.ts");
     const config = loadRelayConfigFile(configPathOf(args));
@@ -2073,8 +2073,14 @@ function uiOperations(args: ParsedArgs, io: CliIo): Pick<import("./ui/server.ts"
     panelView: async () => {
       const { config, seed } = await loaded();
       const { readPanelView } = await import("./panel-view.ts");
-      const read = await readPanelView({ config, seed, nowMs: io.now(), random: io.random });
+      const read = await readPanelView({ config, seed, nowMs: io.now(), random: io.random, ...(io.grayPost === undefined ? {} : { post: io.grayPost }) });
       return read.ok ? ({ accounts: read.view.accounts, health: read.view.health } as unknown as import("@gray/json").SerdeValue) : null;
+    },
+    accountEarnings: async (range) => {
+      const { config, seed } = await loaded();
+      const { readAccountEarnings } = await import("./account-earnings.ts");
+      const read = await readAccountEarnings({ config, seed, nowMs: io.now(), random: io.random, range, ...(io.grayPost === undefined ? {} : { post: io.grayPost }) });
+      return read.ok ? (read.report as unknown as import("@gray/json").SerdeValue) : null;
     },
     setGroup: async (accountIds, group) => {
       const { config, seed } = await loaded();

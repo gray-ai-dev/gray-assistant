@@ -28,7 +28,7 @@ export const SERVER_STATES = ['not_served', 'waiting_credential', 'paused', 'hel
 export type ServerState = typeof SERVER_STATES[number];
 export const ATTEMPT_CLASSES = [
   'ok', 'stream_error', 'vendor_reset', 'relay_closed', 'gray_ended', 'egress_limit', 'client_error', 'auth', 'forbidden', 'billing', 'restricted', 'account_block', 'window_exhausted', 'rate_limit',
-  'overloaded', 'unavailable', 'vendor_5xx', 'challenge', 'connect', 'proxy', 'relay_refused', 'cooling', 'credential_unknown', 'container_fault',
+  'overloaded', 'unavailable', 'vendor_5xx', 'challenge', 'connect', 'proxy', 'proxy_rest', 'relay_refused', 'cooling', 'credential_unknown', 'container_fault',
   'relay_declined',
 ] as const;
 export type AttemptClass = typeof ATTEMPT_CLASSES[number];
@@ -79,6 +79,10 @@ export type LoginReport = {
   vm_sign_in?: true;
   /** Whether egress currently holds a non-empty refresh_token (boolean only; absent from older VMs). */
   has_refresh_token?: boolean;
+  /** The vendor's word for its first refusal of a renewal, from a closed list; absent when none and from older VMs. */
+  vendor_error?: string;
+  /** Renewals without a usable answer since Gray runtime started; absent when none. */
+  lost_answers?: number;
 };
 /**
  * Whether the panel treats the account as signed in inside the VM: sealed for it, or its last token exchange was a
@@ -251,14 +255,14 @@ const CLASS_WORDS: Readonly<Record<AttemptClass, string>> = {
   ok: 'Completed', stream_error: 'Stream error', vendor_reset: 'Connection reset by the vendor', relay_closed: 'Closed by your container', gray_ended: 'Ended by Gray',
   egress_limit: 'Over Gray runtime limit', client_error: 'Client error (4xx)', auth: 'Credential rejected (401)', forbidden: 'Forbidden (403)', billing: 'Billing problem',
   restricted: 'Account restricted', account_block: 'Blocked by the vendor', window_exhausted: 'Limit used up', rate_limit: 'Rate limited (429)', overloaded: 'Overloaded (529)', unavailable: 'Unavailable (503)',
-  vendor_5xx: 'Vendor error (5xx)', challenge: 'Challenge page (IP or proxy check)', connect: 'Couldn’t connect', proxy: 'Proxy failed', relay_refused: 'Refused by Gray',
+  vendor_5xx: 'Vendor error (5xx)', challenge: 'Challenge page (IP or proxy check)', connect: 'Couldn’t connect', proxy: 'Proxy failed', proxy_rest: 'Refused while proxy is down', relay_refused: 'Refused by Gray',
   cooling: 'Refused while cooling', credential_unknown: 'Unknown credential', container_fault: 'Container fault', relay_declined: 'Declined by your software',
 };
 const CLASS_WORDS_ZH: Readonly<Record<AttemptClass, string>> = {
   ok: '已完成', stream_error: '流错误', vendor_reset: '供应商重置连接', relay_closed: '由您的容器关闭', gray_ended: '由 Gray 终止',
   egress_limit: '超出 Gray 运行时限制', client_error: '客户端错误 (4xx)', auth: '凭据被拒 (401)', forbidden: '禁止访问 (403)', billing: '计费问题',
   restricted: '账户受限', account_block: '被供应商拦截', window_exhausted: '额度已用尽', rate_limit: '触发限流 (429)', overloaded: '过载 (529)', unavailable: '服务不可用 (503)',
-  vendor_5xx: '供应商错误 (5xx)', challenge: '验证页拦截（IP 或代理检查）', connect: '无法连接', proxy: '代理失败', relay_refused: '被 Gray 拒绝',
+  vendor_5xx: '供应商错误 (5xx)', challenge: '验证页拦截（IP 或代理检查）', connect: '无法连接', proxy: '代理失败', proxy_rest: '代理故障期间被拒', relay_refused: '被 Gray 拒绝',
   cooling: '冷却期间被拒', credential_unknown: '未知凭据', container_fault: '容器故障', relay_declined: '已被您的软件拒接',
 };
 /** An attempt class's words; a class this page does not know yet (a newer lane) reads as its code. */
@@ -466,7 +470,7 @@ function customWindowReason(entry: Pick<CoolingEntry, 'rule_id'>, { windows, on,
  * Whether an account cools for a reason time does not end (one of `BANNED_CLASSES`): the console's alert reads the same
  * (alerts.ts `accountAlert`). Class `auth` is egress's word for a vendor's 401 to a call made with the account's
  * credential (a customer's request, an account test, egress's own limits or model-list call): Gray signs nothing in and
- * knows nothing of a sign-in, so no word here says a login was tried or rejected.
+ * knows nothing of a sign-in, so no word here says a login was tried or rejected. A sign-in account's hold is more than one 401 (`signInRefused`).
  */
 export const credentialCooling = (h: Pick<AccountHealth, 'state' | 'reason'> | null | undefined): boolean => h?.state === 'cooling' && BANNED_CLASSES.has(h.reason);
 /** Why an account cools, as a sentence without its full stop ("The vendor answered 401 to a call made with this account’s credential"). */
@@ -487,6 +491,14 @@ export const coolingShort = (reason: string, lang: Locale = 'en'): string =>
  */
 export type CredentialKind = 'sign_in' | 'source' | 'unknown';
 export const credentialKind = (report: Pick<ReportAccount, 'sealed' | 'login'> | null | undefined): CredentialKind => signsInInVm(report?.login) ? 'sign_in' : report?.sealed ? 'source' : 'unknown';
+/**
+ * The holds the VM makes by itself on an account that signs in, whatever the relay's rules say: made once a renewed
+ * token was refused too, or none could be had (egress stack_auth_state.go); the second is an older VM's.
+ */
+const SIGN_IN_HOLDS: ReadonlySet<string> = new Set(['oauth_auth_hold', 'oauth_auth']);
+/** Whether the vendor no longer accepts an account's sign-in. A relay's own rule may hold after one 401: that says less. */
+const signInRefused = (h: Pick<AccountHealth, 'state' | 'reason' | 'model' | 'report'>): boolean =>
+  h.state === 'held' && h.reason === 'auth' && !h.model && credentialKind(h.report) === 'sign_in' && SIGN_IN_HOLDS.has(stateEntry(h)?.rule_id ?? '');
 /** What to do about a credential the vendor answered 401 to, by where it is renewed; the console's messages say the same. */
 export const CREDENTIAL_SOURCE_FIX = 'Replace the credential in your account source, then run accounts push.';
 const CREDENTIAL_SOURCE_FIX_ZH = '请在账户来源中更换凭据，然后运行 accounts push。';
@@ -601,11 +613,12 @@ export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'unt
           : { label: '尚无凭据', reason: 'VM 尚未持有此账户的凭据。gray-assistant 运行后以及每次 VM 重启后都会重新封存凭据。' };
       case 'held': {
         if (entry?.rule_id === MODEL_GONE_RULE && h.model) return { label: '已拦截', reason: `供应商返回模型 ${h.model} 不存在${code ? `：${code}` : ''}。请将路由的上游模型更改为供应商支持的名称，或在供应商恢复支持后重新测试。` };
-        const why = entryOf(HELD_WORDS_ZH, h.reason, undefined) ?? `因 ${classWords(h.reason, 'zh')} 而被拦截`;
+        const out = signInRefused(h);
+        const why = out ? '供应商不再接受此账户的登录' : entryOf(HELD_WORDS_ZH, h.reason, undefined) ?? `因 ${classWords(h.reason, 'zh')} 而被拦截`;
         const fix = BANNED_CLASSES.has(h.reason)
           ? (h.reason === 'auth' ? ` ${credentialFix(credentialKind(h.report), h.account_id, 'inline', 'zh')} 测试通过后将解除拦截。` : ' 请更换账户，或在供应商恢复其可用性后重新测试。')
           : ' 可手动清除，或通过一次测试来解除拦截。';
-        return { label: BANNED_CLASSES.has(h.reason) ? '已被拒 · 请更换' : '已拦截', reason: `${on ? `${on}` : ''}${why}${code ? `（${code}）` : ''}。${fix}` };
+        return { label: out ? '已被拒 · 请重新登录' : BANNED_CLASSES.has(h.reason) ? '已被拒 · 请更换' : '已拦截', reason: `${on ? `${on}` : ''}${why}${code ? `（${code}）` : ''}。${fix}` };
       }
       case 'at_limit': {
         const custom = customWindowLimitEntry(h, windows, statusRuleIds);
@@ -631,7 +644,7 @@ export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'unt
         if (BANNED_CLASSES.has(h.reason)) return { label, reason: `${why}。通道会暂停使用至${until ? ` ${until}` : '稍后'}，但随后仍会携带同一凭据重试。${refusalFix(h.reason, credentialKind(h.report), h.account_id, 'inline', 'zh')}` };
         return { label, reason: `${why}；通道会暂停使用至${until ? ` ${until}` : '稍后'}后再重试。` };
       }
-      case 'proxy_failing': return { label: '代理异常', reason: '最近 15 分钟内经由该代理的所有调用均失败。请检查代理状态，或将账户切换至其他代理。' };
+      case 'proxy_failing': return { label: '代理异常', reason: '经由该代理的调用持续失败。请检查代理状态，或将账户切换至其他代理。' };
       case 'credential_expiring': {
         const fix = credentialFix(credentialKind(h.report), h.account_id, 'inline', 'zh');
         return h.reason === 'credential_expired'
@@ -657,9 +670,10 @@ export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'unt
     case 'held': {
       // The vendor's own id of the model, as the vendor answered about it.
       if (entry?.rule_id === MODEL_GONE_RULE && h.model) return { label: 'Blocked', reason: `The vendor answered that the model ${h.model} does not exist${code ? `: ${code}` : ''}. Change the route’s upstream model to one the vendor serves, or test it once the vendor serves it again.` };
-      const why = entryOf(HELD_WORDS, h.reason, undefined) ?? `It is blocked after ${classPhrase(h.reason)}`;
+      const out = signInRefused(h);
+      const why = out ? 'The vendor no longer accepts this account’s sign-in' : entryOf(HELD_WORDS, h.reason, undefined) ?? `It is blocked after ${classPhrase(h.reason)}`;
       const fix = BANNED_CLASSES.has(h.reason) ? (h.reason === 'auth' ? ` ${credentialFix(credentialKind(h.report), h.account_id)} A passing test releases it.` : ' Replace the account, or test it once the vendor lets it work again.') : ' Clear it, or a passing test releases it.';
-      return { label: BANNED_CLASSES.has(h.reason) ? 'Refused · replace' : 'Blocked', reason: `${why}${on}${code ? `: ${code}` : ''}.${fix}` };
+      return { label: out ? 'Refused · sign in again' : BANNED_CLASSES.has(h.reason) ? 'Refused · replace' : 'Blocked', reason: `${why}${on}${code ? `: ${code}` : ''}.${fix}` };
     }
     case 'at_limit': {
       const custom = customWindowLimitEntry(h, windows, statusRuleIds);
@@ -686,7 +700,7 @@ export function serverStateText(h: Pick<AccountHealth, 'state' | 'reason' | 'unt
       if (BANNED_CLASSES.has(h.reason)) return { label, reason: `${why}. The lane rests it${until ? ` until ${until}` : ''} and then tries it again with the same credential. ${refusalFix(h.reason, credentialKind(h.report), h.account_id)}` };
       return { label, reason: `${why}; the lane rests it${until ? ` until ${until}` : ''} and then tries it again.` };
     }
-    case 'proxy_failing': return { label: 'Proxy failing', reason: 'Its proxy failed every call in the last 15 minutes. Check the proxy, or move the account to another.' };
+    case 'proxy_failing': return { label: 'Proxy failing', reason: 'Calls are failing at its proxy. Check the proxy, or move the account to another.' };
     case 'credential_expiring': {
       // Where the credential is renewed says what to do: an account the relay's software signs in inside the VM signs in
       // again there, whereas one the source holds is replaced in the source (previously both told operators to renew in the source).
@@ -718,7 +732,7 @@ export function shortReason(h: Pick<AccountHealth, 'state' | 'reason' | 'model' 
       case 'not_served': return NOT_SERVED_SHORT_ZH[h.reason] ?? 'VM 未启用';
       case 'waiting_credential': return h.reason === 'credential_waiting' ? 'VM 持有旧版凭据' : h.reason === 'proxy_waiting' ? 'VM 持有旧版代理凭据'
         : h.reason === 'login_waiting' ? loginShort(h.report?.login ?? null, clock, 'zh') : 'VM 尚无凭据';
-      case 'held': return stateEntry(h)?.rule_id === MODEL_GONE_RULE && h.model ? `模型不存在${on} · 请修改或测试` : h.reason === 'forbidden' ? `403${on} · 请更换或测试` : h.reason === 'restricted' ? '已被供应商限制 · 请更换或测试'
+      case 'held': return signInRefused(h) ? `登录已失效 · ${CREDENTIAL_SHORT_FIX_ZH.sign_in}` : stateEntry(h)?.rule_id === MODEL_GONE_RULE && h.model ? `模型不存在${on} · 请修改或测试` : h.reason === 'forbidden' ? `403${on} · 请更换或测试` : h.reason === 'restricted' ? '已被供应商限制 · 请更换或测试'
         : h.reason === 'billing' ? '因计费问题被拒 · 请更换或测试' : h.reason === 'auth' ? `凭据被拒 (401) · ${CREDENTIAL_SHORT_FIX_ZH[credentialKind(h.report)]}`
         : `${classWords(h.reason, 'zh')}${on} · 请清除或测试`;
       case 'at_limit': {
@@ -733,7 +747,7 @@ export function shortReason(h: Pick<AccountHealth, 'state' | 'reason' | 'model' 
         if (custom) return `${coolingEntryShort(custom, windows, statusRuleIds, 'zh')}${on}`;
         return `${coolingShort(h.reason, 'zh')}${on}${BANNED_CLASSES.has(h.reason) ? ` · ${h.reason === 'auth' ? CREDENTIAL_SHORT_FIX_ZH[credentialKind(h.report)] : '请更换'}` : ''}`;
       }
-      case 'proxy_failing': return '经由该代理的所有调用均失败（15 分钟）';
+      case 'proxy_failing': return '经由该代理的调用持续失败';
       case 'credential_expiring': return `${h.reason === 'credential_expired' ? '已过期' : '即将过期'} · ${CREDENTIAL_SHORT_FIX_ZH[credentialKind(h.report)]}`;
       case 'failing': return failing && failing.counted
         ? `1 小时内 ${n(failing.counted)} 次调用中有 ${n(failing.failures)} 次失败${failing.top[0] ? `，多为${classWords(failing.top[0], 'zh')}` : ''}`
@@ -746,7 +760,7 @@ export function shortReason(h: Pick<AccountHealth, 'state' | 'reason' | 'model' 
     case 'not_served': return NOT_SERVED_SHORT[h.reason] ?? 'Left out by the VM';
     case 'waiting_credential': return h.reason === 'credential_waiting' ? 'The VM holds an older credential' : h.reason === 'proxy_waiting' ? 'The VM holds an older proxy credential'
       : h.reason === 'login_waiting' ? loginShort(h.report?.login ?? null, clock) : 'The VM has no credential yet';
-    case 'held': return stateEntry(h)?.rule_id === MODEL_GONE_RULE && h.model ? `Model not found${on} · change or test` : h.reason === 'forbidden' ? `403${on} · replace or test` : h.reason === 'restricted' ? 'Restricted by the vendor · replace or test'
+    case 'held': return signInRefused(h) ? `Sign-in no longer accepted · ${CREDENTIAL_SHORT_FIX.sign_in}` : stateEntry(h)?.rule_id === MODEL_GONE_RULE && h.model ? `Model not found${on} · change or test` : h.reason === 'forbidden' ? `403${on} · replace or test` : h.reason === 'restricted' ? 'Restricted by the vendor · replace or test'
       : h.reason === 'billing' ? 'Refused over billing · replace or test' : h.reason === 'auth' ? `Credential rejected (401) · ${CREDENTIAL_SHORT_FIX[credentialKind(h.report)]}`
       : `${classWords(h.reason).replaceAll('_', ' ')}${on} · clear or test`;
     case 'at_limit': {
@@ -761,7 +775,7 @@ export function shortReason(h: Pick<AccountHealth, 'state' | 'reason' | 'model' 
       if (custom) return `${coolingEntryShort(custom, windows, statusRuleIds)}${on}`;
       return `${coolingShort(h.reason)}${on}${BANNED_CLASSES.has(h.reason) ? ` · ${h.reason === 'auth' ? CREDENTIAL_SHORT_FIX[credentialKind(h.report)] : 'replace'}` : ''}`;
     }
-    case 'proxy_failing': return 'Every call failed at its proxy (15 min)';
+    case 'proxy_failing': return 'Calls failing at its proxy';
     case 'credential_expiring': return `${h.reason === 'credential_expired' ? 'Expired' : 'Ends soon'} · ${CREDENTIAL_SHORT_FIX[credentialKind(h.report)]}`;
     case 'failing': return failing && failing.counted
       ? `${n(failing.failures)} of ${n(failing.counted)} calls failed in 1 h${failing.top[0] ? `, mostly ${lowerFirst(classWords(failing.top[0]))}` : ''}`
@@ -861,6 +875,15 @@ export function lastExchangeText(login: LoginReport, clock: (ms: number) => stri
   const codeText = login.last.code ? (LOGIN_CODE_WORDS[login.last.code] ?? login.last.code.replaceAll('_', ' ')) : '';
   return ` ${at} and failed${codeText ? `: ${codeText}` : ''}${login.failures > 1 ? ` (${n(login.failures)} in a row)` : ''}.`;
 }
+/** What the vendor made of the account's renewals, beyond the last exchange's code: its word for a refusal, and lost answers. */
+function renewalText(login: LoginReport, lang: Locale = 'en'): string {
+  const word = login.vendor_error && login.vendor_error !== 'other' ? login.vendor_error : null;
+  const lost = login.lost_answers ?? 0;
+  if (lang === 'zh') {
+    return `${word ? `供应商拒绝续期时给出的原因：${word}。` : ''}${lost > 0 ? `Gray 运行时本次启动以来，有 ${n(lost)} 次续期没有收到供应商的有效回应。供应商可能已签发新的刷新令牌，但没有送达。` : ''}`;
+  }
+  return `${word ? ` The vendor refused the renewal with: ${word}.` : ''}${lost > 0 ? ` ${lost === 1 ? '1 renewal' : `${n(lost)} renewals`} got no usable answer since Gray runtime started. The vendor may have issued a newer refresh token that never arrived.` : ''}`;
+}
 /**
  * A subscription account's sign-in as a sentence: "Your software signs it in inside the VM. Signed in. The last token
  * exchange was in the hour starting 5 PM and gave a token." The hours are the report's (the VM reports them to the hour).
@@ -870,7 +893,7 @@ export function loginText(login: LoginReport | null, clock: (ms: number) => stri
   if (lang === 'zh') {
     const who = '您的软件会在 VM 内部完成登录。';
     if (!login) return who;
-    const last = lastExchangeText(login, clock, 'zh');
+    const last = `${lastExchangeText(login, clock, 'zh')}${renewalText(login, 'zh')}`;
     const noRefresh = login.has_refresh_token === false ? ' 当前未持有刷新令牌。' : '';
     switch (login.state) {
       case 'signed_in': return `${who}已登录。${noRefresh}${last}`;
@@ -880,7 +903,7 @@ export function loginText(login: LoginReport | null, clock: (ms: number) => stri
   }
   const who = 'Your software signs it in inside the VM.';
   if (!login) return who;
-  const last = lastExchangeText(login, clock);
+  const last = `${lastExchangeText(login, clock)}${renewalText(login)}`;
   const noRefresh = login.has_refresh_token === false ? ' No refresh token is held.' : '';
   switch (login.state) {
     case 'signed_in': return `${who} Signed in.${noRefresh}${last}`;
@@ -1764,6 +1787,8 @@ export function onboarding({ relay, accounts, health, agent, served, priced, now
     grayRelay,
     { key: 'image', title: SETUP_STEP_TITLES_ZH.image!, owner: 'agent', done: relay.image !== null && relay.registry !== null && relay.token_url !== null,
       doneText: digest ? `${repository} · sha256:${digest}` : `${repository ?? '您的镜像'} · ${relay.registry ?? '您的镜像仓库'}`, todoText: '您的 Agent 会向 Gray 提交要运行的精确镜像及其所属镜像仓库。' },
+    { key: 'models', title: SETUP_STEP_TITLES_ZH.models!, owner: 'agent', done: models.length > 0, doneText: models.join(', '), todoText: '您的 Agent 会列出此部署在 Gray 上提供服务的模型。' },
+    ...(relay.private_pool ? [] : [{ key: 'prices', title: SETUP_STEP_TITLES_ZH.prices!, owner: 'agent' as const, done: priced, doneText: '已生效', todoText: '您的 Agent 会为每个模型设定价格；设置后立即生效，客户即可开始调用。' }]),
     { key: 'deploy', title: SETUP_STEP_TITLES_ZH.deploy!, owner: vm?.release === 'unproposed' || (!vm?.release && !hasVm && vm?.quota?.state === 'requested') ? 'gray' : 'agent', done: hasVm, doneText: 'Gray 已为您创建 VM',
       failed: vm?.release === 'approve' ? DEPLOY_APPROVE_FIRST_ZH
         : deployFailed && vm?.release !== 'unproposed' && vm?.release !== 'ready' && !releaseAgain ? `${vm?.failure ?? '部署未能完成。'} 请前往“VM”标签页查看处理步骤。` : null,
@@ -1779,13 +1804,11 @@ export function onboarding({ relay, accounts, health, agent, served, priced, now
     { key: 'deliver', title: SETUP_STEP_TITLES_ZH.deliver!, owner: 'agent', done: vm ? (vm.state === 'running' && !vm.awaitingDelivery) || (vm.state === 'restarting' && !!vm.delivered) : booted,
       doneText: vm?.state === 'restarting' ? '已下发，VM 正在使用您的镜像重启。' : '您的镜像正在 VM 中运行', command: vm?.awaitingDelivery ? kitRun('deliver') : undefined, commandLead: '您的 Agent 需在 kit 目录中运行以下命令：',
       todoText: vm?.awaitingDelivery ? 'VM 正在等待镜像下发。' : '您的 Agent 会将镜像发送至等待中的 VM 并触发重启；下发过程中还会向 Gray 上报您的账户列表。' },
-    { key: 'models', title: SETUP_STEP_TITLES_ZH.models!, owner: 'agent', done: models.length > 0, doneText: models.join(', '), todoText: '您的 Agent 会列出此部署在 Gray 上提供服务的模型。' },
     { key: 'accounts', title: SETUP_STEP_TITLES_ZH.accounts!, owner: 'agent', done: listed.length > 0, doneText: `${n(listed.length)} 个账户`, todoText: 'Gray 会列出 gray-assistant 在镜像下发或后续上报时从您的软件中发现的账户。' },
     { key: 'credentials', title: SETUP_STEP_TITLES_ZH.credentials!, owner: 'agent', done: holding > 0, doneText: `已加密下发 ${n(holding)} / ${n(listed.length || holding)} 个`,
       command: kitRun('accounts push'), commandLead: '您的 Agent 需运行的命令：',
       todoText: 'gray-assistant 会从您的软件读取每个账户的密钥并加密发送至 VM，只有该 VM 可以解密读取。' },
-    relay.private_pool ? poolStep(relay.private_pool, fmtClock, lang)
-      : { key: 'prices', title: SETUP_STEP_TITLES_ZH.prices!, owner: 'agent', done: priced, doneText: '已生效', todoText: '您的 Agent 会为每个模型设定价格；设置后立即生效，客户即可开始调用。' },
+    ...(relay.private_pool ? [poolStep(relay.private_pool, fmtClock, lang)] : []),
     { key: 'served', title: SETUP_STEP_TITLES_ZH.served!, owner: 'gray', done: served, doneText: '已有账户完成首笔客户请求', todoText: '当有账户成功完成一笔客户请求后，此步骤将变为绿色（失败请求不计入）。' },
   ] : [
     // The relay's coding agent does every step but Gray's from the instructions the person copies once
@@ -1807,6 +1830,12 @@ export function onboarding({ relay, accounts, health, agent, served, priced, now
     grayRelay,
     { key: 'image', title: 'Pin your image', owner: 'agent', done: relay.image !== null && relay.registry !== null && relay.token_url !== null,
       doneText: digest ? `${repository} · sha256:${digest}` : `${repository ?? 'Your image'} · ${relay.registry ?? 'your registry'}`, todoText: 'Your agent tells Gray the exact image to run and the registry it comes from.' },
+    // Gray makes a vendor's stack endpoint with the relay's first model of it (Models), so an enabled one means a model.
+    // Models and prices precede Deploy so the deployment has a publishable route before its VM starts.
+    { key: 'models', title: 'Add your models', owner: 'agent', done: models.length > 0, doneText: models.join(', '), todoText: 'Your agent lists the models your deployment serves on Gray.' },
+    // A relay sets its own prices (a free market): each takes effect when the agent applies it, with no approval.
+    // A private pool's relay states no price: the pool's request for quotes sets it, and its setup ends at ready.
+    ...(relay.private_pool ? [] : [{ key: 'prices', title: 'Price your models', owner: 'agent' as const, done: priced, doneText: 'In force', todoText: 'Your agent sets a price for each model. It takes effect at once, and customers can use the model.' }]),
     // Deploy is the agent's apply once Gray approved the VM, or the VM tab's button (docs/relay-stack-provisioner.md P5);
     // gray-assistant takes the VM's values from Gray by itself (P12), so nothing is published for the relay to copy.
     // A first Deploy that waits on a newer release (the pairing's can no longer start VMs) says whose turn it is: the
@@ -1831,18 +1860,13 @@ export function onboarding({ relay, accounts, health, agent, served, priced, now
     { key: 'deliver', title: 'Deliver your image', owner: 'agent', done: vm ? (vm.state === 'running' && !vm.awaitingDelivery) || (vm.state === 'restarting' && !!vm.delivered) : booted,
       doneText: vm?.state === 'restarting' ? 'Delivered. The VM is restarting with your image.' : 'Your image runs in the VM', command: vm?.awaitingDelivery ? kitRun('deliver') : undefined, commandLead: 'Your agent runs this in the kit directory:',
       todoText: vm?.awaitingDelivery ? 'The VM waits for its delivery.' : 'Your agent sends your image to the waiting VM, which restarts with it. The delivery also reports your accounts to Gray.' },
-    // Gray makes a vendor's stack endpoint with the relay's first model of it (Models), so an enabled one means a model.
-    { key: 'models', title: 'Add your models', owner: 'agent', done: models.length > 0, doneText: models.join(', '), todoText: 'Your agent lists the models your deployment serves on Gray.' },
     // The agent points gray-assistant's account source at the relay's own software (GUIDE §4) and adopts what it finds; the
     // keys go from there to gray-assistant and are sealed to the VM, never typed.
     { key: 'accounts', title: 'Add your accounts', owner: 'agent', done: listed.length > 0, doneText: plural(listed.length, 'account'), todoText: 'Gray lists the accounts gray-assistant reports from your software, at the delivery or at a later report.' },
     { key: 'credentials', title: 'Keys reach the VM', owner: 'agent', done: holding > 0, doneText: `${n(holding)} of ${n(listed.length || holding)} sealed`,
       command: kitRun('accounts push'), commandLead: 'The command your agent runs:',
       todoText: 'gray-assistant reads each account’s key from your software and sends it to the VM encrypted. Only the VM can read it.' },
-    // A relay sets its own prices (a free market): each takes effect when the agent applies it, with no approval.
-    // A private pool's relay states no price: the pool's request for quotes sets it, and its setup ends at ready.
-    relay.private_pool ? poolStep(relay.private_pool, fmtClock, lang)
-      : { key: 'prices', title: 'Price your models', owner: 'agent', done: priced, doneText: 'In force', todoText: 'Your agent sets a price for each model. It takes effect at once, and customers can use the model.' },
+    ...(relay.private_pool ? [poolStep(relay.private_pool, fmtClock, lang)] : []),
     { key: 'served', title: 'First request served', owner: 'gray', done: served, doneText: 'An account completed a customer’s request', todoText: 'This turns green when an account completes a customer’s request. A failed request doesn’t count.' },
   ];
   const anyFailed = steps.some(step => step.failed);

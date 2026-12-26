@@ -37,6 +37,10 @@ export function removeClosedOpsReads(client: QueryClient) {
 
 /** The cache key of one shared read: the caller's scope, then the path with its query string. */
 export const resourceKey = (scope: string, path: string) => ['resource', scope, path] as const;
+/** The sidebar badge count of unanswered feedback problems for `scope` (an integer alone, no customer text).
+ *  Uses `'resource'` so sign-out/scope changes drop it automatically, without an `/ops/` prefix so
+ *  `removeClosedOpsReads` drops the cached feedback list on step-up lapse while keeping only the badge count. */
+export const feedbackBadgeKey = (scope: string) => ['resource', scope, 'ops-feedback-badge'] as const;
 /** The query parameters that name a page of a list, not the list: `before`, `cursor` (Ops → Card orders) and
  *  `debt_after` (Ops → Held funds). */
 export const PAGE_PARAMS = ['before', 'cursor', 'debt_after'] as const;

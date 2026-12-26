@@ -349,6 +349,103 @@ export const kitRun = (command: string): string => `${KIT_RUN} ${command}`;
 
 export const RELAY_ALERT_REQUIRED_KINDS = ["relay_ejected", "relay_violation", "vm_billing_past_due", "offer_action_required", "vm_reclaimed", "vm_decided"] as const satisfies readonly (typeof RELAY_ALERT_KINDS)[number][];
 export type RelayAlertKind = (typeof RELAY_ALERT_KINDS)[number];
+
+/** Shared alert closure titles used when an alert ends without the underlying condition recovering. */
+export const ALERT_CLOSED_NO_VM = "An alert is closed because your deployment has no VM now";
+/** An `account_health` alert that ends while an account it named is paused: pausing fixes nothing. */
+export const ALERT_CLOSED_PAUSED = "Account alert closed because the affected accounts were paused, not fixed";
+export const RELEASE_MOVE_STOPPED = "Gray is no longer moving your VM to this release";
+
+/**
+ * Route-level sub-reasons emitted under `offer_action_required` with alert key `<reason>:<model>`.
+ * Pricing-rule compliance alerts use key `"offers"` and match none of these.
+ */
+export const OFFER_ROUTE_ISSUE_REASONS = [
+  "all_requests_declined",
+  "no_covering_account",
+  "checks_failing",
+  "unserved_for_days",
+] as const;
+export type OfferRouteIssueReason = (typeof OFFER_ROUTE_ISSUE_REASONS)[number];
+
+export interface OfferRouteIssue {
+  readonly reason: OfferRouteIssueReason;
+  readonly model: string;
+}
+
+export function isOfferRouteIssueReason(value: unknown): value is OfferRouteIssueReason {
+  return typeof value === "string" && (OFFER_ROUTE_ISSUE_REASONS as readonly string[]).includes(value);
+}
+
+/**
+ * Extracts the route-level sub-reason and model of an `offer_action_required` alert from `detail` or `alertKey`
+ * (`<reason>:<model>`). Returns null for pricing-compliance alerts (`key === "offers"`).
+ */
+export function offerRouteIssueOf(
+  alertKey?: string | null,
+  detail?: Readonly<Record<string, unknown>> | null,
+): OfferRouteIssue | null {
+  if (detail != null && isOfferRouteIssueReason(detail.reason) && typeof detail.model === "string" && detail.model !== "") {
+    return { reason: detail.reason, model: detail.model };
+  }
+  if (typeof alertKey === "string") {
+    const colon = alertKey.indexOf(":");
+    if (colon > 0) {
+      const prefix = alertKey.slice(0, colon);
+      const model = alertKey.slice(colon + 1);
+      if (isOfferRouteIssueReason(prefix) && model !== "") {
+        return { reason: prefix, model };
+      }
+    }
+  }
+  return null;
+}
+
+/** Canonical opened/resolved title for a route-level `offer_action_required` alert in English or Chinese. */
+export function offerRouteIssueTitle(
+  issue: OfferRouteIssue,
+  event: "opened" | "resolved",
+  lang: "en" | "zh" = "en",
+): string {
+  if (lang === "zh") {
+    switch (issue.reason) {
+      case "all_requests_declined":
+        return event === "resolved"
+          ? `部署已恢复接收 ${issue.model} 的请求`
+          : `部署拒绝了 ${issue.model} 的全部请求`;
+      case "no_covering_account":
+        return event === "resolved"
+          ? `健康账户已恢复覆盖 ${issue.model}`
+          : `没有健康账户覆盖 ${issue.model}`;
+      case "checks_failing":
+        return event === "resolved"
+          ? `${issue.model} 的模型检查已重新通过`
+          : `${issue.model} 的模型检查持续失败`;
+      case "unserved_for_days":
+        return event === "resolved"
+          ? `${issue.model} 已恢复提供服务`
+          : `${issue.model} 已连续 3 天未能提供服务`;
+    }
+  }
+  switch (issue.reason) {
+    case "all_requests_declined":
+      return event === "resolved"
+        ? `Your deployment is accepting requests for ${issue.model} again`
+        : `Your deployment declined all requests for ${issue.model}`;
+    case "no_covering_account":
+      return event === "resolved"
+        ? `A healthy account covers ${issue.model} again`
+        : `No healthy account covers ${issue.model}`;
+    case "checks_failing":
+      return event === "resolved"
+        ? `Checks for ${issue.model} are passing again`
+        : `Checks for ${issue.model} are failing`;
+    case "unserved_for_days":
+      return event === "resolved"
+        ? `${issue.model} is serving again`
+        : `${issue.model} has not been served for 3 days`;
+  }
+}
 /**
  * Gray's operators reclaimed a relay's VM (`vm_reclaimed`; POST /api/v1/ops/lane-stacks/{relay}/vm/reclaim): what the
  * relay keeps and how it comes back, in the notice (the console's message, the e-mail and the webhook) after the
@@ -383,6 +480,51 @@ export function vmNoteAccepted(note: string): boolean {
 }
 
 // ------------------------------------------------------------------------------------------------- prepaid VM billing
+
+/** Closed refusal and diagnostic code when a deployment has no publishable model and price yet. */
+export const NO_PRICED_MODEL = "no_priced_model";
+
+/** Canonical `lane_stack_vm_billing.last_renew_error` recorded when a failed, non-serving prepaid VM is not renewed at cycle end. */
+export const VM_NOT_RENEWED_FAILED_ERROR = "Not renewed: this VM has failed and is not serving.";
+/** Canonical `lane_stack_provision_ops.reclaim_reason` when a failed prepaid VM is reclaimed at grace end without renewal. */
+export const VM_NOT_RENEWED_FAILED_REASON = "The VM had still not recovered when the grace window ended, so it was not renewed (no renewal charge).";
+
+/** Which VM action brings an existing failed VM back to Running given `blocked.restart` and billing state. */
+export type FailedVmRecoveryAction = "restart" | "restart_renew" | "deploy" | "deploy_new_cycle" | "deploy_billing";
+
+export type FailedVmRecoveryBilling = {
+  readonly status: DeploymentBillingStatus;
+  readonly paid_until_ms: number | null;
+  readonly last_renew_error: string | null;
+};
+
+export function failedVmRecoveryActionOf(
+  restartRefusal: string | null | undefined,
+  billing?: FailedVmRecoveryBilling | null,
+  nowMs: number = Date.now(),
+): FailedVmRecoveryAction {
+  if (restartRefusal === "billing_inactive") {
+    if (billing != null) {
+      const hasPaidCycle =
+        billing.status === "pending_activation" ||
+        ((billing.status === "active" || billing.status === "inactive") && billing.paid_until_ms !== null && billing.paid_until_ms > nowMs);
+      return hasPaidCycle ? "deploy" : "deploy_new_cycle";
+    }
+    return "deploy";
+  }
+  if (restartRefusal === "billing_past_due") {
+    if (billing?.last_renew_error === VM_NOT_RENEWED_FAILED_ERROR) return "deploy_new_cycle";
+    return "deploy_billing";
+  }
+  if (
+    billing != null &&
+    ((billing.status === "past_due" && billing.last_renew_error === VM_NOT_RENEWED_FAILED_ERROR) ||
+      (billing.status === "active" && billing.paid_until_ms !== null && billing.paid_until_ms <= nowMs))
+  ) {
+    return "restart_renew";
+  }
+  return "restart";
+}
 
 /** Canonical `lane_stack_vm_billing.status` values shared across console, OpenAPI contract, and frontend. */
 export const VM_BILLING_STATUSES = ["pending_activation", "active", "inactive", "past_due", "reclaimed"] as const;

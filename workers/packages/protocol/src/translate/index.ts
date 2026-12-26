@@ -21,16 +21,20 @@ import {
   hasTranslationV6Features,
   hasTranslationV7Features,
   hasTranslationV8Features,
+  hasTranslationV9Features,
 } from "./decode.ts";
 import { type EncodeOptions, encodeRequest } from "./encode.ts";
 import { type NamespacedToolName, flattenNamespacedTool } from "./ir.ts";
 import { Refusal, TRANSLATION_CODES } from "./refusal.ts";
+export { TRANSLATED_BODY_MAX_BYTES } from "./limits.ts";
 import { type ResponseContext, decodeResponse, mintedReasoningId, renderResponse } from "./response.ts";
 import { Carrier, splitId } from "./carrier.ts";
 
+export { carrierOrigin } from "./carrier.ts";
+
 export { applyOutputCap, usesAnthropicAdaptiveThinking } from "./encode.ts";
 export { flattenNamespacedTool, type NamespacedToolName };
-export { hasGeminiModelFunctionResponse, hasResponsesV4Features, hasTranslationV5Features, hasTranslationV6Features, hasTranslationV7Features, hasTranslationV8Features };
+export { hasGeminiModelFunctionResponse, hasResponsesV4Features, hasTranslationV5Features, hasTranslationV6Features, hasTranslationV7Features, hasTranslationV8Features, hasTranslationV9Features };
 export { Refusal, TRANSLATION_CODES, type TranslationCode } from "./refusal.ts";
 export type { ResponseContext } from "./response.ts";
 export { StreamTranslator, TRANSLATOR_CALL_BYTES, TRANSLATOR_OP_BYTES, errorFrame } from "./stream.ts";
@@ -72,6 +76,17 @@ export function scrubNative(protocol: Protocol, body: Json): string[] {
   if (kept.length === input.length) return [];
   input.splice(0, input.length, ...kept);
   return ["reasoning_signature"];
+}
+
+/**
+ * What a client-visible opaque field (`thinking.signature`, `redacted_thinking.data`, `encrypted_content`) holds of this
+ * layer's (`Carrier`): `null` when it is none of it, a provider's own value; `empty` for a carrier with nothing in it, which
+ * marks reasoning whose upstream issued no signature (every Chat upstream's); `state` for one that carries what its
+ * upstream issued, which only a translation to that protocol can give back.
+ */
+export function carriedState(text: string): "empty" | "state" | null {
+  const carrier = Carrier.decode(text);
+  return carrier === undefined ? null : carrier.isEmpty() ? "empty" : "state";
 }
 
 /** An upstream request body and the advisory client fields it does not carry. */
@@ -189,6 +204,15 @@ const WITHOUT_V8: DecodeOptions = Object.freeze({
 });
 
 /**
+ * What `gray-lane-translation-v9` added, off: a frozen translation passes this so that the live default never reaches it
+ * (Anthropic Messages `thinking.display: "updates"` and top-level `safeguards`).
+ */
+const WITHOUT_V9: DecodeOptions = Object.freeze({
+  acceptAnthropicThinkingDisplayUpdates: false,
+  acceptAnthropicSafeguards: false,
+});
+
+/**
  * `gray-lane-translation-v2`'s `translateRequest`, frozen before Responses top-level
  * `client_metadata` was accepted in `gray-lane-translation-v3`.
  */
@@ -201,6 +225,7 @@ export function translateRequestV2(from: Protocol, to: Protocol, body: Json, pat
     ...WITHOUT_V6,
     ...WITHOUT_V7,
     ...WITHOUT_V8,
+    ...WITHOUT_V9,
   });
 }
 
@@ -218,6 +243,7 @@ export function translateRequestV3(from: Protocol, to: Protocol, body: Json, pat
     ...WITHOUT_V6,
     ...WITHOUT_V7,
     ...WITHOUT_V8,
+    ...WITHOUT_V9,
   });
 }
 
@@ -235,6 +261,7 @@ export function translateRequestV4(from: Protocol, to: Protocol, body: Json, pat
     ...WITHOUT_V6,
     ...WITHOUT_V7,
     ...WITHOUT_V8,
+    ...WITHOUT_V9,
   });
 }
 
@@ -250,6 +277,7 @@ export function translateRequestV5(from: Protocol, to: Protocol, body: Json, pat
     ...WITHOUT_V6,
     ...WITHOUT_V7,
     ...WITHOUT_V8,
+    ...WITHOUT_V9,
   });
 }
 
@@ -265,6 +293,7 @@ export function translateRequestV6(from: Protocol, to: Protocol, body: Json, pat
     acceptResponsesCodexTools: true,
     ...WITHOUT_V7,
     ...WITHOUT_V8,
+    ...WITHOUT_V9,
   });
 }
 
@@ -279,6 +308,20 @@ export function translateRequestV7(from: Protocol, to: Protocol, body: Json, pat
     acceptGeminiModelFunctionResponse: true,
     acceptResponsesCodexTools: true,
     ...WITHOUT_V8,
+    ...WITHOUT_V9,
+  });
+}
+
+/**
+ * `gray-lane-translation-v8`'s `translateRequest`, frozen before `gray-lane-translation-v9` added Anthropic
+ * Messages `thinking.display: "updates"` and top-level `safeguards`.
+ */
+export function translateRequestV8(from: Protocol, to: Protocol, body: Json, pathModel: string | undefined, stream: boolean): TranslatedRequest {
+  return runTranslateRequest(from, to, body, pathModel, stream, {
+    acceptClientMetadata: true,
+    acceptGeminiModelFunctionResponse: true,
+    acceptResponsesCodexTools: true,
+    ...WITHOUT_V9,
   });
 }
 

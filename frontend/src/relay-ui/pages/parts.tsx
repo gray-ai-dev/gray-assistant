@@ -1,9 +1,9 @@
 // Pieces several local pages share.
 import { useEffect, useState } from 'react';
 import { Check, Copy } from '../../components/icons';
-import { Badge, Button, copyText, Facts, Notice, SelectField, Stack, Text } from '../../ui';
+import { Badge, Button, copyText, Facts, Meter, Notice, SelectField, Stack, Text } from '../../ui';
 import type { AccountsView, Proxy } from '../api';
-import { proxyOption, type PanelState } from '../words';
+import { clockText, proxyOption, type PanelState, type QuotaWindow } from '../words';
 
 /** Copies one value (a one-time code) and says so on the button, as a code block's copy button does. */
 export function CopyButton({ value, label }: { value: string; label: string }) {
@@ -74,4 +74,38 @@ export function SourceNotice({ source, signIn = true }: { source: AccountsView['
     The folder of {source.path} is mounted read-only. Mount it writable for this page, or edit the file by hand.
   </Notice>;
   return null;
+}
+
+/**
+ * Vendor quota usage meters (`5-hour`, `Weekly`, `Weekly (Fable)`): compact inline bars for table rows, or full-size
+ * bars with reset timestamps on the account detail screen.
+ */
+export function QuotaMeters({ windows, now, compact = false }: { windows: readonly QuotaWindow[]; now: number; compact?: boolean }) {
+  if (windows.length === 0) return <Text as="span" size="meta" tone="muted">—</Text>;
+  return <Stack gap={compact ? 1 : 3} className={compact ? 'relay-ui-limits' : undefined}>
+    {windows.map(window => {
+      const valueText = window.resetText ? `${window.usedPercent}%, ${window.resetText}` : `${window.usedPercent}%`;
+      if (compact) {
+        return <div key={window.key} className="relay-ui-limit">
+          <div className="relay-ui-limit__head">
+            <Text as="span" size="meta" tone="muted" title={window.resetText ?? undefined}>
+              {window.label}{window.resetIn ? ` · ${window.resetIn}` : ''}
+            </Text>
+            <Text as="span" size="meta" mono tone={window.full ? 'danger' : undefined}>{window.usedPercent}%</Text>
+          </div>
+          <Meter className="relay-ui-limit__bar" value={window.usedPercent} max={100} label={`${window.label} quota used`} valueText={valueText} tone={window.full ? 'danger' : undefined} />
+        </div>;
+      }
+      return <Stack key={window.key} gap={1}>
+        <div className="relay-ui-limit__head">
+          <Text as="span" weight="medium">{window.label}</Text>
+          <Text as="span" mono tone={window.full ? 'danger' : undefined}>
+            {window.full ? `${window.usedPercent}% · Limit reached` : `${window.usedPercent}%`}
+          </Text>
+        </div>
+        <Meter size="md" className="relay-ui-limit__bar" value={window.usedPercent} max={100} label={`${window.label} quota used`} valueText={valueText} tone={window.full ? 'danger' : undefined} />
+        {window.resetText && window.resetAtMs !== null && <Text as="span" size="meta" tone="muted">{window.resetText} ({clockText(window.resetAtMs, now)})</Text>}
+      </Stack>;
+    })}
+  </Stack>;
 }

@@ -175,8 +175,12 @@ const COMMAND_NAMES: Readonly<Record<DeliverAction, string>> = {
 const RELAY_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 /** How long a command waits for another one's designation (its read, sign and write take milliseconds). */
 const DESIGNATION_LOCK_TIMEOUT_MS = 30_000;
-/** Gray's deployments whose named instance the first delivery adopts once the VM's quote proves it (as the agent, P12 rule 3). */
-const LIVE_DEPLOYMENTS: ReadonlySet<string> = new Set(["deploying", "running", "restarting"]);
+/**
+ * Gray's deployments whose named instance the first delivery adopts once the VM's quote proves it (P12 rule 3).
+ * Includes `failed` when Gray still names the VM (`app_id`, `lane_origin`, `kms_ca_pubkey` set), so a provider whose
+ * VM timed out before any model and price were added can add them and run `deliver` without deleting the VM.
+ */
+const DELIVERABLE_DEPLOYMENTS: ReadonlySet<string> = new Set(["deploying", "running", "restarting", "failed"]);
 /**
  * Attestation transport codes eligible for entry-origin rediscovery: `io` covers entry-unreachable errors (DNS, TCP,
  * outer TLS) as well as inner-tunnel timeout/close/TLS/no-certificate failures from `peer-tunnel.ts`, while
@@ -288,8 +292,8 @@ export function phase2Candidate(answer: unknown, relayId: string, chain: ChainCo
   const parsed = stackInstanceAnswerSchema.safeParse(answer);
   if (!parsed.success) throw new RelayKitError("usage", "Gray's answer names no lane instance this gray-assistant reads; upgrade gray-assistant, or tell Gray");
   const named = parsed.data;
-  if (named.app_id === null || named.lane_origin === null || named.kms_ca_pubkey === null || !LIVE_DEPLOYMENTS.has(named.deployment)) {
-    throw new RelayKitError("usage", `Gray names no running VM for this deployment yet (deployment ${named.deployment}): apply relay-stack.json again (the apply queues the Deploy), wait until the VM waits for your delivery, then run \`${agentCli()} deliver\` again`);
+  if (named.app_id === null || named.lane_origin === null || named.kms_ca_pubkey === null || !DELIVERABLE_DEPLOYMENTS.has(named.deployment)) {
+    throw new RelayKitError("usage", `Gray names no running VM for this deployment yet (deployment ${named.deployment}): add at least one model and its price, apply relay-stack.json again (the apply queues the Deploy), wait until the VM waits for your delivery, then run \`${agentCli()} deliver\` again`);
   }
   if (!isLaneBinding({ appId: named.app_id, kmsCaPubkey: named.kms_ca_pubkey })) throw new RelayKitError("usage", "Gray's answer names a lane instance that is not an app id and a KMS key");
   let laneOrigin: string;

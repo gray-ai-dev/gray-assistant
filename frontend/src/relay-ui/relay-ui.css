@@ -41,6 +41,27 @@
 .relay-ui-name { max-width: 16rem; }
 .relay-ui-proxy { max-width: 14rem; }
 
+/* Quota limit meters inside Accounts rows and the Account detail panel. */
+.relay-ui-limits { min-width: 10.5rem; }
+.relay-ui-limit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.relay-ui-limit__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.relay-ui-limit__bar { width: 100%; }
+.relay-ui-money { align-items: flex-end; }
+@media (max-width: 600px) {
+  .relay-ui-limits { min-width: 0; width: 100%; }
+  .relay-ui-money { align-items: flex-start; }
+}
+
 /* The accounts list: the selection column as wide as its checkbox, the group filter as wide as a group's name. */
 .relay-ui-select { width: 2.5rem; }
 /* On a phone a row is a card: a box with no label above it reads as clutter, and one account's proxy is changed on its

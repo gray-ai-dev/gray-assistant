@@ -24,7 +24,7 @@ export type RelayInfo = {
   config_default: boolean;
   source: { kind: 'file' | 'http' };
   agent: { state: AgentState; as_of_ms: number | null; ready: boolean; paused: boolean };
-  features: { image: boolean; sign_in?: boolean; push?: boolean; panel?: boolean };
+  features: { image: boolean; sign_in?: boolean; push?: boolean; panel?: boolean; earnings?: boolean };
   /** The relay tunnel and its CT monitor's verdict (docs/relay-tunnel.md); null without a tunnel section. */
   tunnel: { state: 'connected' | 'down'; name: string; ct: { state: 'ok' | 'alert' | 'unknown'; findings: number; checked_ms: number | null } | null } | null;
 };
@@ -102,6 +102,43 @@ export type SignInView = {
  */
 export type PanelAccount = StackAccount & { group: string | null };
 export type PanelView = { accounts: PanelAccount[]; health: StackHealth } | null;
+
+/** Per-account net earnings and estimated official list-price spend (`GET /ui/api/earnings?range=…`). `null` while unavailable. */
+export type EarningsRange = '7d' | '30d' | 'all';
+export type AccountEarningsRow = {
+  account_id: string;
+  paid_microusd: number;
+  accrued_microusd: number;
+  withheld_microusd: number;
+  net_earnings_microusd: number;
+  official_spend_microusd: number;
+  official_spend_complete: boolean;
+  unpriced_models: string[];
+  request_count: number;
+};
+export type AccountEarningsTotals = {
+  paid_microusd: number;
+  accrued_microusd: number;
+  withheld_microusd: number;
+  net_earnings_microusd: number;
+  official_spend_microusd: number;
+  official_spend_complete: boolean;
+  request_count: number;
+};
+export type AccountEarningsUnattributed = AccountEarningsTotals & {
+  unpriced_models: string[];
+};
+export type AccountEarningsView = {
+  range: EarningsRange;
+  generated_at_ms: number;
+  from_ms: number | null;
+  accounts_from_ms: number | null;
+  accounts: AccountEarningsRow[];
+  totals: AccountEarningsTotals;
+  unattributed: AccountEarningsUnattributed;
+  /** True when gray-assistant served the last cached figures after a refresh failure or 429 rate limit. */
+  stale?: boolean;
+} | null;
 
 export type HealthStatus = 'ok' | 'warn' | 'fail' | 'skip';
 

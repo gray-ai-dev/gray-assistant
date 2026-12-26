@@ -265,12 +265,12 @@ const STEP_STATE_TEXT: Readonly<Record<StepState, string>> = { done: 'done', cur
  * or pending; `done` is the short form for a checklist. The marker is the Checklist's, so a step reads the same in
  * both. Screen readers hear the state after the title.
  */
-export function Step({ title, done, state, actions, aside, children }: { title: ReactNode; done?: boolean; state?: StepState; actions?: ReactNode; aside?: ReactNode; children?: ReactNode }) {
+export function Step({ title, done, state, stateLabel, actions, aside, children }: { title: ReactNode; done?: boolean; state?: StepState; /** The state as read out, on a page in another language. */ stateLabel?: string; actions?: ReactNode; aside?: ReactNode; children?: ReactNode }) {
   const s = state ?? (done ? 'done' : undefined);
   return <li className={cx('ui-step', s && `ui-step--${s}`)} aria-current={s === 'current' ? 'step' : undefined}>
     <span className="ui-step__marker" aria-hidden="true">{s === 'done' ? <Check size={13} weight="bold" /> : s === 'failed' ? <X size={13} weight="bold" /> : null}</span>
     <div className="ui-step__body">
-      <span className="ui-step__title">{title}{s && s !== 'pending' && <span className="ui-sr-only"> ({STEP_STATE_TEXT[s]})</span>}</span>
+      <span className="ui-step__title">{title}{s && s !== 'pending' && <span className="ui-sr-only"> ({stateLabel ?? STEP_STATE_TEXT[s]})</span>}</span>
       {children}
     </div>
     {aside != null && aside !== false && <span className="ui-step__aside">{aside}</span>}

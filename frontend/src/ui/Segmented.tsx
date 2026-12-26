@@ -33,14 +33,62 @@ export type SegmentOption<T extends string> = {
  *  `hintAria` the same words for assistive technology, which it keeps. */
 export type SegmentReselect = { expanded: boolean; controls: string; onToggle: () => void; hint?: string; hintAria?: string };
 
+/**
+ * Which items of a one-line strip fit its room, for `overflow` (Tabs, SegmentedControl): null while every one does, else
+ * the values shown beside the More trigger, the current one always among them. Fitted from a hidden copy (`copy`) that
+ * holds every item and then the trigger, before the paint and again whenever the room (`area`) or an item changes.
+ */
+function useStripFit<T extends string>(overflow: boolean, items: readonly { value: T }[], value: T, layout: string) {
+  const copy = useRef<HTMLDivElement | null>(null), area = useRef<HTMLDivElement | null>(null);
+  const [fits, setFits] = useState<ReadonlySet<T> | null>(null);
+  const fitLayout = `${layout}#${value}`;
+  useLayoutEffect(() => {
+    if (!overflow) return;
+    const box = area.current, measure = copy.current;
+    if (!box || !measure) return;
+    const fit = () => {
+      const parts = [...measure.children] as HTMLElement[];
+      const more = parts.pop()!.getBoundingClientRect().width;
+      if (parts.length !== items.length) return;
+      const widths = parts.map(part => part.getBoundingClientRect().width);
+      const style = getComputedStyle(measure), px = (length: string) => parseFloat(length) || 0;
+      // The strip's own padding and border (a pill's track) are not room for its items.
+      const gap = px(style.columnGap), room = box.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - px(style.borderLeftWidth) - px(style.borderRightWidth);
+      const all = widths.reduce((sum, width, index) => sum + width + (index ? gap : 0), 0);
+      if (all <= room) { setFits(null); return; }
+      // The current item first, then the others in order while they and the More trigger fit.
+      const current = items.findIndex(item => item.value === value);
+      let used = more + (current >= 0 ? widths[current] + gap : 0);
+      const shown = new Set<T>(current >= 0 ? [items[current].value] : []);
+      for (let index = 0; index < items.length; index++) {
+        if (index === current) continue;
+        if (used + widths[index] + gap > room) break;
+        used += widths[index] + gap; shown.add(items[index].value);
+      }
+      setFits(shown);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    // The copy has no height and spans the area, so a wider word (a web font arriving) shows only on its items.
+    for (const part of measure.children) observer.observe(part);
+    return () => observer.disconnect();
+  }, [overflow, fitLayout]);
+  return { area, copy, fits };
+}
+
 /** A small set of mutually exclusive views or modes, shown as one pill. Base UI ToggleGroup (through Kumo) owns the
  *  pressed state (`aria-pressed`), one tab stop for the group and the arrow keys between segments.
  *
  *  With `reselect`, pressing the pressed segment again (a click, a tap, Enter or Space, or ↓) toggles what it opens: the
  *  segment carries `aria-expanded` and `aria-controls`, and a 12px handle at the foot of its fill shows it opens (on
  *  hover, on keyboard focus, always on touch, and held wider while open). A segment's `mark` slides to the segment that
- *  takes it next, like the fill. */
-export function SegmentedControl<T extends string>({ options, value, onValueChange, size = 'md', block, disabled, className, reselect, ...aria }: {
+ *  takes it next, like the fill.
+ *
+ *  With `overflow` the pill keeps to one line for a list that grows with the data (the Models page's vendors): the
+ *  options that do not fit go, in their order, into a More menu at the pill's end, as Tabs' `overflow` does. The pressed
+ *  option is always one of those shown. The More trigger is a tab stop of its own beside the group. */
+export function SegmentedControl<T extends string>({ options, value, onValueChange, size = 'md', block, disabled, className, reselect, overflow = false, moreLabel = 'More', ...aria }: {
   options: readonly SegmentOption<T>[];
   value: T;
   onValueChange: (value: T) => void;
@@ -50,6 +98,9 @@ export function SegmentedControl<T extends string>({ options, value, onValueChan
   disabled?: boolean;
   className?: string;
   reselect?: SegmentReselect;
+  /** Options past the control's room go into a More menu at its end (see above); give each a text label. */
+  overflow?: boolean;
+  moreLabel?: string;
   'aria-label': string;
 }) {
   // More segments than a phone is wide: the pill scrolls sideways, and the pressed segment is brought whole into
@@ -100,10 +151,41 @@ export function SegmentedControl<T extends string>({ options, value, onValueChan
     const tip = reselect && (reselect.hint ?? reselect.hintAria);
     return tip ? <Tooltip key={option.value} content={tip} delay={600} disabled={!opens || reselect.expanded || !reselect.hint}>{toggle}</Tooltip> : toggle;
   };
-  return <SlideGroup id={group}><ToggleGroup ref={holdPill} className={cx('ui-segmented', size === 'sm' && 'ui-segmented--sm', block && 'ui-segmented--block', className)} value={[value]} disabled={disabled}
+  const layout = options.map(option => `${option.value}:${typeof option.label === 'string' ? option.label : ''}`).join('|');
+  const { area, copy, fits } = useStripFit(overflow, options, value, layout);
+  const positionMethod = usePopupPositionMethod();
+  const pillClass = cx('ui-segmented', size === 'sm' && 'ui-segmented--sm', block && 'ui-segmented--block', className);
+  if (!overflow) return <SlideGroup id={group}><ToggleGroup ref={holdPill} className={pillClass} value={[value]} disabled={disabled}
     onValueChange={change} {...aria}>
     {options.map(segment)}
   </ToggleGroup></SlideGroup>;
+  const rest = fits ? options.filter(option => !fits.has(option.value)) : [];
+  return <SlideGroup id={group}><div ref={area} className="ui-segmented-area">
+    <div className={pillClass}>
+      <ToggleGroup className="ui-segmented__group" value={[value]} disabled={disabled} onValueChange={change} {...aria}>
+        {(fits ? options.filter(option => fits.has(option.value)) : options).map(segment)}
+      </ToggleGroup>
+      {rest.length > 0 && <BaseMenu.Root>
+        <BaseMenu.Trigger className="ui-segmented__item ui-segmented__more" disabled={disabled} aria-description={aria['aria-label']}>
+          {moreLabel}<CaretDown size={14} aria-hidden="true" />
+        </BaseMenu.Trigger>
+        <BaseMenu.Portal>
+          <BaseMenu.Positioner className="ui-menu-positioner" positionMethod={positionMethod} sideOffset={4} align="end" collisionPadding={8}>
+            <BaseMenu.Popup className="ui-menu">
+              {rest.map(option => <BaseMenu.Item key={option.value} className="ui-menu__item" disabled={option.disabled} onClick={() => onValueChange(option.value)}>
+                {option.icon}{option.label}
+              </BaseMenu.Item>)}
+            </BaseMenu.Popup>
+          </BaseMenu.Positioner>
+        </BaseMenu.Portal>
+      </BaseMenu.Root>}
+    </div>
+    {/* The copy the pill is fitted from: every option and the More trigger, laid out alike, never seen or reached. */}
+    <div ref={copy} className={cx(pillClass, 'ui-segmented__copy')} aria-hidden="true" inert>
+      {options.map(option => <span key={option.value} className="ui-segmented__item"><span className="ui-segmented__label">{option.icon}{option.label}</span></span>)}
+      <span className="ui-segmented__item ui-segmented__more">{moreLabel}<CaretDown size={14} aria-hidden="true" /></span>
+    </div>
+  </div></SlideGroup>;
 }
 
 export type TabItem<T extends string> = { value: T; label: ReactNode; count?: ReactNode; href?: string; disabled?: boolean };
@@ -134,9 +216,6 @@ export function Tabs<T extends string>({ items, value, onValueChange, className,
   id?: string;
   'aria-label': string;
 }) {
-  // Overflow: which tabs the strip shows (null: every one fits), fitted from the hidden copy.
-  const copy = useRef<HTMLDivElement | null>(null), area = useRef<HTMLDivElement | null>(null);
-  const [fits, setFits] = useState<ReadonlySet<T> | null>(null);
   const positionMethod = usePopupPositionMethod();
   const strip = useRef<HTMLElement | null>(null);
   const holdStrip = useCallback((node: HTMLElement | null) => { strip.current = node; }, []);
@@ -162,36 +241,8 @@ export function Tabs<T extends string>({ items, value, onValueChange, className,
     for (const tab of box.children) observer.observe(tab);
     return () => observer.disconnect();
   }, [value, layout]);
-  const fitLayout = `${layout}#${value}`;
-  useLayoutEffect(() => {
-    if (!overflow) return;
-    const box = area.current, measure = copy.current;
-    if (!box || !measure) return;
-    const fit = () => {
-      const parts = [...measure.children] as HTMLElement[];
-      const more = parts.pop()!.getBoundingClientRect().width;
-      if (parts.length !== items.length) return;
-      const widths = parts.map(part => part.getBoundingClientRect().width);
-      const gap = parseFloat(getComputedStyle(measure).columnGap) || 0, room = box.clientWidth;
-      const all = widths.reduce((sum, width, index) => sum + width + (index ? gap : 0), 0);
-      if (all <= room) { setFits(null); return; }
-      // The open tab first, then the others in order while they and the More trigger fit.
-      const current = items.findIndex(item => item.value === value);
-      let used = more + (current >= 0 ? widths[current] + gap : 0);
-      const shown = new Set<T>(current >= 0 ? [items[current].value] : []);
-      for (let index = 0; index < items.length; index++) {
-        if (index === current) continue;
-        if (used + widths[index] + gap > room) break;
-        used += widths[index] + gap; shown.add(items[index].value);
-      }
-      setFits(shown);
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(box);
-    observer.observe(measure);
-    return () => observer.disconnect();
-  }, [overflow, fitLayout]);
+  // Overflow: which tabs the strip shows (null: every one fits), fitted from the hidden copy.
+  const { area, copy, fits } = useStripFit(overflow, items, value, layout);
   const shownItems = overflow && fits ? items.filter(item => fits.has(item.value)) : items;
   const rest = overflow && fits ? items.filter(item => !fits.has(item.value)) : [];
   const held = rest.reduce((sum, item) => sum + (typeof item.count === 'number' ? item.count : 0), 0);

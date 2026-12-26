@@ -4,13 +4,21 @@ import { z } from "zod";
 import { LANE_RELAY_ID_PATTERN } from "./endpoint.ts";
 import { PEER_TUNNEL_PATH, STACK_IMAGE_STANDARD_PATTERN, STACK_KMS_CA_PUBKEY_PATTERN } from "./stack.ts";
 import {
+  ALERT_CLOSED_NO_VM,
+  ALERT_CLOSED_PAUSED,
   BOOT_EVENTS,
   BOOT_FAILURE_CLASSES,
   DEPLOYMENT_STATES,
+  failedVmRecoveryActionOf,
+  isOfferRouteIssueReason,
   KIT_RUN,
   kitRun,
   LEASE_EXPIRED_FIX,
   LEASE_OVERDUE_FIX,
+  NO_PRICED_MODEL,
+  OFFER_ROUTE_ISSUE_REASONS,
+  offerRouteIssueOf,
+  offerRouteIssueTitle,
   PROVISION_ENV_SOURCES,
   PROVISION_KINDS,
   PROVISION_OP_STATES,
@@ -18,10 +26,13 @@ import {
   RELAY_ALERT_REQUIRED_KINDS,
   RELAY_RELEASE_NOTICE_KINDS,
   RELEASE_MOVE_BLOCKS,
+  RELEASE_MOVE_STOPPED,
   TOKEN_SERVICE_CODES,
   WATCH_END_DETAILS,
   VM_APPROVED_FIX,
   VM_APPROVED_TITLE,
+  VM_NOT_RENEWED_FAILED_ERROR,
+  VM_NOT_RENEWED_FAILED_REASON,
   VM_RECLAIMED_FIX,
   VM_REFUSED_FIX,
   VM_REFUSED_TITLE,
@@ -29,11 +40,15 @@ import {
   VM_NOTE_MAX_CHARS,
   VM_NOTE_RULE,
   vmNoteAccepted,
+  type OfferRouteIssue,
+  type OfferRouteIssueReason,
   type ReleaseMoveBlock,
   type RelayReleaseNoticeKind,
   type BootEvent,
   type BootFailureClass,
   type DeploymentState,
+  type FailedVmRecoveryAction,
+  type FailedVmRecoveryBilling,
   type ProvisionEnvSource,
   type ProvisionEnvValue,
   type ProvisionKind,
@@ -61,13 +76,21 @@ import {
 // The closed word lists, from a file that imports nothing (stack-provision-words.ts), so the console's contract and the
 // frontend's tests that read it take them without this package's dependencies.
 export {
+  ALERT_CLOSED_NO_VM,
+  ALERT_CLOSED_PAUSED,
   BOOT_EVENTS,
   BOOT_FAILURE_CLASSES,
   DEPLOYMENT_STATES,
+  failedVmRecoveryActionOf,
+  isOfferRouteIssueReason,
   KIT_RUN,
   kitRun,
   LEASE_EXPIRED_FIX,
   LEASE_OVERDUE_FIX,
+  NO_PRICED_MODEL,
+  OFFER_ROUTE_ISSUE_REASONS,
+  offerRouteIssueOf,
+  offerRouteIssueTitle,
   PROVISION_ENV_SOURCES,
   PROVISION_KINDS,
   PROVISION_OP_STATES,
@@ -75,10 +98,13 @@ export {
   RELAY_ALERT_REQUIRED_KINDS,
   RELAY_RELEASE_NOTICE_KINDS,
   RELEASE_MOVE_BLOCKS,
+  RELEASE_MOVE_STOPPED,
   TOKEN_SERVICE_CODES,
   WATCH_END_DETAILS,
   VM_APPROVED_FIX,
   VM_APPROVED_TITLE,
+  VM_NOT_RENEWED_FAILED_ERROR,
+  VM_NOT_RENEWED_FAILED_REASON,
   VM_RECLAIMED_FIX,
   VM_REFUSED_FIX,
   VM_REFUSED_TITLE,
@@ -86,11 +112,15 @@ export {
   VM_NOTE_MAX_CHARS,
   VM_NOTE_RULE,
   vmNoteAccepted,
+  type OfferRouteIssue,
+  type OfferRouteIssueReason,
   type ReleaseMoveBlock,
   type RelayReleaseNoticeKind,
   type BootEvent,
   type BootFailureClass,
   type DeploymentState,
+  type FailedVmRecoveryAction,
+  type FailedVmRecoveryBilling,
   type ProvisionEnvSource,
   type ProvisionEnvValue,
   type ProvisionKind,
@@ -902,6 +932,15 @@ export const deployRetryLaterWords = (secondsLeft: number): FailureWords & { age
 
 /** `no_vm` refusing a Delete: the table's words are a Restart's (and a rollout's), which a Delete's would misname. */
 export const NO_VM_TO_DELETE_WORDS: FailureWords = { title: "There is no VM to delete.", fix: "Nothing to do: Deploy makes one when you need it.", side: "relay" };
+
+/** Default public-stack wording for `NO_PRICED_MODEL` (`STEP_FAILURE_WORDS`); pool-aware and failed-VM variants live in console `lane-stack/served.ts`. */
+const NO_PRICED_MODEL_PUBLIC_WORDS: FailureWords = {
+  title: "Add at least one model and its price before deploying.",
+  fix: "Your VM can connect to Gray only once this deployment has at least one active model with a price. Then deploy.",
+  agent: "Your VM can connect to Gray only once this deployment has at least one active model with a price. Add at least one model and its offer in relay_stack.models, then apply again to deploy.",
+  side: "relay",
+};
+
 /** A step's own failures the provisioner names (closed codes), each with its words for the panel. */
 export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
   not_admitted: { title: "Your workspace is not an approved supplier yet.", fix: "Gray reviews supplier applications; Deploy works once yours is approved.", side: "gray" },
@@ -936,6 +975,7 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
     side: "relay",
   },
   relay_incomplete: { title: "Your deployment record is missing what the VM needs.", fix: "Pair gray-assistant with this deployment and fill in its image and registry under Settings.", side: "relay" },
+  [NO_PRICED_MODEL]: NO_PRICED_MODEL_PUBLIC_WORDS,
   // docs/design/relay-outbound-only.md decision R10: a VM of this release has no public address, and only a gray-assistant
   // with the tunnel transport reaches it; an older one could not renew the VM's lease and its accounts would stop.
   kit_outdated: kitOutdatedWords(null, null),

@@ -4,24 +4,35 @@
 // accounts come from the relay's own software this screen changes nothing and still signs a subscription in.
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
-  Badge, Button, EmptyState, Field, Inline, LinkButton, Notice, Page, PageHeader, Panel, SegmentedControl, Skeleton, Stack, Text, TextInput, TextLink, toast, useConfirm, useWrite,
+  Badge, Button, DescriptionItem, DescriptionList, EmptyState, Field, InfoTip, Inline, LinkButton, Notice, Page, PageHeader, Panel, SegmentedControl, Skeleton, Stack, Stat, StatGroup, Text, TextInput, TextLink, toast, useConfirm, useWrite,
 } from '../../ui';
-import { ApiError, write, type Account, type AccountsView, type PanelView, type PastedCredentialType, type ProxiesView } from '../api';
+import { ApiError, write, type Account, type AccountEarningsView, type AccountsView, type EarningsRange, type PanelView, type PastedCredentialType, type ProxiesView } from '../api';
 import { useChanged, useLocal, useNow } from '../data';
 import { href, navigate } from '../router';
 import type { AccountPart } from '../screens';
 import {
-  connectionResetWords, panelConnectionReset,
-  clockText, credentialLabel, keyFits, keyHint, kindPhrase, panelAccount, panelState, parkReason, proxyAddress, recognizeKey, refusalText, refusalWords, signsIn, VENDOR_LABEL,
+  connectionResetWords, EARNED_TIP, EARNINGS_RANGES, earningsRow, exactMoney, keptEarnings, LIST_PRICE_SPEND_TIP, money, panelConnectionReset, panelWindows,
+  clockText, credentialLabel, keyFits, keyHint, kindPhrase, panelAccount, panelState, parkReason, proxyAddress, recognizeKey, refusalText, refusalWords, requestsCountText, signsIn, STACK_ENDPOINTS_SCOPE_NOTE, staleFiguresNote, unpricedModelsNote, VENDOR_LABEL,
 } from '../words';
 import { AccountSignIn } from './AccountSignIn';
-import { editable, ProxyPicker, SourceNotice } from './parts';
+import { editable, ProxyPicker, QuotaMeters, SourceNotice } from './parts';
+
+const EARNINGS_MS = 60_000;
 
 const refusal = (error: unknown): string => refusalWords(error instanceof ApiError ? error : null);
 
 export function AccountPage({ id, part }: { id: string; part: AccountPart | null }) {
   const accounts = useLocal<AccountsView>('accounts');
   const panel = useLocal<PanelView>('panel', { live: 30_000 });
+  const [range, setRange] = useState<EarningsRange>('7d');
+  const earnings = useLocal<AccountEarningsView>(`earnings?range=${range}`, { live: EARNINGS_MS });
+  const [keptByRange, setKeptByRange] = useState<Partial<Record<EarningsRange, NonNullable<AccountEarningsView>>>>({});
+  useEffect(() => {
+    const live = earnings.data;
+    if (live !== null) {
+      setKeptByRange(prev => (prev[live.range] === live ? prev : { ...prev, [live.range]: live }));
+    }
+  }, [earnings.data]);
   const now = useNow(30_000);
   const view = accounts.data;
   const source = view?.source;
@@ -57,10 +68,15 @@ export function AccountPage({ id, part }: { id: string; part: AccountPart | null
   </Page>;
 
   const gray = panel.data ?? undefined;
+  const earningsState = keptEarnings(earnings.data, earnings.error, keptByRange[range] ?? null);
+  const earningsData = earningsState.data ?? undefined;
   const state = panelState(gray, account, now);
   const group = panelAccount(gray, account)?.group ?? null;
   const resetFound = panelConnectionReset(gray, account);
   const reset = resetFound && connectionResetWords(resetFound, now);
+  const windows = panelWindows(gray, account, now);
+  const accountEarnings = earningsRow(earningsData, account);
+  const knownOnGray = !gray || panelAccount(gray, account) !== null;
   const subscription = signsIn(account.credential_type);
   return <Page size="narrow">
     <Stack gap={6}>
@@ -81,6 +97,54 @@ export function AccountPage({ id, part }: { id: string; part: AccountPart | null
       {account.panel_id && account.panel_id !== account.account_id && <Text size="support" tone="muted">On Gray’s panel it is {account.panel_id}.</Text>}
       {account.sealed.state === 'parked' && <Notice tone="warning" title="Left out of the VM">{parkReason(account.sealed.reason)}</Notice>}
       <SourceNotice source={source} signIn={subscription} />
+
+      <Panel title="Quota limits">
+        {windows.length > 0
+          ? <QuotaMeters windows={windows} now={now} />
+          : <Text size="support" tone="muted">
+              {!panel.loading && (panel.error !== null || panel.data === null)
+                ? 'Quota limits aren’t available while Gray isn’t answering.'
+                : 'No vendor quota windows reported for this account.'}
+            </Text>}
+      </Panel>
+
+      <Panel title="Earnings & spend" actions={<SegmentedControl size="sm" aria-label="Earnings period" value={range} onValueChange={setRange} options={[...EARNINGS_RANGES]} />}>
+        {earnings.loading && !earningsData
+          ? <Skeleton lines={3} label="Loading earnings and spend" />
+          : !earningsData
+            ? <Text size="support" tone="muted">Earnings and list-price spend aren’t available right now.</Text>
+            : !accountEarnings && !knownOnGray
+              ? <Text size="support" tone="muted">This account isn’t on Gray yet.</Text>
+              : <Stack gap={4}>
+                  {earningsState.stale && <Text size="meta" tone="muted">{staleFiguresNote(earningsData.generated_at_ms, now)}</Text>}
+                  <StatGroup>
+                    <Stat
+                      size="sm"
+                      label={<InfoTip term="Earned">{EARNED_TIP}</InfoTip>}
+                      value={<Text as="span" title={exactMoney(accountEarnings?.net_earnings_microusd ?? 0)}>{money(accountEarnings?.net_earnings_microusd ?? 0)}</Text>}
+                    />
+                    <Stat
+                      size="sm"
+                      label={<InfoTip term="List-price spend">{LIST_PRICE_SPEND_TIP}</InfoTip>}
+                      value={<Text as="span" title={exactMoney(accountEarnings?.official_spend_microusd ?? 0)}>
+                        {accountEarnings && !accountEarnings.official_spend_complete
+                          ? `${money(accountEarnings.official_spend_microusd)}*`
+                          : money(accountEarnings?.official_spend_microusd ?? 0)}
+                      </Text>}
+                    />
+                  </StatGroup>
+                  <DescriptionList compact>
+                    <DescriptionItem label="Paid (before holdback)"><Text as="span" mono title={exactMoney(accountEarnings?.paid_microusd ?? 0)}>{money(accountEarnings?.paid_microusd ?? 0)}</Text></DescriptionItem>
+                    <DescriptionItem label="Accrued"><Text as="span" mono title={exactMoney(accountEarnings?.accrued_microusd ?? 0)}>{money(accountEarnings?.accrued_microusd ?? 0)}</Text></DescriptionItem>
+                    <DescriptionItem label="Withheld"><Text as="span" mono title={exactMoney(accountEarnings?.withheld_microusd ?? 0)}>{money(accountEarnings?.withheld_microusd ?? 0)}</Text></DescriptionItem>
+                    <DescriptionItem label="Served traffic"><Text as="span" mono>{requestsCountText(accountEarnings?.request_count ?? 0)}</Text></DescriptionItem>
+                  </DescriptionList>
+                  {accountEarnings && !accountEarnings.official_spend_complete && (
+                    <Text size="meta" tone="muted">{unpricedModelsNote(accountEarnings.unpriced_models)}</Text>
+                  )}
+                  <Text size="meta" tone="muted">{STACK_ENDPOINTS_SCOPE_NOTE}</Text>
+                </Stack>}
+      </Panel>
 
       {subscription && <Panel title="Sign-in" headingRef={headings['sign-in']} className="relay-ui-part">
         <AccountSignIn account={account} />

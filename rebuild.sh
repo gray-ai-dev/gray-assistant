@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Rebuilds the gray-assistant image of v1.14.1-4681006a7a5f for one platform from this tree, with the build command of
+# Rebuilds the gray-assistant image of v1.15.0-ecb88f6b3849 for one platform from this tree, with the build command of
 # deploy/relay/image/release.sh (the script Gray publishes with): the same Dockerfile, build arguments, labels and
 # annotations, and prints the platform's OCI manifest digest. Compare it with the published image's manifest for the
 # same platform (README.md, "Rebuild"):
 #
 #   ./rebuild.sh                              # linux/amd64
 #   PLATFORM=linux/arm64 ./rebuild.sh
-#   docker buildx imagetools inspect ghcr.io/gray-ai-dev/gray-assistant:4681006a7a5f     # the published digests, per platform
+#   docker buildx imagetools inspect ghcr.io/gray-ai-dev/gray-assistant:ecb88f6b3849     # the published digests, per platform
 #
 # The build fixes every time in the image to the commit's (SOURCE_DATE_EPOCH, rewrite-timestamp), as
 # deploy/relay/image/release.sh does when it passes SOURCE_DATE_EPOCH. rewrite-timestamp sets only the times later
@@ -20,11 +20,11 @@
 # frontend/package-lock.json).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-commit=4681006a7a5f00352658d2f69f42e7dc2b291c37
-epoch=1797839259
+commit=ecb88f6b384993ece48027693694732b945cea0e
+epoch=1798297379
 platform=${PLATFORM:-linux/amd64}
-image=ghcr.io/gray-ai-dev/gray-assistant:4681006a7a5f
-version=1.14.1+4681006a7a5f
+image=ghcr.io/gray-ai-dev/gray-assistant:ecb88f6b3849
+version=1.15.0+ecb88f6b3849
 out="$here/rebuild"
 command -v docker >/dev/null 2>&1 || { echo "rebuild.sh: docker is required" >&2; exit 2; }
 rm -rf "$out" && mkdir -p "$out"

@@ -1354,6 +1354,19 @@ export function stackInstanceLine(
       : null;
   if (adopted === null) {
     if (otherRelay !== null) return { status: "fail", message: `stack instance: none adopted; ${otherRelay}` };
+    if (named !== null && named.deployment === "failed" && named.app_id !== null && named.lane_origin !== null) {
+      const failedTunnel = tunnelOriginOf(named.lane_origin);
+      if (failedTunnel !== null && failedTunnel.relayId !== relayId) {
+        return {
+          status: "fail",
+          message: `stack instance: none adopted; Gray names app ${named.app_id} at ${named.lane_origin}, the entry's tunnel to deployment ${failedTunnel.relayId}'s VM, not this deployment's (${relayId}): gray-assistant refuses it (lane_instance_tunnel_other_relay); ask Gray to correct your lane instance`,
+        };
+      }
+      return {
+        status: "warn",
+        message: `stack instance: VM failed to finish starting (app ${named.app_id} at ${named.lane_origin}); check the VM & Releases › VM tab, make sure this deployment has at least one active model and price (wait about a minute after adding them), click Deploy again or Retry boot on the VM & Releases › VM tab to bring the existing VM back to Running, then run \`${agentCli()} deliver\``,
+      };
+    }
     return live === null
       ? { status: "skip", message: "stack instance: waiting for the VM's quote (Gray names no running VM for this deployment yet; Deploy it in the panel)" }
       : { status: "warn", message: `stack instance: waiting for the VM's quote (Gray names app ${live.app_id} at ${live.lane_origin}, ${live.deployment}; it is adopted when that VM asks for its pull token)` };

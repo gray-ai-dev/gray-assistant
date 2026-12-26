@@ -87,6 +87,9 @@ export type SidebarProps = {
   className?: string;
 };
 
+/** The height of the fade at the foot of the links (shell.css `.ui-sidebar__scroll`), px: a link under it is not yet in view. */
+const SCROLL_FADE = 40;
+
 function SidebarLink({
   item,
   collapsed,
@@ -184,7 +187,7 @@ export function Sidebar({
       if (!active) return;
       const sRect = scroller.getBoundingClientRect();
       const aRect = active.getBoundingClientRect();
-      if (aRect.bottom > sRect.bottom) scroller.scrollTop += aRect.bottom - sRect.bottom + 8;
+      if (aRect.bottom > sRect.bottom - SCROLL_FADE) scroller.scrollTop += aRect.bottom - sRect.bottom + SCROLL_FADE;
       else if (aRect.top < sRect.top) scroller.scrollTop -= sRect.top - aRect.top + 8;
     };
     ensureActiveVisible();

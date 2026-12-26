@@ -35,6 +35,8 @@
 .ui-panel { min-width: 0; border-radius: var(--radius-panel); background: var(--surface); }
 .ui-panel > .ui-section-header { margin: 0; padding: var(--space-4) var(--space-5) 0; align-items: center; }
 .ui-panel > .ui-section-header:last-child { padding-bottom: var(--space-4); }
+/* A small header of a title and an action keeps the action on the title's line, in a narrow column too. */
+.ui-panel > .ui-section-header--sm:not(:has(.ui-section-header__description)) > .ui-section-header__text { flex-basis: 4rem; }
 .ui-panel > .ui-section-header + .ui-panel__body { padding-top: var(--space-4); }
 .ui-panel > .ui-section-header + .ui-panel__body--flush { padding-top: var(--space-2); }
 .ui-panel__body { padding: var(--space-5); }
@@ -131,6 +133,8 @@
 .ui-button--ghost { border-color: transparent; background: transparent; }
 @media (hover: hover) and (pointer: fine) { .ui-button--ghost:where(:not(:disabled, [data-disabled], [aria-disabled="true"])):hover { background: var(--surface-hover); border-color: transparent; } }
 .ui-button--muted { color: var(--muted); }
+/* Names switched on and off side by side: the pressed ones are filled and ringed, the others are bare. */
+.ui-toggles > .ui-button[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 @media (hover: hover) and (pointer: fine) { .ui-button--muted:where(:not(:disabled, [data-disabled], [aria-disabled="true"])):hover { color: var(--text); } }
 .ui-button--muted:focus-visible { color: var(--text); }
 .ui-button--danger { color: var(--red); border-color: var(--button-border, color-mix(in srgb, var(--red) 45%, var(--control-border))); background: var(--button-danger-bg, var(--button-bg)); }
@@ -147,6 +151,9 @@
 .ui-button--icon.ui-button--inline::before { content: ""; position: absolute; inset: calc((22px - var(--control-height-sm)) / 2); }
 .ui-button--wrap { height: auto; min-height: var(--control-height); padding-block: 7px; justify-content: flex-start; text-align: start; white-space: normal; }
 .ui-button--wrap.ui-button--sm { min-height: var(--control-height-sm); padding-block: 5px; }
+/* One line, cut where the room ends. Only the inline axis clips: the underline of a text-styled button stays. */
+.ui-button--truncate { flex-shrink: 1; max-width: 100%; justify-content: flex-start; }
+.ui-button__label { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .ui-button:disabled, .ui-button[data-disabled], .ui-button[aria-disabled="true"] { cursor: not-allowed; opacity: .45; }
 .ui-button[aria-busy="true"] { cursor: progress; }
 .ui-button:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
@@ -318,11 +325,20 @@
    and is positioned too, so it paints above the fill by order; the pill once sat at z-index -1 under an isolated button,
    which held only while the button kept its own stacking context. */
 .ui-segmented__item { position: relative; }
+/* The narrowest phones: five short choices (a spend limit) fit the width of a sheet. */
+@media (max-width: 359px) { .ui-segmented__item { padding-inline: 8px; } }
 .ui-segmented__pill { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); }
 .ui-segmented__label { position: relative; display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
 .ui-segmented__item[aria-pressed="true"] { color: var(--accent-foreground); }
 .ui-segmented__item:is(:disabled, [data-disabled]) { cursor: not-allowed; opacity: .45; }
 .ui-segmented__item:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+/* `overflow`: the options and the More trigger share one track; the fitting copy is laid out alike, never seen. */
+.ui-segmented-area { position: relative; min-width: 0; width: 100%; }
+.ui-segmented__group { display: flex; align-items: center; gap: inherit; height: 100%; min-width: 0; }
+.ui-segmented__more { flex: none; }
+.ui-segmented__more[data-popup-open] { color: var(--text); }
+.ui-segmented__copy { position: absolute; inset: 0 0 auto; width: auto; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.ui-segmented__copy > .ui-segmented__item { flex: none; }
 /* A segment that opens something when pressed again (`reselect`): a 12 × 2px handle at the foot of the pressed item,
    rendered as a sibling of the sliding pill so horizontal scale projection never stretches it. Hidden at rest for a
    mouse, faded in on hover and keyboard focus, always faintly there on touch, squeezed while pressed, and held wider
@@ -791,3 +807,10 @@
 .ui-view-switch__pane { width: 100%; min-width: 0; }
 /* Staggered entrance wrapper for chart cards (ChartReveal, motion.tsx). */
 .ui-chart-reveal { display: flex; flex-direction: column; min-width: 0; }
+
+/* SplitButton: the two halves read as one control, a hairline apart. */
+.ui-split-button { display: inline-flex; gap: 1px; min-width: 0; }
+.ui-split-button > .ui-button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.ui-split-button > .ui-split-button__more { border-start-start-radius: 0; border-end-start-radius: 0; }
+/* While the action cannot be run the arrow looks the same, though what the action will be can still be chosen. */
+.ui-split-button:has(> :first-child:is(:disabled, [data-disabled], [aria-disabled="true"])) > .ui-split-button__more { opacity: .45; }

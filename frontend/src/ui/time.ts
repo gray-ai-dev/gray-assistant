@@ -92,8 +92,8 @@ const twelveHour = (cycle: HourCycle) => cycle === 'h11' || cycle === 'h12';
 const resolve = (style: TimeStyle = {}) => ({ locale: style.locale ?? consoleLocale(), hourCycle: style.hourCycle ?? browserHourCycle(), timeZone: style.timeZone });
 const zoned = (timeZone?: string): Intl.DateTimeFormatOptions => timeZone ? { timeZone } : {};
 
-/** "2026-12-15", the calendar day of `ms` in the zone (the reader's own when unset). */
-function dayKey(ms: number, timeZone?: string) {
+/** "2026-12-15", the calendar day of `ms` in the zone (the reader's own when unset): the day a date field was set to. */
+export function dayKey(ms: number, timeZone?: string) {
   return format('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', ...zoned(timeZone) }).format(ms);
 }
 /** Whether two moments fall on the same calendar day in the zone (the reader's own when unset). */

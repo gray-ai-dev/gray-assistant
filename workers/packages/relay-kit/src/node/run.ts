@@ -32,7 +32,8 @@
 import { availableParallelism } from "node:os";
 import { performance } from "node:perf_hooks";
 import { ed25519PublicKey, ed25519Sign } from "@gray/attest";
-import { isObject, parseSerde, toJsonString, type JsonObject } from "@gray/json";
+import type { StackAccountEarningsRange } from "@gray/control";
+import { isObject, parseSerde, toJsonString, type JsonObject, type SerdeValue } from "@gray/json";
 import { bytesToHex, randomBytes } from "@gray/relay-connector";
 import type { QuoteVerifier } from "@gray/lane-verify";
 import { checkVerifiedReport } from "../verified-report.ts";
@@ -73,6 +74,7 @@ import type { RelayKeyFile } from "../keys.ts";
 import type { DaemonSchedule } from "../daemon/types.ts";
 import { readUiPort, uiMarkerPath } from "./ui/marker.ts";
 import { createRelayUiHandler, startRelayUi, type RunningRelayUi, type UiHandler } from "./ui/server.ts";
+import type { StackPost } from "./stack.ts";
 
 export interface RunIo {
   readonly stdout: (line: string) => void;
@@ -93,6 +95,8 @@ export interface RunRelayOptions {
   readonly uiPublicOrigin?: () => string | null;
   /** Tests only: the built page to serve instead of the package's `assets/ui`. */
   readonly uiBundleDir?: string;
+  /** Tests only: fake Gray POST handler for the embedded UI's `panelView` and `accountEarnings` reads. */
+  readonly uiGrayPost?: StackPost;
   /**
    * The tunnel's seams (children, admin API, certificate), the CT sources' and the alert channel's `fetch`, and the
    * tunnel's clock (its logins are judged by the rendezvous's real clock even when a test fixes `io.now`); tests
@@ -369,6 +373,34 @@ export async function startRelay(options: RunRelayOptions): Promise<RunningRelay
     if (tunnel !== null && tunnel.view().state === "connected") return { origin: tunnel.view().origin, mode: "tunnel" };
     return { origin: tokenOrigin, mode: "public" };
   };
+  const uiStackOps =
+    stack === null
+      ? {}
+      : {
+          panelView: async (): Promise<SerdeValue | null> => {
+            const { readPanelView } = await import("./panel-view.ts");
+            const read = await readPanelView({
+              config,
+              seed: key.seed,
+              nowMs: options.io.now(),
+              random: randomBytes,
+              ...(options.uiGrayPost === undefined ? {} : { post: options.uiGrayPost }),
+            });
+            return read.ok ? ({ accounts: read.view.accounts, health: read.view.health } as unknown as SerdeValue) : null;
+          },
+          accountEarnings: async (range: StackAccountEarningsRange): Promise<SerdeValue | null> => {
+            const { readAccountEarnings } = await import("./account-earnings.ts");
+            const read = await readAccountEarnings({
+              config,
+              seed: key.seed,
+              nowMs: options.io.now(),
+              random: randomBytes,
+              range,
+              ...(options.uiGrayPost === undefined ? {} : { post: options.uiGrayPost }),
+            });
+            return read.ok ? (read.report as unknown as SerdeValue) : null;
+          },
+        };
   const uiPublic: UiHandler | null =
     uiConfig?.public === true
       ? await createRelayUiHandler({
@@ -378,6 +410,7 @@ export async function startRelay(options: RunRelayOptions): Promise<RunningRelay
           ...(options.uiBundleDir === undefined ? {} : { bundleDir: options.uiBundleDir }),
           ...(options.ca === undefined ? {} : { ca: options.ca }),
           ...(options.verifierModule === undefined ? {} : { verifierModule: options.verifierModule }),
+          ...uiStackOps,
           io: options.io,
         })
       : null;
@@ -556,6 +589,7 @@ export async function startRelay(options: RunRelayOptions): Promise<RunningRelay
         ...(options.uiBundleDir === undefined ? {} : { bundleDir: options.uiBundleDir }),
         ...(options.ca === undefined ? {} : { ca: options.ca }),
         ...(options.verifierModule === undefined ? {} : { verifierModule: options.verifierModule }),
+        ...uiStackOps,
         io: options.io,
       });
       ownUiPort = ui.port;

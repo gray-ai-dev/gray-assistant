@@ -4,12 +4,12 @@
 // `node --test` loads this file directly.
 import type { Locale } from './locale.ts';
 
-export const CALL_REASONS = ['container', 'vendor', 'connection_reset', 'not_dialed', 'other'] as const;
+export const CALL_REASONS = ['container', 'vendor', 'connection_reset', 'proxy', 'not_dialed', 'other'] as const;
 export type CallReason = typeof CALL_REASONS[number];
 /**
  * `declined`: the requests the relay's software declined before any vendor call, neither completed nor failed (absent
- * from a console before it). `reasons` has no `connection_reset` from a console before it (those resets are then under
- * `vendor`), and a console after this panel may send a reason it has no words for: each is read by its own key, so a
+ * from a console before it). `reasons` has no `connection_reset` or `proxy` from a console before each (those calls are
+ * then under `vendor`), and a console after this panel may send a reason it has no words for: each is read by its own key, so a
  * missing one counts 0 and an unknown one is left out of the breakdown.
  */
 export type CallCounts = { ok: number; failed: number; declined?: number; reasons: Partial<Record<CallReason, number>> };
@@ -22,6 +22,7 @@ export const CALL_REASON_WORDS: Readonly<Record<CallReason, { label: string; det
   container: { label: 'Your software', detail: 'Your software answered an error or closed the call before the vendor answered. It also does so when it has no account to send a call to: look at the vendor’s failures and at Needs attention first.' },
   vendor: { label: 'The vendor', detail: 'The vendor or the network failed the call: an error, a limit, a rejected credential or no connection.' },
   connection_reset: { label: 'Connection reset', detail: 'The connection to the vendor was reset.' },
+  proxy: { label: 'Account’s proxy', detail: 'The account’s proxy failed before the call reached the vendor.' },
   not_dialed: { label: 'Refused before the vendor', detail: 'Gray runtime refused the call before it reached the vendor: the account was cooling, or its credential isn’t one Gray knows.' },
   other: { label: 'Ended by Gray', detail: 'Gray ended the call, or the answer was over Gray runtime’s limit.' },
 };
@@ -30,6 +31,7 @@ const CALL_REASON_WORDS_ZH: Readonly<Record<CallReason, { label: string; detail:
   container: { label: '您的软件', detail: '您的软件在供应商响应前返回了错误或关闭了调用；当软件没有可用账户可发送调用时也会如此。请先查看供应商失败情况和“需要处理”。' },
   vendor: { label: '供应商', detail: '供应商或网络导致调用失败：例如返回错误、触发限额、凭据被拒或无法连接。' },
   connection_reset: { label: '连接重置', detail: '到供应商的连接被重置。' },
+  proxy: { label: '账户代理', detail: '账户的代理出现故障，调用未能到达供应商。' },
   not_dialed: { label: '发送至供应商前被拒', detail: 'Gray 运行时在调用到达供应商前拒绝了该调用：账户正在冷却中，或 Gray 尚未识别其凭据。' },
   other: { label: '由 Gray 终止', detail: 'Gray 终止了该调用，或响应超过了 Gray 运行时限制。' },
 };
@@ -57,6 +59,18 @@ export const accountLabel = (id: string, lang: Locale = 'en') => id || (lang ===
 
 /** A reason's count in a span, 0 when the console sent none for it. */
 export const reasonCount = (c: CallCounts, r: CallReason) => c.reasons[r] ?? 0;
+
+/** The accounts whose proxy failed calls in a span, named under that reason's row: the most calls first; '' when there is none. */
+export function proxyAccountsText(accounts: StackCalls['accounts'] | undefined, span: CallSpan, lang: Locale = 'en'): string {
+  const failed = (accounts ?? []).map(a => ({ id: a.account_id, calls: a[span].reasons?.proxy ?? 0 })).filter(a => a.calls > 0)
+    .sort((a, b) => b.calls - a.calls || (a.id < b.id ? -1 : 1));
+  if (failed.length === 0) return '';
+  const named = failed.slice(0, PROXY_ACCOUNTS_NAMED).map(a => lang === 'zh' ? `${a.id}（${n(a.calls)} 次）` : `${a.id} (${n(a.calls)})`).join(lang === 'zh' ? '、' : ', ');
+  const rest = failed.length - PROXY_ACCOUNTS_NAMED;
+  if (lang === 'zh') return `涉及账户：${named}${rest > 0 ? `，另有 ${rest} 个` : ''}。请检查代理，或为账户更换代理。`;
+  return `${failed.length === 1 ? 'Account' : 'Accounts'}: ${named}${rest > 0 ? ` and ${rest} more` : ''}. Check the proxy, or move the account to another.`;
+}
+const PROXY_ACCOUNTS_NAMED = 5;
 
 export const SPAN_WORDS: Readonly<Record<CallSpan, string>> = { hour: 'in the last hour', day: 'in the last 24 hours' };
 const SPAN_WORDS_ZH: Readonly<Record<CallSpan, string>> = { hour: '最近 1 小时', day: '最近 24 小时' };

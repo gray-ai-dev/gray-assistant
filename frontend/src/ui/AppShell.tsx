@@ -47,8 +47,9 @@ export type AppShellProps = {
   /** All jumpable routes for Cmd+K quick navigation. */
   jumpItems?: readonly ShellJumpItem[];
   onJump?: (href: string) => void;
-  /** Close mobile navigation drawer whenever the active route changes. */
-  routeKey?: string;
+  /** Tells when the reader leaves for another page, which closes the mobile drawer; returns the way to stop. Not when that
+   *  page is shown: it can arrive seconds later, over a drawer the reader has opened again. */
+  watchNavigation?: (started: () => void) => () => void;
   variant?: 'console' | 'auth';
   /** `paper`: the frame is a plain sheet, the docs' (no translucent gradient). */
   surface?: 'frame' | 'paper';
@@ -91,7 +92,7 @@ export function AppShell({
   banner,
   jumpItems = [],
   onJump,
-  routeKey,
+  watchNavigation,
   variant = 'console',
   surface = 'frame',
   labels,
@@ -118,9 +119,7 @@ export function AppShell({
     if (!isMobile) setMobileOpen(false);
   }, [isMobile]);
 
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [routeKey]);
+  useEffect(() => watchNavigation?.(() => setMobileOpen(false)), [watchNavigation]);
 
   const openCommand = useCallback(() => {
     setCommandQuery('');

@@ -409,12 +409,20 @@ a.ui-topbar__back:active {
   flex-direction: column;
   gap: 12px;
   padding: 2px 0 12px;
-  scroll-padding-block: 12px;
+  /* Below: the fade's 40px, so a link reached by Tab stops above it (Sidebar.tsx SCROLL_FADE for the current page). */
+  scroll-padding-block: 12px 40px;
+}
+/* On a short window the links scroll, and the last one shown was cut off sharply at the edge. While there is more below,
+   that edge fades (a scroll-driven animation, as .select-list; without one the edge stays sharp). */
+@property --sidebar-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes sidebar-fade { from { --sidebar-fade: 40px; } to { --sidebar-fade: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .ui-sidebar__scroll { mask-image: linear-gradient(to top, transparent 0, #000 var(--sidebar-fade)); animation: sidebar-fade linear both; animation-timeline: scroll(self); animation-range: calc(100% - 24px) 100%; }
 }
 .ui-sidebar--drawer .ui-sidebar__scroll {
   gap: 8px;
   padding: 2px 0 16px;
-  scroll-padding-bottom: 16px;
+  scroll-padding-bottom: 40px;
 }
 .ui-sidebar__nav {
   display: flex;
@@ -1022,8 +1030,9 @@ a.ui-topbar__back:active {
     display: none;
   }
 }
+/* The console's drawer has the switcher too; a page without one keeps it. */
 @media (max-width: 359px) {
-  .ui-topbar__actions .workspace-switcher {
+  .ui-shell:not(.ui-shell--auth) .ui-topbar__actions .workspace-switcher {
     display: none;
   }
 }

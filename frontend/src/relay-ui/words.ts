@@ -1,10 +1,13 @@
 // The local page's words: vendor and credential names, states, times and the sentences for the server's closed
 // refusal codes. Pure, so `words.test.mjs` reads each in Node.
 import { COMPATIBLE_VENDORS, compatibleRows, isCompatibleVendor } from '../runtime/lane-vendors.ts';
+import { exactMoney, money } from '../runtime/money.ts';
 import { connectionResetBadge, connectionResetsFoldText, connectionResetText, lastHourSince, type ConnectionReset } from '../runtime/relay-stack-calls.ts';
-import { serverStateText, shortReason, type AccountHealth } from '../runtime/relay-stack-health.ts';
-import type { Account, AgentState, CredentialType, HealthStatus, PanelAccount, PanelView, PastedCredentialType, Proxy, PushView, RelayInfo, Vendor } from './api';
+import { serverStateText, shortReason, type AccountHealth, type WindowState } from '../runtime/relay-stack-health.ts';
+import type { Account, AccountEarningsRow, AccountEarningsView, AgentState, CredentialType, EarningsRange, HealthStatus, PanelAccount, PanelView, PastedCredentialType, Proxy, PushView, RelayInfo, Vendor } from './api';
 import { formatClock, formatRelative } from '../ui/time.ts';
+
+export { exactMoney, money };
 
 export const VENDORS: readonly Vendor[] = ['anthropic', 'openai', 'chatgpt_codex', ...COMPATIBLE_VENDORS.map(v => v.id)];
 
@@ -451,3 +454,213 @@ export function healthGroups<L extends { status: string }>(lines: readonly L[]):
 /** What a sign-in's field takes back, by the prompt's `paste`. */
 export const pasteKind = (paste: string | null | undefined): 'code' | 'address' | 'other' | null =>
   paste == null ? null : paste === 'code' || paste === 'address' ? paste : 'other';
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Quota limits and earnings
+
+export const EARNINGS_RANGES: readonly { readonly value: EarningsRange; readonly label: string }[] = [
+  { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: 'all', label: 'All time' },
+];
+
+export type QuotaWindow = {
+  readonly key: WindowState['key'];
+  readonly label: string;
+  readonly usedPercent: number;
+  readonly full: boolean;
+  readonly warning: boolean;
+  readonly resetAtMs: number | null;
+  readonly resetIn: string | null;
+  readonly resetText: string | null;
+};
+
+/** Clear label for a vendor quota window in the local page: Anthropic 5h/7d/7d_oi and Codex primary/secondary. */
+export function quotaWindowLabel(w: Pick<WindowState, 'key' | 'window_minutes'>): string {
+  if (w.key === '5h') return '5-hour';
+  if (w.key === '7d') return 'Weekly';
+  if (w.key === '7d_oi') return 'Weekly (Fable)';
+  if (w.key === 'unified') return 'Overall';
+  if (w.window_minutes === null) return w.key === 'primary' ? 'Primary' : 'Secondary';
+  return w.window_minutes <= 360 ? '5-hour' : 'Weekly';
+}
+
+function quotaWindowRank(w: Pick<WindowState, 'key' | 'window_minutes'>): number {
+  if (w.key === '5h') return 0;
+  if (w.key === '7d') return 1;
+  if (w.key === '7d_oi') return 2;
+  if (w.key === 'unified') return 9;
+  if (w.window_minutes !== null) return w.window_minutes <= 360 ? 0 : 1;
+  return w.key === 'primary' ? 0 : 1;
+}
+
+/**
+ * Vendor quota windows reported by the VM for `account` (`panel.health.accounts[].report.windows`), ordered predictably:
+ * Anthropic (`5h`, `7d`, `7d_oi`) and Codex (5-hour then Weekly, regardless of primary/secondary swap), skipping
+ * `unified` unless it is the only window reported.
+ */
+export function panelWindows(panel: PanelView | undefined, account: Pick<Account, 'account_id' | 'panel_id'>, now: number): QuotaWindow[] {
+  if (!panel) return [];
+  const id = account.panel_id ?? account.account_id;
+  const health = panel.health.accounts.find(item => item.account_id === id);
+  const raw = health?.report?.windows ?? [];
+  const reported = raw.filter(w => w.used_percent !== null || w.status === 'rejected');
+  if (reported.length === 0) return [];
+  const specific = reported.filter(w => w.key !== 'unified');
+  const chosen = specific.length > 0 ? specific : reported;
+  return chosen
+    .map((w, index) => ({ w, index, rank: quotaWindowRank(w) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ w }) => {
+      const full = w.status === 'rejected' || (w.used_percent !== null && w.used_percent >= 100);
+      const rawPercent = w.used_percent ?? (full ? 100 : 0);
+      const usedPercent = Number.isFinite(rawPercent) ? Math.min(Math.max(Math.round(rawPercent), 0), 100) : 0;
+      const warning = !full && (w.status === 'allowed_warning' || usedPercent >= 80);
+      const resetAtMs = w.resets_at_minute_ms !== null && Number.isFinite(w.resets_at_minute_ms) ? w.resets_at_minute_ms : null;
+      const resetIn = resetAtMs !== null && Number.isFinite(now) && resetAtMs > now ? durationText(resetAtMs - now) : null;
+      return {
+        key: w.key,
+        label: quotaWindowLabel(w),
+        usedPercent,
+        full,
+        warning,
+        resetAtMs,
+        resetIn,
+        resetText: resetIn === null ? null : `Resets in ${resetIn}`,
+      };
+    });
+}
+
+/** One account's earnings row from `GET /ui/api/earnings`, matched by `panel_id ?? account_id`. */
+export function earningsRow(earnings: AccountEarningsView | undefined, account: Pick<Account, 'account_id' | 'panel_id'>): AccountEarningsRow | null {
+  if (!earnings) return null;
+  const id = account.panel_id ?? account.account_id;
+  return earnings.accounts.find(row => row.account_id === id) ?? null;
+}
+
+export type EarningsSummary = {
+  readonly paid_microusd: number;
+  readonly accrued_microusd: number;
+  readonly withheld_microusd: number;
+  readonly net_earnings_microusd: number;
+  readonly official_spend_microusd: number;
+  readonly official_spend_complete: boolean;
+  readonly unpriced_models: string[];
+  readonly request_count: number;
+  readonly unattributed_net_microusd: number;
+  readonly has_unattributed: boolean;
+};
+
+/** Whether the report includes pre-attribution accruals (`relay_account_id IS NULL`). */
+export function hasUnattributedEarnings(earnings: AccountEarningsView | undefined): boolean {
+  if (!earnings) return false;
+  const u = earnings.unattributed;
+  return u.request_count > 0 || u.net_earnings_microusd > 0 || u.withheld_microusd > 0 || u.official_spend_microusd > 0;
+}
+
+/**
+ * Summary totals for the Accounts page cards: the reconciled relay total when showing all groups (`filtered === null`),
+ * or the sum across `filtered` accounts when a group filter is active.
+ */
+export function earningsSummary(
+  earnings: AccountEarningsView | undefined,
+  filtered: readonly Pick<Account, 'account_id' | 'panel_id'>[] | null,
+): EarningsSummary | null {
+  if (!earnings) return null;
+  if (filtered === null) {
+    const unpriced = [...new Set([...earnings.accounts.flatMap(a => a.unpriced_models), ...earnings.unattributed.unpriced_models])].sort((a, b) => a.localeCompare(b));
+    return {
+      paid_microusd: earnings.totals.paid_microusd,
+      accrued_microusd: earnings.totals.accrued_microusd,
+      withheld_microusd: earnings.totals.withheld_microusd,
+      net_earnings_microusd: earnings.totals.net_earnings_microusd,
+      official_spend_microusd: earnings.totals.official_spend_microusd,
+      official_spend_complete: earnings.totals.official_spend_complete,
+      unpriced_models: unpriced,
+      request_count: earnings.totals.request_count,
+      unattributed_net_microusd: earnings.unattributed.net_earnings_microusd,
+      has_unattributed: hasUnattributedEarnings(earnings),
+    };
+  }
+  const seenIds = new Set<string>();
+  let paid = 0, accrued = 0, withheld = 0, net = 0, spend = 0, requests = 0, complete = true;
+  const unpriced = new Set<string>();
+  for (const account of filtered) {
+    const id = account.panel_id ?? account.account_id;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    const row = earningsRow(earnings, account);
+    if (!row) continue;
+    paid += row.paid_microusd;
+    accrued += row.accrued_microusd;
+    withheld += row.withheld_microusd;
+    net += row.net_earnings_microusd;
+    spend += row.official_spend_microusd;
+    requests += row.request_count;
+    if (!row.official_spend_complete) complete = false;
+    for (const model of row.unpriced_models) unpriced.add(model);
+  }
+  return {
+    paid_microusd: paid,
+    accrued_microusd: accrued,
+    withheld_microusd: withheld,
+    net_earnings_microusd: net,
+    official_spend_microusd: spend,
+    official_spend_complete: complete,
+    unpriced_models: [...unpriced].sort((a, b) => a.localeCompare(b)),
+    request_count: requests,
+    unattributed_net_microusd: 0,
+    has_unattributed: false,
+  };
+}
+
+/** Shared InfoTip copy for the Earned stat and table column. */
+export const EARNED_TIP = 'Your paid and accrued earnings for this traffic, before any payout holdback. Withheld and refunded charges are not included.';
+
+/** Shared InfoTip copy for the List-price spend stat and table column. */
+export const LIST_PRICE_SPEND_TIP = "An estimate of what this traffic would cost at each model vendor's own list prices.";
+
+/** Scope note stating that earnings and spend cover only this relay's own stack endpoints. */
+export const STACK_ENDPOINTS_SCOPE_NOTE = 'Counts traffic served by this relay’s own stack endpoints.';
+
+/** Calm timestamp note shown when last-known figures stay on screen after a rate-limited or failed refresh. */
+export function staleFiguresNote(generatedAtMs: number, now: number): string {
+  if (!Number.isFinite(generatedAtMs)) return 'Showing previous figures';
+  const at = clockText(generatedAtMs, now);
+  return at && at !== '—' ? `Showing figures from ${at}` : 'Showing previous figures';
+}
+
+/**
+ * Resolves the earnings report to display for one range: keeps the last good report marked `stale` when a refresh
+ * returns `null`, errors, or is already marked `stale` by gray-assistant, while leaving an initial failure as `null`.
+ */
+export function keptEarnings(
+  live: AccountEarningsView,
+  error: unknown,
+  previous: NonNullable<AccountEarningsView> | null,
+): { readonly data: NonNullable<AccountEarningsView> | null; readonly stale: boolean } {
+  if (live !== null) {
+    return { data: live, stale: live.stale === true || error !== null };
+  }
+  if (previous !== null) {
+    return { data: previous, stale: true };
+  }
+  return { data: null, stale: false };
+}
+
+/** Concise count text for served requests ("1 request", "42 requests"). */
+export function requestsCountText(count: number): string {
+  return `${count.toLocaleString('en-US')} ${count === 1 ? 'request' : 'requests'}`;
+}
+
+/** Note shown when the relay total includes accruals recorded before per-account tracking. */
+export function unattributedEarningsNote(microusd: number): string {
+  return `includes ${money(microusd)} earned before Gray tracked earnings per account`;
+}
+
+/** Short note explaining why list-price spend carries an asterisk when some models lack official 1P pricing. */
+export function unpricedModelsNote(models: readonly string[]): string {
+  if (models.length === 0) return 'Some served models have no official list price.';
+  const shown = models.length <= 3 ? models.join(', ') : `${models.slice(0, 2).join(', ')} and ${models.length - 2} more`;
+  return `Excludes models without an official list price: ${shown}.`;
+}
