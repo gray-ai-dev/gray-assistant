@@ -1935,6 +1935,11 @@ export const APP_AUTH_PUBLISHED: { readonly implementations: readonly { readonly
     },
     {
       "version": 2,
+      "address": "0x229ba8e576CD59627Cc60e45647E763a318E8f3b",
+      "code_hash": "0xc6138b0b65d85d930d66e0c21e62187f4248f350f6ba1784427b625969f9ed69"
+    },
+    {
+      "version": 3,
       "address": "0x9d110681B9b5D7bb39d17f3a53bc5B60f06745ad",
       "code_hash": "0x3f33c7aedaeeb4745400fd801dec8c303b23ec33de67686632519f90f3b0ced6"
     }

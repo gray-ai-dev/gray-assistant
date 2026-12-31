@@ -77,6 +77,6 @@
   "overrides": {
     "decode-uri-component": "0.5.1",
     "es-toolkit": "1.53.1",
-    "ws": "8.23.1"
+    "ws": "8.23.4"
   }
 }
