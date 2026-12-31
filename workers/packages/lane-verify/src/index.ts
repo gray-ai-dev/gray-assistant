@@ -174,6 +174,7 @@ export {
   type VerifyPeerReceiptsOptions,
 } from "./peer-receipt.ts";
 export {
+  ATTESTED_UPSTREAMS_V2,
   RECEIPT_EVENT_MARKER,
   RECEIPT_EVENT_RELAY_STACK_V2,
   RELEASE_LIST_SCHEMA,
@@ -201,6 +202,7 @@ export {
   type ReleaseStack,
   type RetiredOsImage,
   type SupersededRelease,
+  type UnsupportedUpstreamAnchor,
 } from "./release-list.ts";
 export { PACKAGE_VERSION } from "./version.ts";
 export {

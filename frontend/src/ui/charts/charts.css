@@ -77,6 +77,10 @@
 .ui-donut__swatch--ink { background: var(--chart-1); }
 .ui-donut__swatch--bar { background: var(--chart-bar); }
 .ui-donut__swatch--light { background: var(--chart-3); }
+.ui-donut__swatch--series-1 { background: var(--chart-series-1); }
+.ui-donut__swatch--series-2 { background: var(--chart-series-2); }
+.ui-donut__swatch--series-3 { background: var(--chart-series-3); }
+.ui-donut__swatch--series-4 { background: var(--chart-series-4); }
 
 /* ---------- StatusDonut (Recharts 3 + Motion 15) ---------- */
 .ui-status-donut { height: 100%; }

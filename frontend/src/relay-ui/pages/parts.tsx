@@ -14,7 +14,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
     catch { setState('failed'); }
   }
   return <Button icon={state === 'copied' ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} onClick={() => void copy()}>
-    <span aria-live="polite">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed: select the code' : label}</span>
+    <span aria-live="polite">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed: select and copy' : label}</span>
   </Button>;
 }
 
@@ -77,7 +77,7 @@ export function SourceNotice({ source, signIn = true }: { source: AccountsView['
 }
 
 /**
- * Vendor quota usage meters (`5-hour`, `Weekly`, `Weekly (Fable)`): compact inline bars for table rows, or full-size
+ * Vendor quota usage meters (`5-hour`, `Weekly`, `Weekly (per model)`): compact inline bars for table rows, or full-size
  * bars with reset timestamps on the account detail screen.
  */
 export function QuotaMeters({ windows, now, compact = false }: { windows: readonly QuotaWindow[]; now: number; compact?: boolean }) {

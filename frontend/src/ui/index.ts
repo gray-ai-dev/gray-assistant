@@ -11,7 +11,7 @@ export { Slider } from './Slider';
 export { DateTimeField } from './DateTimeField';
 export { When, type WhenProps } from './When';
 export { useNow } from './useNow';
-export { dayKey, formatDateTime, formatDeadline, formatTime, formatUtcDay, formatUtcHour, isSameDay, type WhenKind } from './time';
+export { dayKey, formatDateTime, formatDeadline, formatTime, formatUtcDay, formatUtcDayStartLocal, formatUtcHour, isSameDay, type WhenKind } from './time';
 export { formatCount, formatShort, formatMoneyShort, formatMoneyTick } from './number';
 export { Checkbox, Switch } from './Choice';
 export { SelectField } from './SelectField';
@@ -19,6 +19,7 @@ export { SegmentedControl, Tabs, TabPanel, opensHere, type SegmentMark, type Seg
 export { OptionCards, type OptionCard } from './OptionCards';
 export { OptionList, OptionMark, type OptionListGroup, type OptionListItem } from './OptionList';
 export { Page, PageHeader, Section, SectionHeader, Panel, Stack, Inline, Grow, FormGrid, Split } from './Layout';
+export { TraitBadge, type ModelTrait } from './TraitBadge';
 export { Notice, EmptyState, Badge, Spinner, Skeleton, type Tone } from './Feedback';
 export { DescriptionList, DescriptionItem, Stat, StatGroup, type StatDelta, Table, TableHead, TableBody, TableFoot, TableRow, rowLinkClick, TableHeaderCell, TableCell, Disclosure, List, Steps, Step, type StepState, Progress } from './Data';
 export { Text, Facts, Measured, TextLink, InlineCode, Name, VisuallyHidden, useTruncated } from './Text';

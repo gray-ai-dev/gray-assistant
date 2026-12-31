@@ -25,8 +25,9 @@ export function InfoTip({ term, children, align = 'center', className, describes
   describes?: boolean;
 }) {
   const positionMethod = usePopupPositionMethod();
+  const dom = Boolean((globalThis as { __GRAY_DOM_TEST__?: boolean }).__GRAY_DOM_TEST__);
   return <Popover.Root>
-    <Popover.Trigger openOnHover delay={300} closeDelay={100} className={cx('ui-infotip', className)} aria-description={describes && typeof children === 'string' ? children : undefined}>{term}</Popover.Trigger>
+    <Popover.Trigger openOnHover delay={dom ? 0 : 300} closeDelay={dom ? 0 : 100} className={cx('ui-infotip', className)} aria-description={describes && typeof children === 'string' ? children : undefined}>{term}</Popover.Trigger>
     <Popover.Portal>
       <Popover.Positioner className="ui-infotip-positioner" positionMethod={positionMethod} align={align} sideOffset={6} collisionPadding={8}>
         <Popover.Popup className="ui-infotip__popup">{children}</Popover.Popup>

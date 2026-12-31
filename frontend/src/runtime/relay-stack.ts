@@ -11,7 +11,7 @@ import { COMPATIBLE_VENDORS, compatibleRows, type CompatibleVendor } from './lan
 import type { Locale } from './locale.ts';
 import type { Status } from './provider-status.ts';
 import { utf8Length } from '../../../workers/packages/control/src/text.ts';
-import { formatZoneOffset } from '../ui/time.ts';
+import { formatUtcHour, formatZoneOffset } from '../ui/time.ts';
 
 export type StackVendor = 'anthropic' | 'openai' | 'chatgpt_codex' | CompatibleVendor;
 export const STACK_VENDORS: readonly StackVendor[] = ['anthropic', 'openai', 'chatgpt_codex', ...COMPATIBLE_VENDORS.map(v => v.id)];
@@ -211,7 +211,26 @@ export type StackAccount = {
   credential_type?: 'api_key' | 'oauth_access_token' | null; identity?: StackIdentity | null; identity_profile?: string | null;
   /** The account's group, a name for the relay's people (docs/design/relay-operator-page.md section 2): never in the lane configuration. */
   group: string | null;
+  /** The client applications the account takes: null none of its own, [] every client; and what holds with the models' and the settings' limits. */
+  accepted_clients?: string[] | null; effective_accepted_clients?: string[] | null;
+  accepted_clients_source?: 'none' | 'route' | 'settings' | 'account' | 'account_constrained_by_settings';
 };
+/** `GET …/account-clients`: what a vendor's new accounts start with, and why an account's clients cannot be saved now (null: they can). */
+export type AccountClientsInfo = { new_account_clients: Partial<Record<StackVendor, string[]>>; hold: 'not_open' | 'vm_upgrade' | null; claude_code_only: boolean };
+export type ClientsChoice = 'inherit' | 'all' | 'list';
+/** The most client applications one list names (`@gray/client-apps` ACCEPTED_CLIENTS_MAX); every client is the open value, never a full list. */
+const CLIENTS_MAX = 64;
+export const clientsChoice = (value: readonly string[] | null): ClientsChoice => value === null ? 'inherit' : value.length === 0 ? 'all' : 'list';
+export function clientsPayload(choice: ClientsChoice, selected: readonly string[], lang: Locale = 'en'): string[] | null {
+  if (choice !== 'list') return choice === 'all' ? [] : null;
+  const list = acceptedClientsPayload(selected);
+  if (list === null) throw new Error(lang === 'zh' ? '请至少选择一个客户端，或改选“所有客户端”。' : 'Choose at least one client, or All clients.');
+  if (list.length > CLIENTS_MAX) throw new Error(lang === 'zh' ? `最多可选择 ${CLIENTS_MAX} 个客户端；如需全部允许，请选“所有客户端”。` : `Choose at most ${CLIENTS_MAX} clients. To accept every client, choose All clients.`);
+  return list;
+}
+/** The refusals' hours, newest first: "14:00 UTC 100+, 13:00 UTC 10–99". */
+export const refusalHours = (rows: readonly { hour_ms: number; bucket: string }[], lang: Locale = 'en') =>
+  [...rows].sort((a, b) => b.hour_ms - a.hour_ms).map(row => `${formatUtcHour(row.hour_ms)} ${row.bucket.replace('-', '–')}`).join(lang === 'zh' ? '，' : ', ');
 
 // ---------------------------------------------------------------------------
 // Account upkeep (docs/relay-changes-v2.md section 6): egress keeps each account up on its own schedule, from Gray's
@@ -291,7 +310,7 @@ export type StackRoute = {
   /** Effective confirmed client app ids enforced on this route (explicit per-route override or inherited from deployment settings); null when unrestricted. */
   readonly effective_accepted_clients?: readonly string[] | null;
   /** Source of `effective_accepted_clients`: per-route override (`route`), deployment settings (`settings`), or null when unrestricted. */
-  readonly accepted_clients_source?: 'route' | 'settings' | null;
+  readonly accepted_clients_source?: 'route' | 'settings' | 'accounts' | null;
   /** Confirmed client app ids declared by deployment settings for this route even when overridden by a per-route list; null when settings impose none. */
   readonly settings_accepted_clients?: readonly string[] | null;
 };

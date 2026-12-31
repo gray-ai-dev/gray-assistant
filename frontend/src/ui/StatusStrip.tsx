@@ -70,9 +70,10 @@ export function StatusStrip({ cells, label, axis, state, compact, className, sel
     </div>
     {times}
   </div>;
+  const hoverDelay = (globalThis as { __GRAY_DOM_TEST__?: boolean }).__GRAY_DOM_TEST__ ? 0 : HOVER_REST_MS;
   return <div className={cx('ui-strip', className)} style={{ '--ui-strip-cells': cells.length } as CSSProperties}>
     <Toolbar.Root aria-label={label} className="ui-strip__cells">
-      {cells.map((cell, index) => <Tooltip.Trigger key={cell.key} handle={handle} id={`${id}-${index}`} payload={index} delay={HOVER_REST_MS} closeOnClick={false}
+      {cells.map((cell, index) => <Tooltip.Trigger key={cell.key} handle={handle} id={`${id}-${index}`} payload={index} delay={hoverDelay} closeOnClick={false}
         render={<Toolbar.Button className="ui-strip__cell" data-tone={cell.tone} data-marked={cell.marked || undefined} aria-label={cell.label}
           aria-pressed={onSelect ? cell.key === selected : undefined}
           style={{ '--ui-strip-index': index } as CSSProperties} onClick={event => { if (onSelect) onSelect(cell.key); else handle.open(event.currentTarget.id); }} onKeyDown={event => scrollDetail(event, popup.current)} />} />)}
@@ -142,7 +143,7 @@ export type StripFact = { key: string; name: ReactNode; status?: ReactNode; line
 /**
  * What a period of a strip held, as its popup shows it, one look for every strip: its times with its result beside
  * them (`status`, the `Badge` the page names that result with elsewhere), then a few short lines (`lines`), e.g. a
- * line per round with its own result, and what the period changed. A strip that draws each period from several
+ * record a line, and what the period changed. A strip that draws each period from several
  * sources (uptime and the model check) names each in `facts`, one under another behind a rule: its name with its
  * result, then its lines.
  */

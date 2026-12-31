@@ -106,7 +106,7 @@ export const RETIRED_PROVISION_STEP_WORDS = {
  * - `kit_outdated`, `image_standard_outdated`, `relay_incomplete`: the relay's kit, container image standard or settings do not yet meet the release's requirements;
  * - `retry_wait`: a move to it failed; Gray tries again at `retry_ms`;
  * - `retry_paused`: moves to it failed after making a VM too often (provision.ts RELEASE_MOVE_MADE_VM_MAX, since its last
- *   move that went through); Gray does not try again by itself, only on an operator's retry (`retry_ms` null).
+ *   move that went through; a way back to an older OS image counts every failed move); Gray does not try again by itself, only on an operator's retry (`retry_ms` null).
  */
 export const RELEASE_MOVE_BLOCKS = [
   "moves_off",

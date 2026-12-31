@@ -10,7 +10,7 @@ import {
 import { ApiError, write, type AccountsView, type PanelView, type ProxiesView, type Proxy } from '../api';
 import { moveDrawerKey, nextMove } from '../actions';
 import { useChanged, useLocal, useNow } from '../data';
-import { linesOf, proxyConnectionResets, proxyUrl, refusalText, refusalWords } from '../words';
+import { addedProxiesText, linesOf, proxyConnectionResets, proxyUrl, refusalText, refusalWords } from '../words';
 import { editable, ProxyPicker, SourceNotice } from './parts';
 
 const SCHEMES = ['socks5', 'socks5h', 'http', 'https'] as const;
@@ -107,14 +107,14 @@ export function ProxiesPage() {
           </Menu></TableCell>}
         </TableRow>; })}</TableBody>
       </StackedTable>}
-      {canEdit && proxies.data && <AddProxies />}
+      {canEdit && proxies.data && <AddProxies listed={list.map(proxy => proxy.id)} />}
     </Stack>
     {move && <MoveAccounts key={moveDrawerKey(move.proxy.id, move.opening)} proxy={move.proxy} proxies={list} open={moveOpen} onOpenChange={setMoveOpen} />}
   </Page>;
 }
 
 /** Add one proxy in fields (its password masked), or paste several addresses, one a line. Nothing typed stays after saving. */
-function AddProxies() {
+function AddProxies({ listed }: { listed: readonly string[] }) {
   const changed = useChanged();
   const [mode, setMode] = useState<'one' | 'several'>('one');
   const [one, setOne] = useState(EMPTY);
@@ -135,7 +135,7 @@ function AddProxies() {
       setOne(EMPTY);
       setSeveral('');
       await changed();
-      toast.success(ids.length === 1 ? `Added ${ids[0]}.` : `Added ${ids.length} proxies.`, ids.length > 1 ? { description: ids.join(', ') } : undefined);
+      toast.success(addedProxiesText(ids, listed), ids.length > 1 ? { description: ids.join(', ') } : undefined);
     });
   }
   // The pasted addresses are the only input the server names (`proxy`); in fields, a refused address goes above.

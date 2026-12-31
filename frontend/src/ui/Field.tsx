@@ -222,7 +222,7 @@ export type SearchInputProps = TextInputProps & {
   onValueChange?: (value: string) => void;
   /** Called when the clear button is clicked. */
   onClear?: () => void;
-  /** Accessible name for the clear button (defaults to `'Clear search'`). */
+  /** Accessible name for the clear button (by default "Clear search" in the page's language). */
   clearLabel?: string;
 };
 
@@ -242,7 +242,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
   clearable = true,
   onValueChange,
   onClear,
-  clearLabel = 'Clear search',
+  clearLabel,
   value,
   defaultValue,
   onChange,
@@ -250,6 +250,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
   readOnly,
   ...rest
 }, ref) {
+  const { locale } = useLocale();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const setRef = useCallback((node: HTMLInputElement | null) => {
     inputRef.current = node;
@@ -331,7 +332,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
       />
       {showClear && (
         <span className="ui-input-group__trailing">
-          <button type="button" className="ui-input-group__clear" aria-label={clearLabel} onClick={handleClear}>
+          <button type="button" className="ui-input-group__clear" aria-label={clearLabel ?? (locale === 'zh' ? '清除搜索' : 'Clear search')} onClick={handleClear}>
             <X size={14} aria-hidden="true" />
           </button>
         </span>

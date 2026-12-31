@@ -11,9 +11,10 @@ export function focusHeading(id: string) {
 }
 
 /** Keeps a list's active option (by element id, as `aria-activedescendant` names it) in view while the keyboard moves
- *  it: focus stays in the search field, so the browser does not scroll the list by itself. */
-export function useActiveOptionInView(id: string | undefined) {
+ *  it, or when options inserted above it shift its position: focus stays in the search field, so the browser does not
+ *  scroll the list by itself. */
+export function useActiveOptionInView(id: string | undefined, position?: number) {
   useEffect(() => {
     if (id) document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
-  }, [id]);
+  }, [id, position]);
 }

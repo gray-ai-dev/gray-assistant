@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import * as m from 'motion/react-m';
 import { MagnifyingGlass, PanelLeftClose, PanelLeftOpen } from '../components/icons';
 import { IconButton } from './Button';
@@ -8,6 +8,7 @@ import { SearchInput } from './Field';
 import {
   filterJumpItems,
   nextJumpIndex,
+  resolveJumpIndex,
   type ShellJumpItem,
   type ThemePreference,
 } from './shell-logic';
@@ -157,7 +158,7 @@ export function Sidebar({
   const isRail = collapsed && !inDrawer;
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const localSearchRef = useRef<HTMLInputElement | null>(null);
   const inputRef = searchInputRef ?? localSearchRef;
   const jumpContainerRef = useRef<HTMLDivElement | null>(null);
@@ -166,12 +167,9 @@ export function Sidebar({
   const layoutId = useId();
 
   const matches = useMemo(() => filterJumpItems(jumpItems, query), [jumpItems, query]);
+  const activeIndex = useMemo(() => resolveJumpIndex(matches, activeId), [matches, activeId]);
   const showingJump = !isRail && jumpItems.length > 0 && (searchOpen || query.trim().length > 0);
   const activeHref = groups.flatMap(group => group.items).find(item => item.current)?.href;
-
-  useEffect(() => {
-    setActiveIndex(matches.length > 0 ? 0 : -1);
-  }, [query, matches.length]);
 
   // The current page's link in view when the list is taller than the sidebar, including after
   // async workspace/spaces controls mount, the rail collapses and shrinks the scroll container, or an item appears once
@@ -199,6 +197,7 @@ export function Sidebar({
 
   const commitJump = (href: string) => {
     setQuery('');
+    setActiveId(null);
     setSearchOpen(false);
     inputRef.current?.blur();
     onJump?.(href);
@@ -209,6 +208,7 @@ export function Sidebar({
     if (event.key === 'Escape') {
       event.preventDefault();
       setQuery('');
+      setActiveId(null);
       setSearchOpen(false);
       inputRef.current?.blur();
       return;
@@ -216,25 +216,32 @@ export function Sidebar({
     if (!showingJump) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
-      setActiveIndex(current => nextJumpIndex(current, event.key, matches.length));
+      setActiveId(current => {
+        const index = resolveJumpIndex(matches, current);
+        const next = nextJumpIndex(index, event.key, matches.length);
+        return next >= 0 ? matches[next]!.id : null;
+      });
       return;
     }
-    if (event.key === 'Enter' && matches.length > 0) {
+    if (event.key === 'Enter' && activeIndex >= 0) {
       event.preventDefault();
-      const chosen = matches[Math.max(0, Math.min(activeIndex, matches.length - 1))];
+      const chosen = matches[activeIndex];
       if (chosen) commitJump(chosen.href);
     }
   };
 
   const handleSearchContainerBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (jumpContainerRef.current?.contains(event.relatedTarget as Node | null)) return;
-    if (query.trim().length === 0) setSearchOpen(false);
+    if (query.trim().length === 0) {
+      setActiveId(null);
+      setSearchOpen(false);
+    }
   };
 
   const activeOptionId = showingJump && activeIndex >= 0 && matches[activeIndex]
     ? `${listboxId}-opt-${matches[activeIndex]!.id}`
     : undefined;
-  useActiveOptionInView(activeOptionId);
+  useActiveOptionInView(activeOptionId, activeIndex);
 
   return (
     <div
@@ -304,11 +311,13 @@ export function Sidebar({
               value={query}
               onValueChange={next => {
                 setQuery(next);
+                setActiveId(null);
                 setSearchOpen(true);
               }}
               onFocus={() => setSearchOpen(true)}
               onClear={() => {
                 setQuery('');
+                setActiveId(null);
                 setSearchOpen(true);
               }}
               onKeyDown={handleSearchKeyDown}
@@ -338,13 +347,14 @@ export function Sidebar({
                       role="option"
                       aria-selected={selected}
                       className={cx('ui-jump__item', selected && 'ui-jump__item--active')}
-                      onMouseEnter={() => setActiveIndex(index)}
+                      onMouseEnter={() => setActiveId(item.id)}
                       onClick={event => {
                         if (onJump) {
                           event.preventDefault();
                           commitJump(item.href);
                         } else {
                           setQuery('');
+                          setActiveId(null);
                           setSearchOpen(false);
                           onNavigate?.();
                         }

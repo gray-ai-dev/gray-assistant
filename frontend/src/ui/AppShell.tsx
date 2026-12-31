@@ -5,7 +5,7 @@ import { Drawer } from './Drawer';
 import { SearchInput } from './Field';
 import { FixedLayer } from './popup';
 import { useActiveOptionInView } from './focus';
-import { filterJumpItems, nextJumpIndex, type ShellJumpItem, type TopBarCrumb } from './shell-logic';
+import { filterJumpItems, nextJumpIndex, resolveJumpIndex, type ShellJumpItem, type TopBarCrumb } from './shell-logic';
 import { TopBar } from './TopBar';
 import './shell.css';
 
@@ -106,7 +106,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
-  const [commandIndex, setCommandIndex] = useState(0);
+  const [commandActiveId, setCommandActiveId] = useState<string | null>(null);
   const sidebarSearchRef = useRef<HTMLInputElement | null>(null);
   const commandInputRef = useRef<HTMLInputElement | null>(null);
   const commandListId = useId();
@@ -123,7 +123,7 @@ export function AppShell({
 
   const openCommand = useCallback(() => {
     setCommandQuery('');
-    setCommandIndex(0);
+    setCommandActiveId(null);
     setCommandOpen(true);
   }, []);
 
@@ -146,26 +146,28 @@ export function AppShell({
   }, [jumpItems.length, variant, isMobile, collapsed, openCommand]);
 
   const commandMatches = useMemo(() => filterJumpItems(jumpItems, commandQuery), [jumpItems, commandQuery]);
-
-  useEffect(() => {
-    setCommandIndex(commandMatches.length > 0 ? 0 : -1);
-  }, [commandQuery, commandMatches.length]);
+  const commandIndex = useMemo(() => resolveJumpIndex(commandMatches, commandActiveId), [commandMatches, commandActiveId]);
 
   const commitCommand = (href: string) => {
     setCommandOpen(false);
     setCommandQuery('');
+    setCommandActiveId(null);
     onJump?.(href);
   };
 
   const handleCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
-      setCommandIndex(current => nextJumpIndex(current, event.key, commandMatches.length));
+      setCommandActiveId(current => {
+        const index = resolveJumpIndex(commandMatches, current);
+        const next = nextJumpIndex(index, event.key, commandMatches.length);
+        return next >= 0 ? commandMatches[next]!.id : null;
+      });
       return;
     }
-    if (event.key === 'Enter' && commandMatches.length > 0) {
+    if (event.key === 'Enter' && commandIndex >= 0) {
       event.preventDefault();
-      const chosen = commandMatches[Math.max(0, Math.min(commandIndex, commandMatches.length - 1))];
+      const chosen = commandMatches[commandIndex];
       if (chosen) commitCommand(chosen.href);
     }
   };
@@ -182,7 +184,7 @@ export function AppShell({
   const activeCommandId = commandIndex >= 0 && commandMatches[commandIndex]
     ? `${commandListId}-opt-${commandMatches[commandIndex]!.id}`
     : undefined;
-  useActiveOptionInView(commandOpen ? activeCommandId : undefined);
+  useActiveOptionInView(commandOpen ? activeCommandId : undefined, commandIndex);
 
   return (
     <div className={cx('ui-shell', variant === 'auth' && 'ui-shell--auth', surface === 'paper' && 'ui-shell--paper', className)}>
@@ -259,8 +261,14 @@ export function AppShell({
               aria-activedescendant={activeCommandId}
               aria-autocomplete="list"
               value={commandQuery}
-              onValueChange={setCommandQuery}
-              onClear={() => setCommandQuery('')}
+              onValueChange={next => {
+                setCommandQuery(next);
+                setCommandActiveId(null);
+              }}
+              onClear={() => {
+                setCommandQuery('');
+                setCommandActiveId(null);
+              }}
               onKeyDown={handleCommandKeyDown}
             />
             <div id={commandListId} role="listbox" aria-label={labels?.commandList ?? 'Available pages'} className="ui-jump__list">
@@ -279,7 +287,7 @@ export function AppShell({
                       role="option"
                       aria-selected={selected}
                       className={cx('ui-jump__item', selected && 'ui-jump__item--active')}
-                      onMouseEnter={() => setCommandIndex(index)}
+                      onMouseEnter={() => setCommandActiveId(item.id)}
                       onClick={event => {
                         if (onJump) {
                           event.preventDefault();

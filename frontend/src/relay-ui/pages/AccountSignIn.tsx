@@ -27,17 +27,20 @@ const PASTE = {
   code: {
     step: 'Paste the code it shows',
     label: 'Code',
+    submit: 'Submit code',
     hint: undefined,
   },
   address: {
     step: 'Paste the address the browser ended on',
     label: 'Address',
+    submit: 'Submit address',
     hint: <>It starts with <InlineCode>http://localhost</InlineCode> and doesn’t load. Copy all of it from the address bar.</>,
   },
   // A kind a newer gray-assistant asks for: the field still shows.
   other: {
     step: 'Give back what the vendor shows',
     label: 'What the vendor shows',
+    submit: 'Submit',
     hint: undefined,
   },
 } as const;
@@ -146,8 +149,9 @@ export function AccountSignIn({ account }: { account: Account }) {
       Run <InlineCode>gray-assistant login {id}</InlineCode> on your machine.
     </Notice>}
     {lost && <Notice tone="warning">That sign-in ended. Start it again.</Notice>}
-    <Text size="support" tone="muted">You sign in on {VENDOR_LABEL[account.vendor]}’s own page and bring back what it shows. The tokens stay in the VM.</Text>
-    <div><Button variant="primary" loading={busy === 'start'} onClick={() => void start()}>Start sign-in</Button></div>
+    <Text size="support" tone="muted">Sign in on {VENDOR_LABEL[account.vendor]}’s own page and follow the prompt to finish. The tokens stay in the VM.</Text>
+    <Text size="support" tone="muted">First, remove this account from any other system you run. If another system keeps using it, the vendor may sign it out here.</Text>
+    {!unavailable && <div><Button variant="primary" loading={busy === 'start'} onClick={() => void start()}>Start sign-in</Button></div>}
   </Stack>;
 
   const prompt = view?.prompt ?? null;
@@ -182,7 +186,7 @@ export function AccountSignIn({ account }: { account: Account }) {
         {prompt && !done && !failed && <Stack gap={2}>
           <Text size="support" tone="muted">{device
             ? 'Sign in as the account’s owner and enter this code.'
-            : 'Sign in as the account’s owner and approve.'} The link works until {clockText(prompt.expires_at_ms, now).replaceAll(' ', '\u00A0')}.</Text>
+            : 'Sign in as the account’s owner and approve.'} {device ? 'This code' : 'This link'} works until {clockText(prompt.expires_at_ms, now).replaceAll(' ', '\u00A0')}.</Text>
           {device && prompt.code && <Inline gap={3}>
             <Text as="span" size="body" weight="medium" mono>{prompt.code}</Text>
             <CopyButton value={prompt.code} label="Copy code" />
@@ -201,7 +205,7 @@ export function AccountSignIn({ account }: { account: Account }) {
               <Field label={PASTE[paste].label} hint={PASTE[paste].hint} error={notice ?? undefined}>
                 <TextInput mono autoComplete="off" spellCheck={false} data-1p-ignore="" data-lpignore="true" value={text} onChange={event => setText(event.target.value)} />
               </Field>
-              <div><Button type="submit" variant="primary" loading={busy === 'input'} disabled={text.trim() === ''}>Continue</Button></div>
+              <div><Button type="submit" variant="primary" loading={busy === 'input'} disabled={text.trim() === ''}>{PASTE[paste].submit}</Button></div>
             </Stack>
           </form>)}
       </Step>
@@ -215,7 +219,7 @@ export function AccountSignIn({ account }: { account: Account }) {
     <Inline gap={2}>
       {done || failed
         ? <Button variant={failed ? 'primary' : 'secondary'} loading={busy === 'start'} onClick={() => void start()}>{failed ? 'Start again' : 'Sign in again'}</Button>
-        : <Button loading={busy === 'cancel'} onClick={() => void cancel()}>Cancel</Button>}
+        : <Button loading={busy === 'cancel'} onClick={() => void cancel()}>Cancel sign-in</Button>}
     </Inline>
   </Stack>;
 }

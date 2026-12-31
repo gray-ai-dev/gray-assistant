@@ -9,8 +9,8 @@ import { ChartCard } from './ChartCard';
 import { buildDonutSlices, type DonutPart, type DonutSlice } from './chart-math';
 
 export type TokensDonutPart = DonutPart & {
-  /** Ink, the bar gray or the light gray: three parts at most, the largest or the one that matters in ink. */
-  tone: 'ink' | 'bar' | 'light';
+  /** Monochrome (`ink`, `bar`, `light`) or categorical (`series-1`..`series-4`) colour tokens. */
+  tone: 'ink' | 'bar' | 'light' | 'series-1' | 'series-2' | 'series-3' | 'series-4';
 };
 
 export const TOKENS_DONUT_LABELS = {
@@ -42,6 +42,10 @@ const TONE_COLOR: Readonly<Record<TokensDonutPart['tone'], string>> = {
   ink: 'var(--chart-1)',
   bar: 'var(--chart-bar)',
   light: 'var(--chart-3)',
+  'series-1': 'var(--chart-series-1)',
+  'series-2': 'var(--chart-series-2)',
+  'series-3': 'var(--chart-series-3)',
+  'series-4': 'var(--chart-series-4)',
 };
 
 const FILL = { width: '100%', height: '100%' } as const;

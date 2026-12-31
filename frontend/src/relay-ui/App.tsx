@@ -123,7 +123,7 @@ export function App() {
       <span className="relay-ui-where">
         {mode === 'public'
           ? <Badge icon={<ShieldCheck size={14} aria-hidden="true" />} title={`gray-assistant serves this page from your machine at ${window.location.host}. Keys you enter here go to gray-assistant and nowhere else: Gray’s website never sees them.`}>gray-assistant page</Badge>
-          : <Badge icon={<ShieldCheck size={14} aria-hidden="true" />} title="Served by gray-assistant on your machine. What you type here never reaches Gray’s website.">gray-assistant page</Badge>}
+          : <Badge icon={<ShieldCheck size={14} aria-hidden="true" />} title="Served by gray-assistant on your machine. Keys and passwords entered here never reach Gray’s website.">gray-assistant page</Badge>}
       </span>
       {links.length > 0 && <OverflowNav className="desktop-nav" label="Pages" links={links} />}
       <div className="account-nav">
@@ -200,7 +200,7 @@ function Unreachable({ error, busy, onRetry }: { error: ApiError | null; busy: b
       <Notice tone="danger" role="alert" actions={<Button size="sm" loading={busy} onClick={onRetry}>Try again</Button>}>
         {refusalText(error?.code ?? 'unreachable')}
       </Notice>
-      <CodeBlock language="bash" copyLabel="Copy command" description="Start it again on your machine:"
+      <CodeBlock language="bash" copyLabel="Copy command" description="Start gray-assistant again on your machine (gray-assistant ui, or gray-assistant run if it serves the page):"
         code="gray-assistant ui" />
     </Stack>
   </Page>;

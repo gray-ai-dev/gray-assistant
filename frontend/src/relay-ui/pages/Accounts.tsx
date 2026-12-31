@@ -91,7 +91,7 @@ export function AccountsPage() {
       {accounts.error && <Notice tone="danger" role="alert" actions={<Button size="sm" onClick={() => void accounts.reload()}>Try again</Button>}>Couldn’t read the accounts: {refusalText(accounts.error.code)}</Notice>}
       <SourceNotice source={source} />
       {list.length > 0 && grayDown && <Notice tone="warning" role="status" title="Gray isn’t answering">
-        The accounts’ states on Gray are unknown until it answers again. Everything on this page still works.
+        Account states, groups, and quota limits from Gray are unavailable until it answers again.{canEdit && ' You can still edit accounts and proxies locally in accounts.json.'}
       </Notice>}
       {failing.length > 0 && <Notice tone="danger" role="alert" title={failing.length === 1 ? `Gray holds ${failing[0]!.account_id} or sees it failing` : `Gray holds ${failing.length} accounts or sees them failing`}>
         {failing.length === 1 ? 'It is listed first.' : 'They are listed first.'} Open an account to see why and its next step.

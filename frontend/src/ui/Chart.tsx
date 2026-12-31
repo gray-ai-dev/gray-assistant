@@ -11,9 +11,15 @@ import { lazyDefault } from './lazy';
 export { NO_PICK, type SeriesPick } from './chart-compare';
 
 /** One series of a chart. `tone` colours it: `primary` (ink) first, `secondary` and `tertiary` grays after it,
- *  and semantic `danger` / `warning` / `success` tones for outcomes; the legend and the data table say what it is.
+ *  `accent` / `series-1`..`series-4` categorical chart colours, and semantic `danger` / `warning` / `success` tones;
+ *  the legend and the data table say what it is. `render` chooses geometry in a `kind="combo"` chart (`'bar'` default).
  *  A comparison (`TimeChart compare`) draws its own tones. */
-export type ChartSeries = { key: string; label: string; tone?: 'primary' | 'secondary' | 'tertiary' | 'danger' | 'warning' | 'success' | 'neutral' };
+export type ChartSeries = {
+  key: string;
+  label: string;
+  tone?: 'primary' | 'secondary' | 'tertiary' | 'accent' | 'danger' | 'warning' | 'success' | 'neutral' | 'series-1' | 'series-2' | 'series-3' | 'series-4';
+  render?: 'bar' | 'area' | 'line';
+};
 /** One point on the time axis: its label (an hour, a day) and a value per series key. In a comparison a value may be
  *  null, a period with no figure: a gap in its line. `tick` is a shorter name on the time axis ("Now"), when the label
  *  ("Nov 29, 12:00–13:00") is long. */
@@ -78,7 +84,7 @@ export function TimeChart({ label, meta, titleScale = 'default', summary, series
   summary: string;
   series: readonly ChartSeries[];
   points: readonly ChartPoint[];
-  kind?: 'bar' | 'area' | 'line';
+  kind?: 'bar' | 'area' | 'line' | 'combo';
   /** Stack the series (bars and areas); lines never stack. */
   stacked?: boolean;
   /** Line/area interpolation: `monotone` (default) or `linear` (strictly piecewise-linear, zero overshoot). */
@@ -106,17 +112,17 @@ export function TimeChart({ label, meta, titleScale = 'default', summary, series
   const missing = compare?.missing ?? 'No data';
   const cell = (value: number | null | undefined) => compare ? value == null ? missing : format(value) : format(value ?? 0);
   const plotHandlers = useComparePointer(compare);
-  // The same numbers for assistive technology. A comparison's table is wide (a column per series): a table is never
-  // narrower than its content, so it is hidden inside a box that is, or it would widen a phone's page.
-  const table = <table className={compare ? undefined : 'ui-sr-only'}>
+  // The same numbers for assistive technology, always wrapped in a 1px box because <table> ignores width/height: 1px
+  // in table layout and would otherwise widen narrow viewports or extend its text boxes across the next panel.
+  const table = <div className="ui-sr-only"><table>
     <caption>{words}</caption>
     <thead><tr><th scope="col">Time</th>{series.map(s => <th key={s.key} scope="col">{s.label}</th>)}</tr></thead>
     <tbody>{points.map(point => <tr key={point.key}><th scope="row">{point.label}</th>{series.map(s => <td key={s.key}>{cell(point.values[s.key])}</td>)}</tr>)}</tbody>
-  </table>;
+  </table></div>;
   const categorical = compare?.palette === 'categorical';
   const cardHead = titleScale === 'card';
   const legendItems = !compare && series.length > 1
-    ? series.map(s => <span key={s.key} className="ui-chart__key"><span className="ui-chart__swatch" data-tone={s.tone ?? 'primary'} data-kind={kind} aria-hidden="true" />{s.label}</span>)
+    ? series.map(s => <span key={s.key} className="ui-chart__key"><span className="ui-chart__swatch" data-tone={s.tone ?? 'primary'} data-kind={kind === 'combo' ? (s.render ?? 'bar') : kind} aria-hidden="true" />{s.label}</span>)
     : null;
   return <figure className={cx('ui-chart', cardHead && 'ui-chart--card', compare && 'ui-chart--compare', categorical && 'ui-chart--categorical', className)} aria-labelledby={`${id}-label`}>
     <figcaption className="ui-chart__head">
@@ -146,7 +152,7 @@ export function TimeChart({ label, meta, titleScale = 'default', summary, series
         domain={domain} ticks={ticks} compare={compare && { shown, missing, palette: compare.palette ?? 'monochrome', reach: plotHandlers!.reach }} /></Suspense>
     </div>
     {compare && <CompareList labelledBy={`${id}-label`} series={series} compare={compare} shown={shown} />}
-    {compare ? <div className="ui-sr-only">{table}</div> : table}
+    {table}
   </figure>;
 }
 

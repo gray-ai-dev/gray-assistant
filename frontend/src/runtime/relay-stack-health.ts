@@ -93,6 +93,7 @@ export function signsInInVm(login: LoginReport | null | undefined): login is Log
 }
 export type ReportAccount = {
   account_id: string; served: 'served' | 'paused' | 'excluded'; reason: string | null; sealed: SealedCredential | null; proxy_id: string | null;
+  client_refusals?: { hour_ms: number; bucket: string }[];
   in_flight_peak: { minute_ms: number; value: number } | null; cooling: CoolingEntry[]; windows: WindowState[];
   /** For a subscription account the relay's software signs in inside the VM; absent from a VM older than it. */
   login?: LoginReport | null;
@@ -1564,7 +1565,7 @@ export function messagesNotice(unread: number | undefined, lang: Locale = 'en'):
       action: '查看消息',
     };
   }
-  return { title: unread === 1 ? 'Gray has 1 new message for you' : `Gray has ${n(unread)} new messages for you`, body: 'A release to approve, a Deploy you can make, or a problem with your VM or accounts: Gray keeps its notices here. Your agent reads them too, in its setup status.', action: unread === 1 ? 'Read it' : 'Read them' };
+  return { title: unread === 1 ? 'Gray has 1 new message for you' : `Gray has ${n(unread)} new messages for you`, body: 'A release to approve, a Deploy you can make, or a problem with your VM or accounts: Gray keeps its notices here. Your agent reads them too, in its setup status.', action: 'Open Alerts' };
 }
 
 /** The deploy step once Gray approved the relay's VM: Deploy can start (RelaySetup.tsx AgentProgress gives it its action). */

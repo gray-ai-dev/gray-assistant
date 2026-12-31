@@ -62,7 +62,7 @@ export function HealthPage({ relay }: { relay: RelayInfo }) {
         {problems.length === 0
           ? <Notice tone="success" role="status" title="Every check passes">As of {view.finished_at_ms ? clockText(view.finished_at_ms, now) : 'the last run'}.</Notice>
           : <Notice tone={problems.some(line => line.status === 'fail') ? 'danger' : 'warning'} role="status" title={`${problems.length} ${problems.length === 1 ? 'check needs' : 'checks need'} attention`}>
-            As of {view.finished_at_ms ? clockText(view.finished_at_ms, now) : 'the last run'}. Each says what to do.
+            As of {view.finished_at_ms ? clockText(view.finished_at_ms, now) : 'the last run'}.
           </Notice>}
         {problems.length > 0 && <List aria-label="Checks that need attention">{problems.map(line => <li key={line.id} className="relay-ui-check">
           <Stack gap={2}>
@@ -77,7 +77,13 @@ export function HealthPage({ relay }: { relay: RelayInfo }) {
             <Text size="meta" tone="muted">{healthLineMessage(line.message)}</Text>
           </li>)}</List>
         </Disclosure>}
-        {skipped.length > 0 && <Text size="meta" tone="muted">Not run from this page: {skipped.map(line => checkTitle(line.id)).join(', ')}. gray-assistant doctor on your machine runs {skipped.length === 1 ? 'it' : 'them'}.</Text>}
+        {/* gray-assistant skipped these itself (this page runs the doctor's own checks), and each says why. */}
+        {skipped.length > 0 && <Disclosure summary={`${skipped.length} ${skipped.length === 1 ? 'check' : 'checks'} skipped`}>
+          <List aria-label="Checks skipped">{skipped.map(line => <li key={line.id} className="relay-ui-check relay-ui-check--quiet">
+            <span className="relay-ui-check__title"><Text as="span">{checkTitle(line.id)}</Text></span>
+            <Text size="meta" tone="muted">{healthLineMessage(line.message)}</Text>
+          </li>)}</List>
+        </Disclosure>}
       </>}
     </Stack>
   </Page>;

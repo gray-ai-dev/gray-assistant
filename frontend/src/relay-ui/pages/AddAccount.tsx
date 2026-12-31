@@ -93,7 +93,7 @@ export function AddAccountPage({ query }: { query: URLSearchParams }) {
   return <Page size="narrow">
     <Stack gap={6}>
       <PageHeader back={{ href: href('/accounts'), label: 'Accounts' }} title="Add account"
-        description="Nothing typed here passes through Gray’s website." />
+        description="Keys and passwords entered here are saved locally and never pass through Gray’s website." />
       {accounts.error && <Notice tone="danger" role="alert" actions={<Button size="sm" onClick={() => void accounts.reload()}>Try again</Button>}>Couldn’t read the accounts: {refusalText(accounts.error.code)}</Notice>}
       <SourceNotice source={source} />
       {notice && <Notice tone="danger" role="alert">{notice}</Notice>}

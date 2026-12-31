@@ -1,6 +1,7 @@
 import type { FormEvent, ReactNode, Ref, RefObject } from 'react';
 import { Drawer as BaseDrawer } from '@cloudflare/kumo/primitives/drawer';
 import { X } from '../components/icons';
+import { useLocale } from '../runtime/locale-context';
 import { IconButton } from './Button';
 import { cx } from './cx';
 import { useDirtyGuard, type DiscardWords } from './Confirm';
@@ -30,9 +31,9 @@ import './drawer.css';
  * is shown once, a new key). `finalFocus` takes the focus when it closes (the control that opened a step since
  * replaced); `titleRef` reaches its title, to move the focus there between steps. `canvas` lays an `end` sheet's body on
  * the canvas fill, for a sheet whose sections are `Panel`s: each section a card, as on a page. `closeLabel` names the
- * close button in the page's language (default "Close").
+ * close button; by default "Close" in the page's language.
  */
-export function Drawer({ open, onOpenChange, title, header, description, actions, footer, onSubmit, side = 'bottom', size = 'md', escapable = true, noValidate = true, closeDisabled = false, dirty = false, discardWords, finalFocus, titleRef, canvas = false, headerRule = true, closeLabel = 'Close', className, children }: {
+export function Drawer({ open, onOpenChange, title, header, description, actions, footer, onSubmit, side = 'bottom', size = 'md', escapable = true, noValidate = true, closeDisabled = false, dirty = false, discardWords, finalFocus, titleRef, canvas = false, headerRule = true, closeLabel, className, children }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   title: ReactNode;
@@ -62,6 +63,7 @@ export function Drawer({ open, onOpenChange, title, header, description, actions
   className?: string;
   children: ReactNode;
 }) {
+  const { locale } = useLocale();
   const start = side === 'start';
   const end = side === 'end';
   const sheetSide = start || end;
@@ -94,7 +96,7 @@ export function Drawer({ open, onOpenChange, title, header, description, actions
                 {header && <div className="ui-drawer__header-content" data-base-ui-swipe-ignore="">{header}</div>}
                 {description && <BaseDrawer.Description className="ui-drawer__description">{description}</BaseDrawer.Description>}
               </div>
-              <div className="ui-drawer__actions" data-base-ui-swipe-ignore="">{actions}<BaseDrawer.Close render={<IconButton size="sm" variant="secondary" label={closeLabel} disabled={closeDisabled} icon={<X size={17} aria-hidden="true" />} />} /></div>
+              <div className="ui-drawer__actions" data-base-ui-swipe-ignore="">{actions}<BaseDrawer.Close render={<IconButton size="sm" variant="secondary" label={closeLabel ?? (locale === 'zh' ? '关闭' : 'Close')} disabled={closeDisabled} icon={<X size={17} aria-hidden="true" />} />} /></div>
             </div>
             {/* A bottom sheet lays its content out in the sheet itself: its wrapper takes no box (display: contents),
                 and is there so an alert it adds is brought into view on a phone as in a side sheet. */}

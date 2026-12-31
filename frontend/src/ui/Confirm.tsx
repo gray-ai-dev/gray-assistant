@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertDialog } from '@cloudflare/kumo/primitives/alert-dialog';
+import { useLocale } from '../runtime/locale-context';
 import { Button } from './Button';
 import { FixedLayer } from './popup';
 import { ToastRegion } from './Toast';
@@ -13,6 +14,7 @@ export type ConfirmOptions = {
   description?: ReactNode;
   /** The action in its own words ("Suspend provider"), never "OK". */
   confirmLabel: string;
+  /** Default "Cancel" in the page's language. */
   cancelLabel?: string;
   /** `danger` for an action that removes or stops something. */
   tone?: 'default' | 'danger';
@@ -32,14 +34,20 @@ export function useConfirm() {
   return useCallback((options: ConfirmOptions) => context.ask(options, owner), [context, owner]);
 }
 
-/** The words of the question a form layer asks before it drops unsaved input (`useDirtyGuard`); a page in another
- *  language passes its own. */
+/** The words of the question a form layer asks before it drops unsaved input (`useDirtyGuard`), by default in the page's
+ *  language; a page that needs others passes its own. */
 export type DiscardWords = { title: string; description: string; confirm: string; cancel: string };
 const DISCARD_WORDS: DiscardWords = {
   title: 'Discard your changes?',
   description: 'What you entered in this form has not been saved.',
   confirm: 'Discard changes',
   cancel: 'Keep editing',
+};
+const DISCARD_WORDS_ZH: DiscardWords = {
+  title: '放弃当前更改？',
+  description: '此表单中输入的内容尚未保存。',
+  confirm: '放弃更改',
+  cancel: '继续编辑',
 };
 
 /**
@@ -49,6 +57,7 @@ const DISCARD_WORDS: DiscardWords = {
  */
 export function useDirtyGuard(dirty: boolean, words?: Partial<DiscardWords>) {
   const context = useContext(ConfirmContext);
+  const { locale } = useLocale();
   const [owner] = useState(() => ({}));
   useEffect(() => () => context?.withdraw(owner), [context, owner]);
   useEffect(() => {
@@ -61,14 +70,15 @@ export function useDirtyGuard(dirty: boolean, words?: Partial<DiscardWords>) {
   latest.current = words;
   return useCallback(async () => {
     if (!dirty || !context) return true;
-    const w = { ...DISCARD_WORDS, ...latest.current };
+    const w = { ...(locale === 'zh' ? DISCARD_WORDS_ZH : DISCARD_WORDS), ...latest.current };
     return context.ask({ title: w.title, description: w.description, confirmLabel: w.confirm, cancelLabel: w.cancel, tone: 'danger' }, owner);
-  }, [dirty, context, owner]);
+  }, [dirty, context, owner, locale]);
 }
 
 /** Mounted once around the app: the shared tooltip timing, the toast stack and the dialog `useConfirm` opens. Base UI AlertDialog
  *  (through Kumo) owns the focus trap, scroll lock, Escape and the return of focus to the control that asked. */
 export function UiProvider({ children }: { children: ReactNode }) {
+  const { locale } = useLocale();
   const [request, setRequest] = useState<ConfirmOptions | null>(null);
   const [open, setOpen] = useState(false);
   const resolver = useRef<((agreed: boolean) => void) | null>(null);
@@ -95,7 +105,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
             <AlertDialog.Title className="ui-dialog__title">{request?.title}</AlertDialog.Title>
             {request?.description != null && <AlertDialog.Description className="ui-dialog__description">{request.description}</AlertDialog.Description>}
             <div className="ui-dialog__actions">
-              <AlertDialog.Close render={<Button />}>{request?.cancelLabel ?? 'Cancel'}</AlertDialog.Close>
+              <AlertDialog.Close render={<Button />}>{request?.cancelLabel ?? (locale === 'zh' ? '取消' : 'Cancel')}</AlertDialog.Close>
               <Button variant={request?.tone === 'danger' ? 'danger' : 'primary'} onClick={() => settle(true)}>{request?.confirmLabel}</Button>
             </div>
           </FixedLayer></AlertDialog.Popup>

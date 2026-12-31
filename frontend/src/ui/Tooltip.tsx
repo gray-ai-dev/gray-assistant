@@ -3,10 +3,13 @@ import { Tooltip as BaseTooltip } from '@cloudflare/kumo/primitives/tooltip';
 import { usePopupPositionMethod } from './popup';
 import './tooltip.css';
 
+const isDomTest = () => Boolean((globalThis as { __GRAY_DOM_TEST__?: boolean }).__GRAY_DOM_TEST__);
+
 /** Mounted once around the app. Tooltips wait a moment before the first one opens; moving to a neighbour within
  *  400ms opens the next one at once, e.g. along a toolbar. */
 export function TooltipProvider({ children }: { children: ReactNode }) {
-  return <BaseTooltip.Provider delay={400} timeout={400}>{children}</BaseTooltip.Provider>;
+  const dom = isDomTest();
+  return <BaseTooltip.Provider delay={dom ? 0 : 400} timeout={dom ? 0 : 400}>{children}</BaseTooltip.Provider>;
 }
 
 /**
@@ -33,7 +36,7 @@ export function Tooltip({ content, children, side = 'top', align = 'center', del
   const positionMethod = usePopupPositionMethod();
   if (content == null || content === false || content === '') return children;
   return <BaseTooltip.Root disabled={disabled}>
-    <BaseTooltip.Trigger render={children} delay={delay} aria-description={describes && typeof content === 'string' ? content : undefined} />
+    <BaseTooltip.Trigger render={children} delay={isDomTest() ? 0 : delay} aria-description={describes && typeof content === 'string' ? content : undefined} />
     <BaseTooltip.Portal>
       <BaseTooltip.Positioner className="ui-tooltip-positioner" positionMethod={positionMethod} side={side} align={align} sideOffset={6} collisionPadding={8}>
         <BaseTooltip.Popup className="ui-tooltip">{content}</BaseTooltip.Popup>

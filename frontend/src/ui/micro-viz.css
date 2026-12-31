@@ -9,6 +9,7 @@
   gap: 6px;
   width: var(--micro-viz-width, 5.5rem);
   min-width: 0;
+  padding-block: 2px;
   vertical-align: middle;
 }
 .ui-cell--numeric .ui-micro-viz {

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocale } from '../runtime/locale-context';
+import type { Locale } from '../runtime/locale';
 import { createWriteRunner, fieldErrorAt, formError, IDLE_WRITE, isPreconditionFailed, type WriteHooks, type WriteRunner, type WriteState } from './write';
 
 export type WriteOptions = Partial<Pick<WriteHooks, 'withStepUp' | 'isCancelled' | 'isStale'>> & {
@@ -6,7 +8,7 @@ export type WriteOptions = Partial<Pick<WriteHooks, 'withStepUp' | 'isCancelled'
   errorMessage?(error: unknown): string;
 };
 
-const ownMessage = (error: unknown) => error instanceof Error && error.message ? error.message : 'Something went wrong. Try again.';
+const ownMessage = (error: unknown, lang: Locale) => error instanceof Error && error.message ? error.message : lang === 'zh' ? '操作失败，请重试。' : 'Something went wrong. Try again.';
 
 /**
  * One write at a time for a form or an action button (write.ts): `run(work)` sends once however fast it is pressed,
@@ -19,12 +21,13 @@ const ownMessage = (error: unknown) => error instanceof Error && error.message ?
  */
 export function useWrite(options: WriteOptions = {}) {
   const [state, setState] = useState<WriteState>(IDLE_WRITE);
-  const latest = useRef(options);
-  latest.current = options;
+  const { locale } = useLocale();
+  const latest = useRef({ ...options, locale });
+  latest.current = { ...options, locale };
   const runner = useRef<WriteRunner | null>(null);
   runner.current ??= createWriteRunner({
     update: setState,
-    errorMessage: error => (latest.current.errorMessage ?? ownMessage)(error),
+    errorMessage: error => latest.current.errorMessage ? latest.current.errorMessage(error) : ownMessage(error, latest.current.locale),
     withStepUp: work => latest.current.withStepUp ? latest.current.withStepUp(work) : work(),
     isCancelled: error => latest.current.isCancelled?.(error) ?? false,
     isStale: error => (latest.current.isStale ?? isPreconditionFailed)(error),

@@ -178,6 +178,9 @@ export const stackWindowSchema = z
   .strict();
 export type StackWindow = z.infer<typeof stackWindowSchema>;
 
+/** The clients an account takes: null none of its own, `[]` every client, else confirmed `@gray/client-apps` ids (the console checks them). */
+export const stackAccountClientsSchema = z.array(z.string().min(1)).max(ACCEPTED_CLIENTS_MAX).nullable();
+
 /** An account's limit windows (`[]` clears them). */
 export const stackWindowsSchema = z.array(stackWindowSchema);
 
@@ -232,6 +235,8 @@ export const stackAccountInputSchema = z
      * replaced without it names none.
      */
     identity_profile: z.string().regex(STACK_IDENTITY_PROFILE_PATTERN, STACK_IDENTITY_PROFILE_RULE).nullable().default(null),
+    /** Omit to keep the account's value; a new account then starts with its vendor's default (`lane_stack_relays.new_account_clients`). */
+    accepted_clients: stackAccountClientsSchema.optional(),
   })
   .strict();
 export type StackAccountInput = z.infer<typeof stackAccountInputSchema>;
@@ -266,6 +271,14 @@ export const stackAccountsGroupSchema = z
   })
   .strict();
 export type StackAccountsGroup = z.infer<typeof stackAccountsGroupSchema>;
+
+/** A batch's clients (`PATCH .../accounts` body): every listed account takes these from now on. */
+export const stackAccountsClientsSchema = z.object({ account_ids: z.array(z.string()).min(1).max(STACK_ACCOUNTS_PATCH_MAX), accepted_clients: stackAccountClientsSchema }).strict();
+export type StackAccountsClients = z.infer<typeof stackAccountsClientsSchema>;
+
+/** What a new account of `vendor` starts with (`PUT .../new-account-clients` body); null: no default. */
+export const stackNewAccountClientsSchema = z.object({ vendor: z.enum(STACK_VENDORS), accepted_clients: stackAccountClientsSchema }).strict();
+export type StackNewAccountClients = z.infer<typeof stackNewAccountClientsSchema>;
 
 /**
  * A batch's settings (`PATCH .../accounts` body): every listed account takes each of `models`, `weight`,

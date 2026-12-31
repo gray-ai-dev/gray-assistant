@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CaretLeft, CaretRight, Menu as MenuIcon } from '../components/icons';
+import { useLocale } from '../runtime/locale-context';
 import { IconButton } from './Button';
 import { cx } from './cx';
 import { FixedLayer } from './popup';
@@ -37,6 +38,7 @@ export function TopBar({
   actions,
   className,
 }: TopBarProps) {
+  const { locale } = useLocale();
   const barRef = useRef<HTMLElement>(null);
   const [narrow, setNarrow] = useState(false);
 
@@ -83,7 +85,7 @@ export function TopBar({
                 {back && (
                   <li className="ui-topbar__item ui-topbar__item--back">
                     {back.href ? (
-                      <a href={back.href} className="ui-topbar__back" aria-label={`Back to ${back.label}`}>
+                      <a href={back.href} className="ui-topbar__back" aria-label={locale === 'zh' ? `返回${back.label}` : `Back to ${back.label}`}>
                         <CaretLeft size={16} aria-hidden="true" />
                       </a>
                     ) : (

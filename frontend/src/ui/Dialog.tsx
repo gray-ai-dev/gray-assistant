@@ -1,6 +1,7 @@
 import type { FormEvent, ReactNode, Ref, RefObject } from 'react';
 import { Dialog as BaseDialog } from '@cloudflare/kumo/primitives/dialog';
 import { X } from '../components/icons';
+import { useLocale } from '../runtime/locale-context';
 import { IconButton } from './Button';
 import { cx } from './cx';
 import { useDirtyGuard, type DiscardWords } from './Confirm';
@@ -30,7 +31,7 @@ import './dialog.css';
  * dialog's step changes, as a panel's heading takes focus. `dismissible` is for a dialog that holds no form (the page
  * search): Escape closes it from anywhere in it, its search field included, and so does a press outside.
  */
-export function Dialog({ open, onOpenChange, title, description, footer, onSubmit, initialFocus, finalFocus, size = 'md', escapable = true, dismissible = false, titleRef, closeLabel = 'Close', closeDisabled = false, dirty = false, discardWords, backdrop = 'dim', className, children }: {
+export function Dialog({ open, onOpenChange, title, description, footer, onSubmit, initialFocus, finalFocus, size = 'md', escapable = true, dismissible = false, titleRef, closeLabel, closeDisabled = false, dirty = false, discardWords, backdrop = 'dim', className, children }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   title: ReactNode;
@@ -44,6 +45,7 @@ export function Dialog({ open, onOpenChange, title, description, footer, onSubmi
   escapable?: boolean;
   dismissible?: boolean;
   titleRef?: Ref<HTMLHeadingElement>;
+  /** The close button's name and tooltip; by default "Close" in the page's language. */
   closeLabel?: string;
   /** The dialog cannot close now (a request it waits for is in flight): the close control shows it, and Escape or a
    *  press outside are ignored until the request ends. */
@@ -57,6 +59,7 @@ export function Dialog({ open, onOpenChange, title, description, footer, onSubmi
   className?: string;
   children: ReactNode;
 }) {
+  const { locale } = useLocale();
   const { onKeyDownCapture, listEscape } = useListEscape();
   const { bodyRef, showAlert } = useAlertIntoView();
   const confirmClose = useDirtyGuard(open && dirty, discardWords);
@@ -77,7 +80,7 @@ export function Dialog({ open, onOpenChange, title, description, footer, onSubmi
               <BaseDialog.Title className="ui-dialog__title" ref={titleRef} tabIndex={titleRef ? -1 : undefined}>{title}</BaseDialog.Title>
               {description != null && <BaseDialog.Description className="ui-dialog__description">{description}</BaseDialog.Description>}
             </div>
-            <BaseDialog.Close render={<IconButton size="sm" variant="secondary" label={closeLabel} disabled={closeDisabled} icon={<X size={17} aria-hidden="true" />} />} />
+            <BaseDialog.Close render={<IconButton size="sm" variant="secondary" label={closeLabel ?? (locale === 'zh' ? '关闭' : 'Close')} disabled={closeDisabled} icon={<X size={17} aria-hidden="true" />} />} />
           </div>
           <div className="ui-dialog__body" ref={bodyRef}>{children}</div>
           {footer && <div className="ui-dialog__footer">{footer}</div>}

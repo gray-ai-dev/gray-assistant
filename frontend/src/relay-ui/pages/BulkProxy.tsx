@@ -5,7 +5,7 @@ import { Button, EmptyState, Field, Inline, LinkButton, List, Notice, Page, Page
 import { ApiError, write, type AccountsView, type ProxiesView } from '../api';
 import { useChanged, useLocal } from '../data';
 import { href, navigate } from '../router';
-import { idsOf, kindPhrase, proxyAddress, refusalText, refusalWords, VENDOR_LABEL } from '../words';
+import { idsOf, kindPhrase, proxyAddress, proxyChangedText, refusalText, refusalWords, VENDOR_LABEL } from '../words';
 import { editable, ProxyPicker, SourceNotice } from './parts';
 
 export function BulkProxyPage({ query }: { query: URLSearchParams }) {
@@ -28,7 +28,7 @@ export function BulkProxyPage({ query }: { query: URLSearchParams }) {
     await saving.run(async () => {
       await write('PUT', 'accounts/proxy', { account_ids: found.map(account => account.account_id), proxy_id: choice });
       await changed();
-      toast.success(`${found.length === 1 ? found[0]!.account_id : `${found.length} accounts`} ${choice === null ? 'use no proxy' : `leave through ${choice}`}.`);
+      toast.success(proxyChangedText(found.map(account => account.account_id), choice));
       navigate('/accounts', { replace: true });
     });
   }

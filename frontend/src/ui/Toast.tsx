@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Toaster, toast as sonner } from 'sonner';
 import { CheckCircle, Info, WarningCircle, X, XCircle } from '../components/icons';
+import { useLocale } from '../runtime/locale-context';
 import { usePhone } from './phone';
 import './toast.css';
 
@@ -25,7 +26,8 @@ export const TOAST_LAYER = 240;
 
 export function ToastRegion() {
   const phone = usePhone();
-  return <Toaster position={phone ? 'top-center' : 'bottom-center'} gap={10} visibleToasts={4} closeButton containerAriaLabel="Action results" style={{ zIndex: TOAST_LAYER }}
+  const { locale } = useLocale();
+  return <Toaster position={phone ? 'top-center' : 'bottom-center'} gap={10} visibleToasts={4} closeButton containerAriaLabel={locale === 'zh' ? '操作结果' : 'Action results'} style={{ zIndex: TOAST_LAYER }}
     mobileOffset={{ top: 'calc(var(--appbar-height, 0px) + 12px)', right: 16, left: 16 }}
     icons={{ success: <CheckCircle size={18} aria-hidden="true" />, info: <Info size={18} aria-hidden="true" />, warning: <WarningCircle size={18} aria-hidden="true" />, error: <XCircle size={18} aria-hidden="true" />, close: <X size={14} aria-hidden="true" /> }}
     toastOptions={{ unstyled: true, classNames: { toast: 'ui-toast', content: 'ui-toast__content', title: 'ui-toast__title', description: 'ui-toast__description', icon: 'ui-toast__icon', closeButton: 'ui-toast__close', actionButton: 'ui-toast__action' } }} />;

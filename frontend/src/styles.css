@@ -127,6 +127,11 @@
   --badge-info-fg: #0f4c81;
   --badge-accent-bg: #ffe045;
   --badge-accent-fg: #1a1f1e;
+  /* Gray's two model traits (TraitBadge): solid fills, where every other badge is a tint. */
+  --badge-confidential-bg: #1a1f1e;
+  --badge-confidential-fg: #ffffff;
+  --badge-uncensored-bg: #86306f;
+  --badge-uncensored-fg: #ffffff;
   /* Chart series: ink, then two cyan-grays; status tones for outcomes. A bar at rest is --chart-bar (one under
      the pointer or picked is --chart-1); the unusual one is yellow. */
   --chart-1: #1a1f1e;
@@ -250,6 +255,10 @@
   --badge-info-fg: #b0d8fc;
   --badge-accent-bg: #ffe045;
   --badge-accent-fg: #1a1f1e;
+  --badge-confidential-bg: #ebeeed;
+  --badge-confidential-fg: #1a1f1e;
+  --badge-uncensored-bg: #eab6e0;
+  --badge-uncensored-fg: #3f1235;
   --chart-1: #ebeeed;
   --chart-2: #9aa2a0;
   --chart-3: #555c5b;

@@ -86,6 +86,23 @@ export function nextJumpIndex(current: number, key: string, count: number): numb
   }
 }
 
+/**
+ * Resolves the highlighted index in a Cmd+K route-jump list by item id so async list updates
+ * (such as `private_pools_ui` arriving from `/config`) preserve the active selection instead
+ * of jumping back to the first option. Falls back to `0` when the active id is unset or gone.
+ */
+export function resolveJumpIndex<T extends Pick<ShellJumpItem, 'id'>>(
+  matches: readonly T[],
+  activeId: string | null,
+): number {
+  if (matches.length === 0) return -1;
+  if (activeId !== null) {
+    const found = matches.findIndex(item => item.id === activeId);
+    if (found >= 0) return found;
+  }
+  return 0;
+}
+
 export type TopBarCrumb = {
   id: string;
   label: string;

@@ -1,5 +1,6 @@
 import { QueryClient, type Query } from '@tanstack/react-query';
 import type { Session } from './api';
+import { opsRoleOf } from './ops-observers.ts';
 
 export function createRuntimeQueryClient() {
   return new QueryClient({defaultOptions:{
@@ -14,7 +15,7 @@ export function createRuntimeQueryClient() {
 /** The default reconnect rule: a read that failed (offline, a dropped connection) is read again once the network returns. */
 export const recoverOnReconnect = (query: Pick<Query, 'state'>) => query.state.status === 'error';
 export function resourceScope(session: Session | null) {
-  return session ? JSON.stringify([session.principal.user_id,session.principal.workspace_id,session.principal.role,session.team_access?.permission_version ?? 0,session.team_access?.finance ?? false,session.global_admin]) : 'anonymous';
+  return session ? JSON.stringify([session.principal.user_id,session.principal.workspace_id,session.principal.role,session.team_access?.permission_version ?? 0,session.team_access?.finance ?? false,session.global_admin,opsRoleOf(session)]) : 'anonymous';
 }
 
 /** Whether a cached read is of an operator route (`/ops/*`), which the passkey check of the session gates. A passed

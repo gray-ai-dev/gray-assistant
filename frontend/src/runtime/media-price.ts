@@ -74,6 +74,10 @@ export const inputMediaPriceLabel = (kind: InputMediaPriceKind, lang: Locale = '
   lang === 'zh' ? INPUT_MEDIA_PRICE_LABELS_ZH[kind] : INPUT_MEDIA_PRICE_LABELS[kind];
 export type OfferInputUnitPrices = Partial<Record<InputMediaPriceKind, number | null>>;
 export type InputUnitPricesDraft = Record<InputMediaPriceKind, string>;
+/** Micro-USD per second of reference video, by the resolution of the video made. */
+export type OfferInputVideoSecondPrices = Partial<Record<string, number | null>>;
+/** The most images of a request that can be free: a request carries at most nine. */
+export const MAX_INPUT_IMAGES_FREE = 9;
 /**
  * Image, audio and unit prices in micro-USD per million tokens or units. An unset image or audio rate is the text
  * input or output rate. A route with a unit price bills units alone: the tokens its API reports are recorded but not
@@ -87,6 +91,8 @@ export type OfferMedia = Partial<Record<RateKey, number>> & {
   unit_prices?: Record<string, number>;
   input_unit_prices?: OfferInputUnitPrices | null;
   pricing_version?: VideoPricingVersion | null;
+  input_video_second_prices?: OfferInputVideoSecondPrices | null;
+  input_images_free?: number | null;
 };
 export type MediaUsage = { image_input_tokens?: number; audio_input_tokens?: number; image_output_tokens?: number; audio_output_tokens?: number; units?: number; unit?: string | null };
 
@@ -300,12 +306,17 @@ export const unitPer = (unit: BillingUnit, lang: Locale = 'en') =>
   lang === 'zh'
     ? perMillion(unit) ? '100 万字符' : unitsZh[unit]
     : perMillion(unit) ? '1M characters' : units[unit][0];
-/** A catalog route's customer media prices as offer terms: its image and audio token rates and its unit prices by selector. */
-export function routeMediaTerms(route: { media?: MediaRates | null; unit_prices?: Record<string, number> | null }): OfferMedia {
+/** What a catalog route charges for reference media beside its unit price (fee included); each absent when the route sets none. */
+export type RouteInputPrices = { input_unit_prices?: OfferInputUnitPrices | null; input_video_second_prices?: OfferInputVideoSecondPrices | null; input_images_free?: number | null };
+/** A catalog route's customer media prices as offer terms: its image and audio token rates, its unit prices by selector and what its reference media cost. */
+export function routeMediaTerms(route: { media?: MediaRates | null; unit_prices?: Record<string, number> | null } & RouteInputPrices): OfferMedia {
   const media: OfferMedia = {};
   for (const { key } of rateFields) { const value = route.media?.[key]; if (value != null) media[key] = value; }
   const prices = routeUnitPrices(route);
   if (prices) media.unit_prices = prices;
+  if (route.input_unit_prices) media.input_unit_prices = route.input_unit_prices;
+  if (route.input_video_second_prices) media.input_video_second_prices = route.input_video_second_prices;
+  if (route.input_images_free != null) media.input_images_free = route.input_images_free;
   return media;
 }
 /** The price for the first selector `prices` lists, most specific first, else the "*" price (the gateway's OfferMediaTerms::unit_price); null when neither is set. */
@@ -319,14 +330,27 @@ export type UnitPriceRow = { selector: string; price: string };
 export const emptyInputUnitPrices = (): InputUnitPricesDraft => ({ input_images: '', input_video_seconds: '', input_audio_seconds: '' });
 export const hasInputUnitPriceValues = (inputUnits: InputUnitPricesDraft | undefined) =>
   !!inputUnits && INPUT_MEDIA_PRICE_ORDER.some(kind => inputUnits[kind].trim() !== '');
-export const hasVideoV25Draft = (draft: Pick<MediaDraft, 'pricingVersion' | 'inputUnits'>) =>
-  draft.pricingVersion === '2.5' || hasInputUnitPriceValues(draft.inputUnits);
-export const hasInputUnitPriceError = (draft: Pick<MediaDraft, 'inputUnits'>, protocol = 'open_ai_videos') =>
-  protocol === 'open_ai_videos' && !!draft.inputUnits && INPUT_MEDIA_PRICE_ORDER.some(kind => inputMediaPriceError(draft.inputUnits[kind], kind) !== null);
+/** Whether a draft prices reference video by resolution or takes images free. */
+export const hasVideoInputTerms = (draft: Pick<MediaDraft, 'videoSeconds' | 'imagesFree'>) =>
+  draft.imagesFree.trim() !== '' || Object.values(draft.videoSeconds).some(price => price.trim() !== '');
+export const hasVideoV25Draft = (draft: Pick<MediaDraft, 'pricingVersion' | 'inputUnits' | 'videoSeconds' | 'imagesFree'>) =>
+  draft.pricingVersion === '2.5' || hasInputUnitPriceValues(draft.inputUnits) || hasVideoInputTerms(draft);
+/** Validation error for the number of free images typed, or null when blank or valid. */
+export const imagesFreeError = (value: string): string | null =>
+  !value.trim() || /^[1-9]$/.test(value.trim()) ? null : `Enter a whole number from 1 to ${MAX_INPUT_IMAGES_FREE}.`;
+export const hasInputUnitPriceError = (draft: Pick<MediaDraft, 'inputUnits'> & Partial<Pick<MediaDraft, 'videoSeconds' | 'imagesFree'>>, protocol = 'open_ai_videos') =>
+  protocol === 'open_ai_videos' && (
+    (!!draft.inputUnits && INPUT_MEDIA_PRICE_ORDER.some(kind => inputMediaPriceError(draft.inputUnits[kind], kind) !== null))
+    || Object.values(draft.videoSeconds ?? {}).some(price => inputMediaPriceError(price, 'input_video_seconds') !== null)
+    || imagesFreeError(draft.imagesFree ?? '') !== null
+  );
 export type MediaDraft = Record<RateKey, string> & {
   units: UnitPriceRow[];
   pricingVersion: VideoPricingVersion | null;
   inputUnits: InputUnitPricesDraft;
+  /** Prices of reference video by resolution. */
+  videoSeconds: Record<string, string>;
+  imagesFree: string;
 };
 export const emptyMediaDraft = (): MediaDraft => ({
   image_input_microusd_per_million: '',
@@ -336,6 +360,8 @@ export const emptyMediaDraft = (): MediaDraft => ({
   units: [{ selector: '*', price: '' }],
   pricingVersion: null,
   inputUnits: emptyInputUnitPrices(),
+  videoSeconds: {},
+  imagesFree: '',
 });
 /** Editable values for an offer's media terms; unit prices need the protocol's unit for their scale. */
 export function mediaDraft(media: OfferMedia | undefined, protocol: string): MediaDraft {
@@ -349,6 +375,8 @@ export function mediaDraft(media: OfferMedia | undefined, protocol: string): Med
       const value = media?.input_unit_prices?.[kind];
       if (value != null) draft.inputUnits[kind] = inputMediaPriceText(value);
     }
+    for (const [resolution, value] of Object.entries(media?.input_video_second_prices ?? {})) if (value != null) draft.videoSeconds[resolution] = inputMediaPriceText(value);
+    if (media?.input_images_free != null) draft.imagesFree = String(media.input_images_free);
   }
   return draft;
 }
@@ -385,6 +413,22 @@ export function parseOfferMedia(draft: MediaDraft, protocol: string): OfferMedia
     }
     if (Object.keys(inputUnits).length) media.input_unit_prices = inputUnits;
     if (draft.pricingVersion === '2.5') media.pricing_version = '2.5';
+    const seconds: Record<string, number> = {};
+    for (const resolution of VIDEO_RESOLUTION_SEGMENTS) {
+      const raw = draft.videoSeconds?.[resolution]?.trim() ?? '';
+      if (!raw) continue;
+      try { seconds[resolution] = parseInputMediaPrice(raw, 'input_video_seconds'); } catch (e) { throw new Error(`Reference video (${resolution}) price: ${(e as Error).message}`); }
+    }
+    const free = draft.imagesFree?.trim() ?? '';
+    if ((Object.keys(seconds).length || free) && draft.pricingVersion !== '2.5') throw new Error('Per-resolution reference video prices and free reference images require Video Protocol v2.5 matching rules.');
+    if (Object.keys(seconds).length) {
+      media.input_video_second_prices = seconds;
+    }
+    if (free) {
+      const error = imagesFreeError(free); if (error) throw new Error(`Free reference images: ${error}`);
+      if (inputUnits.input_images == null) throw new Error('Set a Reference images price for images beyond the free allowance.');
+      media.input_images_free = Number(free);
+    }
   }
   return Object.keys(media).length ? media : undefined;
 }
@@ -400,10 +444,57 @@ export function chargedMedia(media: OfferMedia | undefined): OfferMedia | undefi
     unit_prices: media.unit_prices,
     ...(media.input_unit_prices && INPUT_MEDIA_PRICE_ORDER.some(k => media.input_unit_prices?.[k] != null) ? { input_unit_prices: media.input_unit_prices } : {}),
     ...(media.pricing_version === '2.5' ? { pricing_version: '2.5' as const } : {}),
+    ...(media.input_video_second_prices ? { input_video_second_prices: media.input_video_second_prices } : {}),
+    ...(media.input_images_free != null ? { input_images_free: media.input_images_free } : {}),
   };
 }
 
 const positive = (value: number | null | undefined): value is number => typeof value === 'number' && value > 0;
+/**
+ * Reference media pricing lines: images (with any per-request free allowance inline), reference video (by output
+ * resolution with any unspecified-output fallback, or flat), and reference audio.
+ * Examples: "Reference images $0.0075 per image (first 5 free per request)",
+ * "Reference video (2K output) $0.024 per input second",
+ * "Reference video (no output resolution) $0.00945 per input second".
+ */
+export function inputMediaPriceLines(media: OfferMedia | MediaRates | null | undefined, lang: Locale = 'en'): string[] {
+  if (!media) return [];
+  const terms = media as OfferMedia, zh = lang === 'zh';
+  const byResolution = Object.values(terms.input_video_second_prices ?? {}).some(value => value != null);
+  const line = (kind: InputMediaPriceKind, value: number | null | undefined, which?: string) => {
+    if (value == null) return [];
+    const label = inputMediaPriceLabel(kind, lang), price = formatInputMediaPrice(kind, value, lang);
+    return [which === undefined ? `${label} ${price}` : zh ? `${label}（${which}）${price}` : `${label} (${which}) ${price}`];
+  };
+  const lines: string[] = [];
+  const free = terms.input_images_free;
+  const imagePrice = terms.input_unit_prices?.input_images;
+  if (imagePrice != null) {
+    const base = `${inputMediaPriceLabel('input_images', lang)} ${formatInputMediaPrice('input_images', imagePrice, lang)}`;
+    if (positive(free)) {
+      lines.push(zh
+        ? `${base}（${free === 1 ? '每次请求首张免费' : `每次请求前 ${free} 张免费`}）`
+        : `${base} (${free === 1 ? 'first image free per request' : `first ${free} free per request`})`);
+    } else {
+      lines.push(base);
+    }
+  } else if (positive(free)) {
+    lines.push(zh
+      ? (free === 1 ? '每次请求首张参考图片免费' : `每次请求前 ${free} 张参考图片免费`)
+      : (free === 1 ? 'First reference image free per request' : `First ${free} reference images free per request`));
+  }
+  if (byResolution) {
+    for (const resolution of VIDEO_RESOLUTION_SEGMENTS) {
+      const tag = resolution.replace('k', 'K');
+      lines.push(...line('input_video_seconds', terms.input_video_second_prices?.[resolution], zh ? `${tag} 输出` : `${tag} output`));
+    }
+    lines.push(...line('input_video_seconds', terms.input_unit_prices?.input_video_seconds, zh ? '未指定输出分辨率' : 'no output resolution'));
+  } else {
+    lines.push(...line('input_video_seconds', terms.input_unit_prices?.input_video_seconds));
+  }
+  lines.push(...line('input_audio_seconds', terms.input_unit_prices?.input_audio_seconds));
+  return lines;
+}
 /** Lines of set media prices, e.g. "Image input $5.00 per million tokens", "1024x1024:hd $0.08 per image". */
 export function mediaPriceLines(media: OfferMedia | MediaRates | null | undefined, unit: BillingUnit | null, format: (micro: number) => string): string[] {
   if (!media) return [];
@@ -413,12 +504,7 @@ export function mediaPriceLines(media: OfferMedia | MediaRates | null | undefine
     if ('unit_microusd_per_million' in media && media.unit_microusd_per_million != null) lines.push(formatUnitPrice(media.unit_microusd_per_million, unit));
   }
   if ('pricing_version' in media && media.pricing_version === '2.5') lines.push('Video v2.5 pricing');
-  if ('input_unit_prices' in media && media.input_unit_prices) {
-    for (const kind of INPUT_MEDIA_PRICE_ORDER) {
-      const value = media.input_unit_prices[kind];
-      if (value != null) lines.push(`${INPUT_MEDIA_PRICE_LABELS[kind]} ${formatInputMediaPrice(kind, value)}`);
-    }
-  }
+  lines.push(...inputMediaPriceLines(media));
   return lines;
 }
 export const hasMediaUsage = (usage: MediaUsage | null | undefined) => !!usage && [usage.image_input_tokens, usage.audio_input_tokens, usage.image_output_tokens, usage.audio_output_tokens, usage.units].some(positive);
@@ -434,9 +520,9 @@ export function mediaUsageParts(usage: MediaUsage | null | undefined) {
   };
 }
 
-export type BillingUsage = { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number; cache_write_input_tokens?: number; cache_write_1h_input_tokens?: number; image_input_tokens?: number; audio_input_tokens?: number; image_output_tokens?: number; audio_output_tokens?: number; units?: number; tool_calls?: Partial<Record<HostedToolName, number>> };
-export type BillingRecord = { input_microusd_per_million: number; output_microusd_per_million: number; cache_read_microusd_per_million: number; cache_write_microusd_per_million: number; cache_write_1h_microusd_per_million: number; billable_usage: BillingUsage; customer_media?: MediaRates | null; unit?: string | null; service_tier?: BillingServiceTier | null; long_context?: boolean; customer_tool_prices?: Partial<Record<HostedToolName, number>> | null };
-export type BillingRow = { label: string; quantity: number; rate: number | null; units?: true; unit?: BillingUnit | null; tool?: true };
+export type BillingUsage = { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number; cache_write_input_tokens?: number; cache_write_1h_input_tokens?: number; image_input_tokens?: number; audio_input_tokens?: number; image_output_tokens?: number; audio_output_tokens?: number; units?: number; tool_calls?: Partial<Record<HostedToolName, number>>; input_media?: Partial<Record<InputMediaPriceKind, number>> };
+export type BillingRecord = { input_microusd_per_million: number; output_microusd_per_million: number; cache_read_microusd_per_million: number; cache_write_microusd_per_million: number; cache_write_1h_microusd_per_million: number; billable_usage: BillingUsage; customer_media?: MediaRates | null; unit?: string | null; service_tier?: BillingServiceTier | null; long_context?: boolean; customer_tool_prices?: Partial<Record<HostedToolName, number>> | null; customer_input_media_prices?: OfferInputUnitPrices | null };
+export type BillingRow = { label: string; quantity: number; rate: number | null; units?: true; unit?: BillingUnit | null; tool?: true; media?: InputMediaPriceKind };
 /**
  * Charge components that add up to the request charge. input_tokens includes the cache subsets, and the
  * uncached input and the output include their image and audio subsets, so each row shows only its own share.
@@ -475,6 +561,10 @@ export function billingRows(b: BillingRecord, lang: Locale = 'en'): BillingRow[]
       units: true,
       unit,
     });
+  }
+  for (const kind of INPUT_MEDIA_PRICE_ORDER) {
+    const count = u.input_media?.[kind];
+    if (positive(count)) rows.push({ label: inputMediaPriceLabel(kind, lang), quantity: count, rate: b.customer_input_media_prices?.[kind] ?? null, media: kind });
   }
   if (u.tool_calls) {
     for (const tool of HOSTED_TOOL_ORDER) {

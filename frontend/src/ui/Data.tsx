@@ -45,12 +45,14 @@ export type StatDelta = { change: number | null; better: 'up' | 'down' | 'neithe
  *  active surface fill; `onSelect` makes the card an interactive pressed button (avoid nesting interactive controls such
  *  as `InfoTip` inside a clickable `Stat`). A label that needs a definition on a static `Stat` is an `InfoTip`; the
  *  skeleton names the label's words. */
-export function Stat({ label, value, hint, size = 'md', delta, trend, loading, selected, onSelect, className }: {
+export function Stat({ label, value, hint, size = 'md', delta, subline, trend, loading, selected, onSelect, className }: {
   label: ReactNode;
   value: ReactNode;
   hint?: ReactNode;
   size?: 'md' | 'sm';
   delta?: StatDelta;
+  /** Secondary compact metadata line in the delta slot (e.g. effective take rate or stickiness) when no period-over-period delta is shown, keeping side-by-side cards level. */
+  subline?: ReactNode;
   trend?: ReactNode;
   loading?: boolean;
   /** Highlights the card with a 4px top brand-accent bar and active card fill. */
@@ -60,11 +62,12 @@ export function Stat({ label, value, hint, size = 'md', delta, trend, loading, s
   className?: string;
 }) {
   const words = wordsOf(label);
+  const hasDelta = delta != null && delta.change != null && Number.isFinite(delta.change);
   const content = <>
     {selected && <span className="ui-stat__rule" aria-hidden="true" />}
     <span className="ui-stat__label">{label}</span>
     {loading ? <Skeleton lines={1} label={words ? `Loading ${words.toLowerCase()}` : 'Loading'} className="ui-stat__skeleton" /> : <strong className="ui-stat__value">{value}</strong>}
-    {delta && !loading && <StatChange delta={delta} />}
+    {!loading && (hasDelta ? <StatChange delta={delta} /> : subline != null && subline !== false && subline !== '' ? <span className="ui-stat__delta">{subline}</span> : null)}
     {hint && (onSelect ? <span className="ui-stat__hint">{hint}</span> : <p className="ui-stat__hint">{hint}</p>)}
     {trend}
   </>;

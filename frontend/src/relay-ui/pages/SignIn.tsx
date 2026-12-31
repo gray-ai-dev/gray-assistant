@@ -93,7 +93,7 @@ function CodeSignIn({ expired }: { expired: boolean }) {
       <Panel>
         <form onSubmit={event => { event.preventDefault(); void submit(); }}>
           <Stack gap={4}>
-            <Field label="Sign-in code" hint="The last 43 characters of the link." error={signing.fieldError('code')}>
+            <Field label="Sign-in code" hint="The 43-character code printed by gray-assistant ui link (the part after /session/ in the link)." error={signing.fieldError('code')}>
               <TextInput mono required autoFocus autoComplete="off" spellCheck={false} value={code} onChange={event => setCode(event.target.value)} />
             </Field>
             <div><Button type="submit" variant="primary" loading={signing.busy} disabled={!code.trim()}>Sign in</Button></div>

@@ -62,12 +62,6 @@ export function browserHourCycle(): HourCycle {
   return cycle === 'h11' || cycle === 'h12' || cycle === 'h23' || cycle === 'h24' ? cycle : 'h12';
 }
 
-/** The reader's languages, most preferred first: the browser's own list, then the default the Intl API resolves. */
-function readerLocales(): string[] {
-  const nav = (globalThis as { navigator?: { languages?: readonly string[]; language?: string } }).navigator;
-  return [...(nav?.languages ?? []), ...(nav?.language ? [nav.language] : []), new Intl.DateTimeFormat().resolvedOptions().locale];
-}
-
 /** Whether a BCP 47 locale tag selects Chinese (`zh`, `zh-CN`, `zh-Hans`, …). */
 const isZhLocale = (locale?: string) => !!locale && /^zh(-|$)/i.test(locale);
 
@@ -78,13 +72,25 @@ const isZhLocale = (locale?: string) => !!locale && /^zh(-|$)/i.test(locale);
  */
 export function consoleLocale(lang: 'en' | 'zh' = 'en'): string {
   if (lang === 'zh') return 'zh-CN';
-  for (const tag of readerLocales()) {
+  const nav = (globalThis as { navigator?: { languages?: readonly string[]; language?: string } }).navigator;
+  const matchEnglish = (tag: string): string | null => {
     try {
       const [canonical] = Intl.getCanonicalLocales(tag);
       if (canonical && /^en(-|$)/i.test(canonical)) return canonical;
     } catch { /* a malformed tag in navigator.languages: skip it */ }
+    return null;
+  };
+  if (nav?.languages) {
+    for (const tag of nav.languages) {
+      const matched = matchEnglish(tag);
+      if (matched) return matched;
+    }
   }
-  return 'en-US';
+  if (nav?.language) {
+    const matched = matchEnglish(nav.language);
+    if (matched) return matched;
+  }
+  return matchEnglish(new Intl.DateTimeFormat().resolvedOptions().locale) ?? 'en-US';
 }
 
 /** Whether a clock writes AM and PM: only there can a time drop its minutes ("5 PM"); "17" alone is not a time. */
@@ -202,6 +208,31 @@ export function formatUtcDay(day: number | string, options: { now?: number; labe
   if (!isMoment(ms)) return '—';
   const text = formatDateTime(ms, { now: options.now, date: true, timeZone: 'UTC', locale: options.locale });
   return options.label ? `${text} (UTC)` : text;
+}
+
+/**
+ * Start of `atMs`'s UTC calendar day (00:00 UTC) expressed in the reader's local clock so a viewer never does
+ * UTC-to-local mental math:
+ * - ZH: "今早 08:00 起" (UTC+8), "今日 00:00 起" (UTC+0), "昨日 16:00 起" (UTC-8).
+ * - EN: "Since 08:00 local" (UTC+8), "Since 00:00 UTC" (UTC+0), "Since yest. 16:00" (UTC-8).
+ */
+export function formatUtcDayStartLocal(atMs: number, style: Pick<TimeStyle, 'timeZone' | 'locale'> = {}): string {
+  if (!isMoment(atMs)) return '—';
+  const startMs = Math.floor(atMs / DAY) * DAY;
+  const zh = isZhLocale(style.locale);
+  const hhmm = format('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...zoned(style.timeZone) }).format(startMs);
+  const [hourStr = '0', minStr = '0'] = hhmm.split(':');
+  const hour = Number(hourStr) % 24;
+  const min = Number(minStr);
+  const sameDay = dayKey(startMs, style.timeZone) === dayKey(atMs, style.timeZone);
+  const isUtc = dayKey(startMs, style.timeZone) === dayKey(startMs, 'UTC') && hour === 0 && min === 0;
+  if (zh) {
+    if (!sameDay) return `昨日 ${hhmm} 起`;
+    if (hour === 0 && min === 0) return `今日 ${hhmm} 起`;
+    return hour < 12 ? `今早 ${hhmm} 起` : `今日 ${hhmm} 起`;
+  }
+  if (isUtc) return 'Since 00:00 UTC';
+  return sameDay ? `Since ${hhmm} local` : `Since yest. ${hhmm}`;
 }
 
 /**

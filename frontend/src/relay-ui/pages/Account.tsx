@@ -12,7 +12,7 @@ import { href, navigate } from '../router';
 import type { AccountPart } from '../screens';
 import {
   connectionResetWords, EARNED_TIP, EARNINGS_RANGES, earningsRow, exactMoney, keptEarnings, LIST_PRICE_SPEND_TIP, money, panelConnectionReset, panelWindows,
-  clockText, credentialLabel, keyFits, keyHint, kindPhrase, panelAccount, panelState, parkReason, proxyAddress, recognizeKey, refusalText, refusalWords, requestsCountText, signsIn, STACK_ENDPOINTS_SCOPE_NOTE, staleFiguresNote, unpricedModelsNote, VENDOR_LABEL,
+  clockText, credentialLabel, keyFits, keyHint, kindPhrase, panelAccount, panelState, parkReason, proxyAddress, proxyChangedText, recognizeKey, refusalText, refusalWords, requestsCountText, signsIn, STACK_ENDPOINTS_SCOPE_NOTE, staleFiguresNote, unpricedModelsNote, VENDOR_LABEL,
 } from '../words';
 import { AccountSignIn } from './AccountSignIn';
 import { editable, ProxyPicker, QuotaMeters, SourceNotice } from './parts';
@@ -207,7 +207,7 @@ function ProxyPart({ account, proxies }: { account: Account; proxies: ReturnType
     await saving.run(async () => {
       await write('PUT', 'accounts/proxy', { account_ids: [account.account_id], proxy_id: choice });
       await changed();
-      toast.success(choice === null ? `${account.account_id} uses no proxy.` : `${account.account_id} leaves through ${choice}.`);
+      toast.success(proxyChangedText([account.account_id], choice));
     });
   }
   const notice = saving.formError(['proxy_id']);
@@ -233,7 +233,12 @@ function RemovePart({ account }: { account: Account }) {
   async function remove() {
     if (!await confirm({
       title: `Remove ${account.account_id}?`,
-      description: 'It stops serving, and its key or sign-in is deleted from your machine. Gray’s panel keeps its record until you delete it there.',
+      // `sign_in` tokens live only in the VM (dropped on next bundle update); `password` credentials and pasted keys/tokens live in accounts.json and are never shown again.
+      description: account.credential_type === 'sign_in'
+        ? 'Removes this account from accounts.json. Once the update reaches the VM, it stops serving and its stored sign-in tokens are removed from the VM. To use it again, add it and sign in again. Gray’s panel keeps its record until you delete it there.'
+        : account.credential_type === 'password'
+          ? 'Removes this account and permanently deletes its saved login credentials from accounts.json (cannot be undone). Once the update reaches the VM, it stops serving and its stored tokens are removed from the VM. Gray’s panel keeps its record until you delete it there.'
+          : 'Removes this account and permanently deletes its saved key or token from accounts.json (cannot be undone). It stops serving once the update reaches the VM. Gray’s panel keeps its record until you delete it there.',
       confirmLabel: 'Remove account',
       tone: 'danger',
     })) return;

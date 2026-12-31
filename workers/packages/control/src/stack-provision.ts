@@ -958,6 +958,8 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
   },
   // A relay has one VM: Deploy makes it, Restart and Delete act on it.
   vm_exists: { title: "Your VM is already running.", fix: "Restart it, or Delete it first to deploy anew.", side: "relay" },
+  // Gray's operators stopped new VMs (the console's cf_settings `relay_new_vms_paused`): refused before a prepaid VM's charge.
+  new_vms_paused: { title: "Gray has paused new VMs for now.", fix: "There is nothing to do on your side, and you are not charged for a new VM meanwhile. Deploy works again once Gray lifts the pause.", side: "gray" },
   no_profile: { title: "Gray has no release published for confidential VMs yet.", fix: "Gray's operators publish one; nothing to do on your side.", side: "gray" },
   // Relay standard v1.7 item 9, for a relay with no contract (phase 1): the VM is not made for a release the relay's agent
   // status does not list as accepted. A relay accepts releases on its contract now (phase 2: the pairing approves the
@@ -1012,7 +1014,11 @@ export const STEP_FAILURE_WORDS: Readonly<Record<string, FailureWords>> = {
     fix: "They expire 30 days after pairing, and a later decision on the release supersedes them. Pair again with a new code (it signs fresh approvals), then Deploy.",
     side: "relay",
   },
-  phala_refused: { title: "The cloud provider refused the request.", fix: "Gray's operators have been told. Retry later.", side: "gray" },
+  phala_refused: {
+    title: "The cloud provider refused the request.",
+    fix: "Gray's operators have been told. Do not retry yet; another attempt is likely to be refused until Gray fixes this.",
+    side: "gray",
+  },
   phala_unavailable: { title: "The cloud provider did not answer.", fix: "Retry in a few minutes.", side: "gray" },
   kms_untrusted: { title: "The VM landed on a key service Gray does not trust.", fix: "Gray's operators have been told; nothing was started. Retry later.", side: "gray" },
   dns_failed: { title: "The lane's DNS records could not be written.", fix: "Gray's operators have been told. Retry later.", side: "gray" },
@@ -1125,11 +1131,21 @@ export const PHALA_ERROR_WORDS: Readonly<Record<string, FailureWords>> = {
   },
 };
 
-/** `phala_refused`'s words with its detail: a known Phala code's own, else the general ones naming the code. */
-export function phalaRefusedWords(detail: string | null): FailureWords {
-  const base = STEP_FAILURE_WORDS.phala_refused!;
+/** A refused Delete: the VM is still there and its usage has not ended, so nobody is told to leave it. */
+const DELETE_REFUSED_WORDS: FailureWords = {
+  ...STEP_FAILURE_WORDS.phala_refused!,
+  fix: "Gray's operators have been told. Try Delete again later: until it goes through, the VM may keep running and incurring charges.",
+};
+
+/**
+ * `phala_refused`'s words with its detail: a known Phala code's own, else the general ones naming the code. `step`, the
+ * step the operation failed at, tells a refused Delete (`remove_vm`) from the rest.
+ */
+export function phalaRefusedWords(detail: string | null, step: string | null = null): FailureWords {
+  const deleting = step === "remove_vm";
+  const base = deleting ? DELETE_REFUSED_WORDS : STEP_FAILURE_WORDS.phala_refused!;
   if (detail === null || !PHALA_ERROR_DETAIL.test(detail)) return base;
-  const known = PHALA_ERROR_WORDS[detail];
+  const known = deleting ? undefined : PHALA_ERROR_WORDS[detail];
   if (known !== undefined) return known;
   const code = detail.slice("phala_".length).toUpperCase().replaceAll("_", "-");
   return { ...base, fix: `Phala answered ${code}. ${base.fix}` };

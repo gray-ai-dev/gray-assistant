@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, type RefObject } from 'react';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis, useXAxisScale, useYAxisScale, type XAxisTickContentProps } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, Tooltip, XAxis, YAxis, useXAxisScale, useYAxisScale, type XAxisTickContentProps } from 'recharts';
 import type { ChartPoint, ChartReach, ChartSeries } from './Chart';
 import { edgeTicks, nearestSeries, seriesLook, standsAlone } from './chart-compare';
 
@@ -12,25 +12,33 @@ export const toneColor = (tone: ChartSeries['tone']) =>
       ? 'var(--amber)'
       : tone === 'success'
         ? 'var(--green)'
-        : tone === 'secondary'
-          ? 'var(--chart-2)'
-          : tone === 'tertiary'
-            ? 'var(--chart-3)'
-            : 'var(--chart-1)';
+        : tone === 'accent' || tone === 'series-1'
+          ? 'var(--chart-series-1)'
+          : tone === 'series-2'
+            ? 'var(--chart-series-2)'
+            : tone === 'series-3'
+              ? 'var(--chart-series-3)'
+              : tone === 'series-4'
+                ? 'var(--chart-series-4)'
+                : tone === 'secondary'
+                  ? 'var(--chart-2)'
+                  : tone === 'tertiary'
+                    ? 'var(--chart-3)'
+                    : 'var(--chart-1)';
 /** A bar's fill: the primary series at rest in --chart-bar (ink under the pointer, `activeBar`), the others in their tone. */
 const barColor = (tone: ChartSeries['tone']) => !tone || tone === 'primary' ? 'var(--chart-bar)' : toneColor(tone);
 
 type Hovered = { active?: boolean; label?: string | number; payload?: ReadonlyArray<{ dataKey?: unknown; value?: unknown }> };
 
 /** What the pointer is over: the point's axis label, then one line per series with its exact value. */
-function Readout({ active, label, payload, series, format }: Hovered & { series: readonly ChartSeries[]; format(value: number): string }) {
+function Readout({ active, label, payload, kind, series, format }: Hovered & { kind: 'bar' | 'area' | 'line' | 'combo'; series: readonly ChartSeries[]; format(value: number): string }) {
   if (!active || !payload?.length) return null;
   return <div className="ui-chart__readout">
     <span className="ui-chart__readout-title">{label}</span>
     {series.map(s => {
       const raw = payload.find(item => item.dataKey === s.key)?.value;
       const numeric = raw == null || raw === '' ? null : Number(raw);
-      return <span key={s.key} className="ui-chart__key"><span className="ui-chart__swatch" data-tone={s.tone ?? 'primary'} aria-hidden="true" />{s.label}
+      return <span key={s.key} className="ui-chart__key"><span className="ui-chart__swatch" data-tone={s.tone ?? 'primary'} data-kind={kind === 'combo' ? (s.render ?? 'bar') : kind} aria-hidden="true" />{s.label}
         <span className="ui-chart__readout-value" data-missing={numeric == null || !Number.isFinite(numeric) || undefined}>{numeric == null || !Number.isFinite(numeric) ? '—' : format(numeric)}</span></span>;
     })}
   </div>;
@@ -55,7 +63,7 @@ const paletteColor = (index: number) => SERIES_PALETTE[index % SERIES_PALETTE.le
 /** The plot of `TimeChart`, drawn by Recharts: a time axis that keeps its first and last label, a value axis in short
  *  figures, a dashed grid and a readout that follows the pointer. A comparison (`compare`) is drawn by `ComparePlot`. */
 export default function ChartPlot({ kind, stacked, curve = 'monotone', series, points, format, axisFormat, domain, ticks, compare }: {
-  kind: 'bar' | 'area' | 'line'; stacked: boolean; curve?: 'monotone' | 'linear'; series: readonly ChartSeries[]; points: readonly ChartPoint[];
+  kind: 'bar' | 'area' | 'line' | 'combo'; stacked: boolean; curve?: 'monotone' | 'linear'; series: readonly ChartSeries[]; points: readonly ChartPoint[];
   format(value: number): string; axisFormat(value: number): string;
   domain?: readonly [number, number]; ticks?: readonly number[]; compare?: Compare;
 }) {
@@ -70,10 +78,29 @@ export default function ChartPlot({ kind, stacked, curve = 'monotone', series, p
     <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--strong-border)' }} interval="equidistantPreserveStart" minTickGap={24} tick={tick} />
     {/* As wide as its longest label ("$0.075" did not fit a fixed 48px and lost its first character). */}
     <YAxis width="auto" tickLine={false} axisLine={false} tickCount={4} tick={tick} {...yAxis} />
-    <Tooltip cursor={kind === 'bar' ? { fill: 'var(--muted-surface)' } : { stroke: 'var(--strong-border)' }} isAnimationActive={false} content={(hovered: Hovered) => <Readout {...hovered} series={series} format={format} />} />
+    <Tooltip cursor={kind === 'bar' || kind === 'combo' ? { fill: 'var(--muted-surface)' } : { stroke: 'var(--strong-border)' }} isAnimationActive={false} content={(hovered: Hovered) => <Readout {...hovered} kind={kind} series={series} format={format} />} />
   </>;
   const motion = { isAnimationActive: !still, animationDuration: 360, animationEasing: 'ease-out' as const };
   const margin = { top: 8, right: 4, bottom: 0, left: 0 };
+  if (kind === 'combo') {
+    const barSeries = series.filter(s => (s.render ?? 'bar') === 'bar');
+    const areaSeries = series.filter(s => s.render === 'area');
+    const lineSeries = series.filter(s => s.render === 'line');
+    return <ComposedChart responsive style={FILL} data={data} margin={margin} barCategoryGap={points.length > 40 ? 1 : 3} accessibilityLayer={false}>
+      {areaSeries.length > 0 && <defs>{areaSeries.map(s => <linearGradient key={s.key} id={`ui-area-${gradientScope}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor={toneColor(s.tone)} stopOpacity={0.18} /><stop offset="100%" stopColor={toneColor(s.tone)} stopOpacity={0.01} />
+      </linearGradient>)}</defs>}
+      {common}
+      {barSeries.map(s => <Bar key={s.key} dataKey={s.key} name={s.label} fill={barColor(s.tone)} fillOpacity={0.5} stroke={toneColor(s.tone)} strokeOpacity={0.85} strokeWidth={1}
+        activeBar={{ fill: toneColor(s.tone), fillOpacity: 0.85 }} maxBarSize={28} radius={[3, 3, 0, 0]} {...motion} />)}
+      {areaSeries.map(s => <Area key={s.key} type={curve} dataKey={s.key} name={s.label} stroke={toneColor(s.tone)} strokeWidth={2.25}
+        fill={`url(#ui-area-${gradientScope}-${s.key})`} dot={singlePoint ? { r: 4, fill: toneColor(s.tone), stroke: 'var(--surface)', strokeWidth: 1.5 } : false}
+        activeDot={{ r: 4, fill: toneColor(s.tone), stroke: 'var(--surface)', strokeWidth: 1.5 }} connectNulls {...motion} />)}
+      {lineSeries.map(s => <Line key={s.key} type={curve} dataKey={s.key} name={s.label} stroke={toneColor(s.tone)} strokeWidth={2.25}
+        dot={singlePoint ? { r: 4, fill: toneColor(s.tone), stroke: 'var(--surface)', strokeWidth: 1.5 } : false}
+        activeDot={{ r: 4, fill: toneColor(s.tone), stroke: 'var(--surface)', strokeWidth: 1.5 }} connectNulls {...motion} />)}
+    </ComposedChart>;
+  }
   return kind === 'line' ? <LineChart responsive style={FILL} data={data} margin={margin} accessibilityLayer={false}>
     {common}
     {series.map(s => <Line key={s.key} type={curve} dataKey={s.key} name={s.label} stroke={toneColor(s.tone)} strokeWidth={2}

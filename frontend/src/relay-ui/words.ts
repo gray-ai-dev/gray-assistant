@@ -441,7 +441,22 @@ const KNOWN_STATUS = new Set<string>(Object.keys(CHECK_STATUS));
 /** A check's status as a badge; one this page does not know needs attention as a warning. */
 export const checkStatus = (status: string) => KNOWN_STATUS.has(status) ? CHECK_STATUS[status as HealthStatus] : CHECK_STATUS.warn;
 
-/** A run's checks in the page's three groups: what needs attention, what passes, and what this page does not run. */
+/** What pasting proxies did: the answer's ids, against those the list had before (gray-assistant answers an address it already has with that entry's id). */
+export function addedProxiesText(answered: readonly string[], before: readonly string[]): string {
+  const ids = [...new Set(answered)], had = new Set(before);
+  const added = ids.filter(id => !had.has(id)), kept = ids.length - added.length;
+  if (added.length === 0) return ids.length === 1 ? `Already in list (${ids[0]}).` : `All ${ids.length} proxies were already in the list.`;
+  if (kept > 0) return `Added ${added.length === 1 ? added[0] : `${added.length} proxies`} (${kept} already in list).`;
+  return added.length === 1 ? `Added ${added[0]}.` : `Added ${added.length} proxies.`;
+}
+
+/** What a change of proxy did: one account by its id, several by their count. */
+export function proxyChangedText(accountIds: readonly string[], proxyId: string | null): string {
+  if (accountIds.length === 1) return `${accountIds[0]} ${proxyId === null ? 'uses no proxy' : `leaves through ${proxyId}`}.`;
+  return `${accountIds.length} accounts ${proxyId === null ? 'use no proxy' : `leave through ${proxyId}`}.`;
+}
+
+/** A run's checks in the page's three groups: what needs attention, what passes, and what gray-assistant skipped. */
 export function healthGroups<L extends { status: string }>(lines: readonly L[]): { problems: L[]; passing: L[]; skipped: L[] } {
   return {
     // A status this page does not know (a newer gray-assistant) needs attention: dropped, it left "Every check passes".
@@ -479,7 +494,7 @@ export type QuotaWindow = {
 export function quotaWindowLabel(w: Pick<WindowState, 'key' | 'window_minutes'>): string {
   if (w.key === '5h') return '5-hour';
   if (w.key === '7d') return 'Weekly';
-  if (w.key === '7d_oi') return 'Weekly (Fable)';
+  if (w.key === '7d_oi') return 'Weekly (per model)';
   if (w.key === 'unified') return 'Overall';
   if (w.window_minutes === null) return w.key === 'primary' ? 'Primary' : 'Secondary';
   return w.window_minutes <= 360 ? '5-hour' : 'Weekly';
